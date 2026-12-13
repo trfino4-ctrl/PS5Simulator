@@ -4,13 +4,15 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
     steps:
       - uses: actions/checkout@v4
 
       - name: Install toolchain dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld mono-runtime mono-devel > /dev/null || true
+          sudo apt-get install -y -qq clang lld libicu-dev > /dev/null || true
 
       - name: Download OpenOrbis toolchain
         run: |
