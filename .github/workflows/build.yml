@@ -81,7 +81,7 @@ jobs:
           set -euxo pipefail
           PKG="$TOOLCHAIN/bin/linux/PkgTool.Core"
           cd pkg
-          ../"$TOOLCHAIN/bin/linux/create-gp4" -out pkg.gp4 \
+          "$TOOLCHAIN/bin/linux/create-gp4" -out pkg.gp4 \
             --content-id=IV0000-PS5S00001_00-PS5SIMULATOR0001 \
             --files "eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png"
           cat pkg.gp4 || true
