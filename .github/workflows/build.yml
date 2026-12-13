@@ -10,15 +10,18 @@ jobs:
       - name: Fetch OpenOrbis toolchain release list
         run: |
           set -euxo pipefail
-          curl -sSL https://api.github.com/repos/OpenOrbis/PS4Toolchain/releases -o /tmp/rel.json
-          jq -r '.[0] | .tag_name, .name' /tmp/rel.json || true
+          curl -sSL https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases -o /tmp/rel.json
+          head -c 400 /tmp/rel.json; echo
+          jq -r '.[0:3][] | .tag_name' /tmp/rel.json || true
           jq -r '.[0].assets[] | [.name, .size, .browser_download_url] | @tsv' /tmp/rel.json || true
-          URL=$(jq -r '[.[0].assets[].browser_download_url | select(ascii_downcase | test("toolchain|llvm"))][0]' /tmp/rel.json)
+          URL=$(jq -r '[.[].assets[].browser_download_url | select(ascii_downcase | test("toolchain|llvm"))][0]' /tmp/rel.json)
           echo "Asset URL: $URL"
+          test -n "$URL" || { echo 'No toolchain asset found'; exit 1; }
           curl -sSL -o /tmp/tc.zip "$URL"
           mkdir -p /opt/tc
           unzip -q /tmp/tc.zip -d /opt/tc
-          TC=$(find /opt/tc -maxdepth 4 -type d -name windows | head -1 | xargs dirname)
+          find /opt/tc -maxdepth 3 | head -60
+          TC=$(find /opt/tc -maxdepth 4 -type d \( -name windows -o -name bin \) | head -1 | xargs dirname)
           echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
           echo "Toolchain root: $TC"
 
