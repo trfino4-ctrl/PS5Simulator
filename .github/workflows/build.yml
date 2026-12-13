@@ -3,7 +3,7 @@ on: [push, workflow_dispatch]
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     env:
       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
     steps:
@@ -13,6 +13,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang lld libicu-dev > /dev/null || true
+          for v in 2.24 2.23 2.22 2.21 2.19 2.16 2; do
+            if curl -fsSL -o /tmp/libssl.deb "http://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu${v}_amd64.deb"; then
+              echo "downloaded libssl1.1 $v"; break
+            fi
+          done
+          sudo dpkg -i /tmp/libssl.deb || sudo apt-get install -f -y
 
       - name: Download OpenOrbis toolchain
         run: |
