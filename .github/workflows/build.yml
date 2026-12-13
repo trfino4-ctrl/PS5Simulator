@@ -17,9 +17,14 @@ jobs:
           URL=$(jq -r '[.[].assets[].browser_download_url | select(ascii_downcase | test("toolchain|llvm"))][0]' /tmp/rel.json)
           echo "Asset URL: $URL"
           test -n "$URL" || { echo 'No toolchain asset found'; exit 1; }
-          curl -sSL -o /tmp/tc.zip "$URL"
+          curl -sSL -o /tmp/tc "$URL"
           mkdir -p /opt/tc
-          unzip -q /tmp/tc.zip -d /opt/tc
+          case "$URL" in
+            *.tar.gz|*.tgz) tar -xzf /tmp/tc -C /opt/tc ;;
+            *.tar.xz)       tar -xJf /tmp/tc -C /opt/tc ;;
+            *.zip)          unzip -q /tmp/tc -d /opt/tc ;;
+            *)              tar -xf /tmp/tc -C /opt/tc ;;
+          esac
           find /opt/tc -maxdepth 3 | head -60
           TC=$(find /opt/tc -maxdepth 4 -type d \( -name windows -o -name bin \) | head -1 | xargs dirname)
           echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
