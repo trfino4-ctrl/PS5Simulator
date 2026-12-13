@@ -1,0 +1,131 @@
+name: build-ps5simulator
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    env:
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld libicu-dev > /dev/null || true
+          for v in 2.24 2.23 2.22 2.21 2.19 2.16 2; do
+            if curl -fsSL -o /tmp/libssl.deb "http://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu${v}_amd64.deb"; then
+              echo "downloaded libssl1.1 $v"; break
+            fi
+          done
+          sudo dpkg -i /tmp/libssl.deb || sudo apt-get install -f -y
+
+      - name: Download OpenOrbis toolchain
+        run: |
+          set -euxo pipefail
+          curl -sSL https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases -o /tmp/rel.json
+          URL=$(jq -r '[.[].assets[].browser_download_url | select(ascii_downcase | test("toolchain|llvm"))][0]' /tmp/rel.json)
+          echo "Asset URL: $URL"
+          test -n "$URL"
+          curl -sSL -o /tmp/tc "$URL"
+          mkdir -p /opt/tc
+          case "$URL" in
+            *.tar.gz|*.tgz) tar -xzf /tmp/tc -C /opt/tc ;;
+            *.tar.xz)       tar -xJf /tmp/tc -C /opt/tc ;;
+            *.zip)          unzip -q /tmp/tc -d /opt/tc ;;
+            *)              tar -xf /tmp/tc -C /opt/tc ;;
+          esac
+          TC=$(dirname "$(find /opt/tc -name link.x | head -1)")
+          test -d "$TC/bin/linux"
+          echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
+          echo "OO_PS4_TOOLCHAIN=$TC" >> "$GITHUB_ENV"
+          chmod +x "$TC/bin/linux/"* || true
+          "$TC/bin/linux/PkgTool.Core" --help 2>&1 | head -5 || true
+
+      - name: Compile and link ELF (official OpenOrbis flags)
+        run: |
+          set -euxo pipefail
+          mkdir -p build
+          clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c main.c \
+            -isysroot "$TOOLCHAIN" -isystem "$TOOLCHAIN/include" -o build/main.o
+          ld.lld build/main.o -o build/PS5Simulator.elf \
+            -m elf_x86_64 -pie --script "$TOOLCHAIN/link.x" --eh-frame-hdr \
+            -L"$TOOLCHAIN/lib" -lc -lkernel "$TOOLCHAIN/lib/crt1.o"
+          file build/PS5Simulator.elf || true
+
+      - name: Create fSELF (eboot.bin)
+        run: |
+          set -euxo pipefail
+          "$TOOLCHAIN/bin/linux/create-fself" -in=build/PS5Simulator.elf \
+            -out=build/PS5Simulator.oelf --eboot "eboot.bin" --paid 0x3800000000000011
+          ls -la eboot.bin
+
+      - name: Build PARAM.SFO with PkgTool
+        run: |
+          set -euxo pipefail
+          PKG="$TOOLCHAIN/bin/linux/PkgTool.Core"
+          mkdir -p pkg/sce_sys/about
+          cp eboot.bin pkg/eboot.bin
+          SPRX=$(find "$TOOLCHAIN/samples" -name right.sprx | head -1)
+          ICON=$(find "$TOOLCHAIN/samples" -name icon0.png | head -1)
+          cp "$SPRX" pkg/sce_sys/about/right.sprx
+          cp "$ICON" pkg/sce_sys/icon0.png
+          "$PKG" sfo_new pkg/sce_sys/param.sfo
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo APP_TYPE --type Integer --maxsize 4 --value 1
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo APP_VER --type Utf8 --maxsize 8 --value '01.00'
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo ATTRIBUTE --type Integer --maxsize 4 --value 0
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo CATEGORY --type Utf8 --maxsize 4 --value 'gd'
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo CONTENT_ID --type Utf8 --maxsize 48 --value 'IV0000-PS5S00001_00-PS5SIMULATOR0001'
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo SYSTEM_VER --type Integer --maxsize 4 --value 0
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo TITLE --type Utf8 --maxsize 128 --value 'PS5 Simulator'
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo TITLE_ID --type Utf8 --maxsize 12 --value 'PS5S00001'
+          "$PKG" sfo_setentry pkg/sce_sys/param.sfo VERSION --type Utf8 --maxsize 8 --value '01.00'
+
+      - name: Build PKG
+        run: |
+          set -euxo pipefail
+          PKG="$TOOLCHAIN/bin/linux/PkgTool.Core"
+          cd pkg
+          "$TOOLCHAIN/bin/linux/create-gp4" -out pkg.gp4 \
+            --content-id=IV0000-PS5S00001_00-PS5SIMULATOR0001 \
+            --files "eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png"
+          cat pkg.gp4 || true
+          "$PKG" pkg_build pkg.gp4 .
+          ls -la
+          cd ..
+          PKGFILE=$(find . -maxdepth 2 -name 'IV0000-PS5S00001*.pkg' | head -1)
+          test -n "$PKGFILE" || { echo 'PKG output not found'; exit 1; }
+          mv "$PKGFILE" PS5Simulator.pkg
+          ls -la PS5Simulator.pkg
+
+      - name: Verify PKG structure
+        run: |
+          python3 ps4pkg_tool.py check PS5Simulator.pkg
+
+      - name: Build control PKG (OpenOrbis hello_world sample)
+        run: |
+          set -euxo pipefail
+          SD=$(find "$TOOLCHAIN/samples" -maxdepth 3 -name Makefile -path '*hello_world*' | head -1 | xargs dirname)
+          echo "sample dir: $SD"
+          cd "$SD"
+          make OO_PS4_TOOLCHAIN="$TOOLCHAIN" -j2
+          find . -name '*.pkg' -exec cp {} "$GITHUB_WORKSPACE/hello_world_control.pkg" \;
+          test -f "$GITHUB_WORKSPACE/hello_world_control.pkg"
+
+      - name: Upload control PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: openorbis-hello-world-control-pkg
+          path: hello_world_control.pkg
+          if-no-files-found: error
+
+      - name: Upload PS5Simulator.pkg
+        uses: actions/upload-artifact@v4
+        with:
+          name: PS5Simulator-pkg
+          path: |
+            PS5Simulator.pkg
+            eboot.bin
+            build/PS5Simulator.elf
+          if-no-files-found: error
