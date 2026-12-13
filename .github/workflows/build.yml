@@ -103,6 +103,23 @@ jobs:
         run: |
           python3 ps4pkg_tool.py check PS5Simulator.pkg
 
+      - name: Build control PKG (OpenOrbis hello_world sample)
+        run: |
+          set -euxo pipefail
+          SD=$(find "$TOOLCHAIN/samples" -maxdepth 3 -name Makefile -path '*hello_world*' | head -1 | xargs dirname)
+          echo "sample dir: $SD"
+          cd "$SD"
+          make OO_PS4_TOOLCHAIN="$TOOLCHAIN" -j2
+          find . -name '*.pkg' -exec cp {} "$GITHUB_WORKSPACE/hello_world_control.pkg" \;
+          test -f "$GITHUB_WORKSPACE/hello_world_control.pkg"
+
+      - name: Upload control PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: openorbis-hello-world-control-pkg
+          path: hello_world_control.pkg
+          if-no-files-found: error
+
       - name: Upload PS5Simulator.pkg
         uses: actions/upload-artifact@v4
         with:
