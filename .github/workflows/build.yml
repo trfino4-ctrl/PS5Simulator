@@ -30,6 +30,7 @@ jobs:
           TC=$(dirname "$(find /opt/tc -name link.x | head -1)")
           test -d "$TC/bin/linux"
           echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
+          echo "OO_PS4_TOOLCHAIN=$TC" >> "$GITHUB_ENV"
           chmod +x "$TC/bin/linux/"* || true
           "$TC/bin/linux/PkgTool.Core" --help 2>&1 | head -5 || true
 
