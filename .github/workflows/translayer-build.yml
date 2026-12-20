@@ -1,0 +1,86 @@
+name: Build APEX TransLayer PKG
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - translayer-foundation
+    paths:
+      - "translayer/**"
+      - ".github/workflows/translayer-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and validate PS4 package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go for create-gp4
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Generate package icon
+        run: python3 translayer/tools/make_icon.py
+
+      - name: Build packaging utilities
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p /tmp/create-fself-bin
+          curl -fsSL https://github.com/OpenOrbis/create-fself/releases/download/v1.3/binaries.tar.gz \
+            | tar -xz -C /tmp/create-fself-bin
+          fself="$(find /tmp/create-fself-bin -type f -name create-fself -print -quit)"
+          test -n "$fself"
+          install -m 0755 "$fself" /tmp/create-fself
+
+          mkdir -p /tmp/create-gp4-src
+          curl -fsSL https://github.com/OpenOrbis/create-gp4/archive/refs/heads/master.tar.gz \
+            | tar -xz -C /tmp/create-gp4-src --strip-components=1
+          (cd /tmp/create-gp4-src/cmd/create-gp4 && go build -o /tmp/create-gp4 .)
+          chmod 0755 /tmp/create-gp4
+
+      - name: Compile Orbis executable and create PKG
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --user root \
+            -w /workspace \
+            -v "$GITHUB_WORKSPACE/translayer:/workspace" \
+            -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
+            -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
+            openorbisofficial/toolchain:latest make pkg
+          test -s translayer/IV0000-APTL00001_00-APEXTRANSLAYER000000.pkg
+
+      - name: Validate PKG contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --user root \
+            -w /workspace \
+            -v "$GITHUB_WORKSPACE/translayer:/workspace" \
+            openorbisofficial/toolchain:latest \
+            bash -euo pipefail -c '
+              pkg=IV0000-APTL00001_00-APEXTRANSLAYER000000.pkg
+              test -s "$pkg"
+              "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate --verbose "$pkg"
+              "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "$pkg" | tee /tmp/translayer-pkg-entries.txt
+              grep -q ICON0_PNG /tmp/translayer-pkg-entries.txt
+              grep -q PARAM_SFO /tmp/translayer-pkg-entries.txt
+            '
+
+      - name: Upload PKG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: APEX-TransLayer-PS4-PKG
+          path: translayer/IV0000-APTL00001_00-APEXTRANSLAYER000000.pkg
+          if-no-files-found: error
+          retention-days: 30
