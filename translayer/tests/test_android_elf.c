@@ -184,8 +184,9 @@ static void test_relocation_type_inventory(void) {
     CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
           "ABS64 relocation remains inspectable");
     CHECK(info.absolute64_relocation_count == 1 &&
-          info.unsupported_relocation_count == 1,
-          "ABS64 relocation is separately counted as unsupported");
+          info.unsupported_relocation_count == 1 &&
+          info.symbol_relocation_count == 0,
+          "ABS64 without dynsym remains unsupported to the basic loader");
 
     make_fixture(file);
     put64(file + RELA_OFFSET + 8, (UINT64_C(1) << 32) | 1025u);
@@ -217,11 +218,121 @@ static void test_buffer_and_dynamic_table_limits(void) {
           "unterminated dynamic table is rejected");
 }
 
+int main(void) {static void make_relr_fixture(uint8_t file[FIXTURE_SIZE]) {
+    uint8_t *ph=file+64+56;make_fixture(file);
+    put64(ph+32,11u*16u);put64(ph+40,11u*16u);
+    put_dynamic(file,7,UINT64_C(0x6fffe000),0x2a0);
+    put_dynamic(file,8,UINT64_C(0x6fffe001),16);
+    put_dynamic(file,9,UINT64_C(0x6fffe003),8);
+    put_dynamic(file,10,0,0);put64(file+RELA_OFFSET,0x310);
+    put64(file+0x2a0,0x300);put64(file+0x2a8,3);
+}
+static void test_android_relr(void) {
+    uint8_t file[FIXTURE_SIZE],image[0x400];ApexElfInfo info;
+    make_relr_fixture(file);memset(image,0xa5,sizeof(image));
+    CHECK(apex_elf_inspect(file,sizeof(file),&info)==APEX_ELF_OK,
+          "Android DT_ANDROID_RELR tags are accepted");
+    CHECK(info.has_relr&&info.relr_entry_count==2&&info.relr_relocation_count==2,
+          "RELR direct and bitmap expand into two addresses");
+    CHECK(info.relative_relocation_count==3,"RELA and RELR relocation counts combine");
+    CHECK(apex_elf_load_image(file,sizeof(file),0x100000,image,sizeof(image),&info)
+          ==APEX_ELF_OK,"Android RELR is applied by basic loader");
+    CHECK(get64(image+0x300)==0x100000,"direct RELR entry relocates BSS addend");
+    CHECK(get64(image+0x308)==0x100000,"bitmap RELR entry relocates BSS addend");
+    CHECK(get64(image+0x310)==0x100055,"ordinary RELA remains functional");
+}
+#define SYMBOL_FIXTURE_SIZE 0x700u
+#define SDYN 0x180u
+#define SHASH 0x280u
+#define SSYM 0x300u
+#define SSTR 0x360u
+#define SVERS 0x3a0u
+#define SVN 0x3a8u
+#define SRELA 0x440u
+#define SJMP 0x470u
+static void make_symbol_fixture(uint8_t file[SYMBOL_FIXTURE_SIZE]) {
+    static const char strings[]="\\0external_fn\\0internal_data\\0LIBC\\0libc.so\\0";
+    uint8_t *ph,*dyn;unsigned i;memset(file,0,SYMBOL_FIXTURE_SIZE);
+    file[0]=0x7f;file[1]='E';file[2]='L';file[3]='F';file[4]=2;file[5]=1;file[6]=1;
+    put16(file+16,3);put16(file+18,183);put32(file+20,1);put64(file+32,64);
+    put16(file+52,64);put16(file+54,56);put16(file+56,2);
+    ph=file+64;put32(ph,1);put32(ph+4,7);put64(ph+32,SYMBOL_FIXTURE_SIZE);
+    put64(ph+40,0x800);put64(ph+48,0x1000);ph+=56;
+    put32(ph,2);put32(ph+4,6);put64(ph+8,SDYN);put64(ph+16,SDYN);
+    put64(ph+32,240);put64(ph+40,240);put64(ph+48,8);dyn=file+SDYN;
+    {
+        const uint64_t tags[15][2]={{5,SSTR},{10,sizeof(strings)},{6,SSYM},{11,24},
+          {UINT64_C(0x6ffffef5),SHASH},{UINT64_C(0x6ffffff0),SVERS},
+          {UINT64_C(0x6ffffffe),SVN},{UINT64_C(0x6fffffff),1},
+          {7,SRELA},{8,48},{9,24},{23,SJMP},{2,24},{20,7},{0,0}};
+        for(i=0;i<15;i++){put64(dyn+i*16,(uint64_t)(int64_t)tags[i][0]);put64(dyn+i*16+8,tags[i][1]);}
+    }
+    put32(file+SHASH,1);put32(file+SHASH+4,1);put32(file+SHASH+8,1);
+    put32(file+SHASH+12,5);put32(file+SHASH+24,1);put32(file+SHASH+28,0);
+    put32(file+SHASH+32,1);
+    put32(file+SSYM+24,1);file[SSYM+28]=0x12;
+    put32(file+SSYM+48,13);file[SSYM+52]=0x11;put16(file+SSYM+54,0xfff1);
+    put64(file+SSYM+56,0x7770);put64(file+SSYM+64,8);
+    memcpy(file+SSTR,strings,sizeof(strings));
+    put16(file+SVERS+2,2);put16(file+SVERS+4,1);
+    put16(file+SVN,1);put16(file+SVN+2,1);put32(file+SVN+4,32);
+    put32(file+SVN+8,16);put32(file+SVN+16,0);put16(file+SVN+22,2);
+    put32(file+SVN+24,27);
+    put64(file+SRELA,0x600);put64(file+SRELA+8,(UINT64_C(2)<<32)|257u);put64(file+SRELA+16,4);
+    put64(file+SRELA+24,0x608);put64(file+SRELA+32,(UINT64_C(1)<<32)|1025u);
+    put64(file+SJMP,0x610);put64(file+SJMP+8,(UINT64_C(1)<<32)|1026u);
+}
+typedef struct {unsigned calls;} ResolveState;
+static int resolve_import(void *ctx,const ApexElfSymbol *sym,uint64_t *value) {
+    ResolveState *state=(ResolveState*)ctx;++state->calls;
+    if(strcmp(sym->name,"external_fn")||strcmp(sym->version_name,"LIBC")||
+       strcmp(sym->version_library,"libc.so")||sym->version_index!=2||
+       sym->binding!=1||sym->type!=2||sym->section_index!=0)return 0;
+    *value=UINT64_C(0x1122334455667788);return 1;
+}
+static int fail_import(void *ctx,const ApexElfSymbol *sym,uint64_t *value) {
+    (void)ctx;(void)sym;(void)value;return 0;
+}
+static void test_symbol_resolution(void) {
+    uint8_t file[SYMBOL_FIXTURE_SIZE],image[0x800];ApexElfInfo info;ApexElfSymbol sym;
+    ResolveState state={0};make_symbol_fixture(file);memset(image,0xa5,sizeof(image));
+    CHECK(apex_elf_inspect(file,sizeof(file),&info)==APEX_ELF_OK,"GNU hash symbol table is inspected");
+    CHECK(info.symbol_count==3&&info.undefined_symbol_count==1,"dynamic symbol count and imports are correct");
+    CHECK(info.absolute64_relocation_count==1&&info.glob_dat_relocation_count==1&&
+          info.jump_slot_relocation_count==1&&info.symbol_relocation_count==3,
+          "ABS64, GLOB_DAT and JUMP_SLOT counts are correct");
+    CHECK(apex_elf_get_symbol(file,sizeof(file),&info,1,&sym)==APEX_ELF_OK,"versioned symbol is decoded");
+    CHECK(!strcmp(sym.name,"external_fn")&&!strcmp(sym.version_name,"LIBC")&&
+          !strcmp(sym.version_library,"libc.so"),"symbol version/provider metadata is decoded");
+    CHECK(apex_elf_load_image(file,sizeof(file),0x100000,image,sizeof(image),&info)
+          ==APEX_ELF_ERR_UNSUPPORTED_RELOCATION,"basic loader refuses symbol relocations");
+    CHECK(image[0]==0xa5,"basic refusal leaves caller buffer unchanged");
+    CHECK(apex_elf_load_image_resolved(file,sizeof(file),0x100000,resolve_import,&state,
+          image,sizeof(image),&info)==APEX_ELF_OK,"resolved loader applies supported symbol relocations");
+    CHECK(state.calls==1,"undefined symbol is resolved once despite multiple relocations");
+    CHECK(get64(image+0x600)==0x7774,"ABS64 uses defined absolute symbol plus addend");
+    CHECK(get64(image+0x608)==UINT64_C(0x1122334455667788),"GLOB_DAT stores guest symbol address");
+    CHECK(get64(image+0x610)==UINT64_C(0x1122334455667788),"JUMP_SLOT stores guest symbol address");
+    memset(image,0xa5,sizeof(image));
+    CHECK(apex_elf_load_image_resolved(file,sizeof(file),0x100000,fail_import,NULL,
+          image,sizeof(image),&info)==APEX_ELF_ERR_SYMBOL,"unresolved strong import fails");
+    CHECK(image[0]==0xa5&&image[0x600]==0xa5,"failed resolution does not modify destination");
+}
+static void test_invalid_symbol_indices(void) {
+    uint8_t file[SYMBOL_FIXTURE_SIZE];ApexElfInfo info;
+    make_symbol_fixture(file);put64(file+SRELA+32,(UINT64_C(9)<<32)|1025u);
+    CHECK(apex_elf_inspect(file,sizeof(file),&info)==APEX_ELF_ERR_FORMAT,"bad symbol index is rejected");
+    make_symbol_fixture(file);put32(file+SHASH+24,0x10000);
+    CHECK(apex_elf_inspect(file,sizeof(file),&info)!=APEX_ELF_OK,"bad GNU hash bucket is rejected");
+}
 int main(void) {
     test_inspection_and_relative_load();
     test_rejects_bad_headers_and_ranges();
     test_rejects_unsupported_relocations_without_writing();
     test_relocation_type_inventory();
+    test_android_relr();
+    test_symbol_resolution();
+    test_invalid_symbol_indices();
     test_buffer_and_dynamic_table_limits();
     if (failures != 0) {
         fprintf(stderr, "%d Android ELF test(s) failed\n", failures);

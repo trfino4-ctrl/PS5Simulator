@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.5.1 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.5.2 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -35,7 +35,9 @@ A game should only be marked compatible after a reproducible test on real hardwa
 - Streaming ZIP inspection of XAPK containers and stored nested APK splits.
 - Per-split manifest, DEX, ARM64/ARMv7/x86-64 library, asset and packed-asset inventory.
 - Explicit skipped-split reporting for compressed or encrypted nested APK members.
-- Type-specific ELF relocation inventory for AArch64 ABS64, GLOB_DAT and JUMP_SLOT entries.
+- GNU-hash dynamic symbol-table parsing and versioned DT_VERSYM / DT_VERNEED imports.
+- A resolved staging API for AArch64 ABS64, GLOB_DAT and JUMP_SLOT using a guest-address resolver callback.
+- Standard DT_RELR and Android DT_ANDROID_RELR direct/bitmap relocation parsing and application.
 - AArch64 decoder that emits a bounded, explicit IR block.
 - IR execution with 31 guest general-purpose registers, SP, PC and width-aware W/X register behavior.
 - Native x86-64 code emitter for the currently supported IR operations: NOP, MOVZ/MOVK, ADD/SUB immediate, AND/ORR/EOR, LDR/STR, B/BL and RET.
@@ -45,8 +47,10 @@ A game should only be marked compatible after a reproducible test on real hardwa
 - ELF64 little-endian AArch64 ET_DYN/ET_EXEC header and program-header validation.
 - Bounded PT_LOAD staging into a caller-owned guest image buffer, including zero-filled BSS tails.
 - DT_SONAME and DT_NEEDED extraction with bounded dependency-name storage.
-- R_AARCH64_RELATIVE RELA relocation with overflow and target-range checks.
-- Explicit rejection of symbol-based, PLT, REL, RELR, Android-packed and text relocations; no unresolved relocation is silently approximated.
+- R_AARCH64_RELATIVE RELA plus standard/Android RELR direct and bitmap relocation with overflow and target-range checks.
+- Dynamic symbol inventory using DT_HASH / DT_GNU_HASH, including symbols, bindings, types and versioned DT_VERNEED dependencies.
+- Resolved staging for ABS64, GLOB_DAT and JUMP_SLOT; unresolved strong imports fail before the destination is changed.
+- REL, Android APS2 packed REL/RELA and text relocations remain explicitly rejected.
 - CPU Lab identifies the ELF stager and its current limitations.
 - Host-side unit tests for the AArch64 decoder/IR executor, native x86-64 JIT execution, ELF bounds, metadata, relative relocations and nested APK/XAPK scanning.
 - GitHub Actions runs all three host test suites before the PS4 PKG build.
@@ -71,7 +75,7 @@ Unsupported instructions, flag-setting arithmetic, conditional branches, atomics
 
 The ELF code is a deliberately bounded first loader stage, not a general Android dynamic linker. It accepts ELF64 little-endian AArch64 ET_DYN/ET_EXEC files, validates the ELF and program-header ranges, and stages non-overlapping PT_LOAD segments into a buffer supplied by the caller.
 
-Only R_AARCH64_RELATIVE entries in a DT_RELA table are applied. Symbol lookups, PLT relocations, REL/RELR tables, Android packed relocations and text relocations are currently rejected before the destination image is changed. The parser reports DT_NEEDED and DT_SONAME strings but does not locate dependencies, resolve symbols, run constructors, provide TLS, implement Bionic/JNI, or transfer control to guest code.
+The basic staging API applies R_AARCH64_RELATIVE and standard/Android RELR. The resolved staging API additionally supports ABS64, GLOB_DAT and JUMP_SLOT through a caller-supplied guest-address resolver. GNU-hash symbol counts, dynamic symbols, and VERSYM/VERNEED import versions are inspected with bounded reads. This is not a complete Android dynamic linker: it does not yet locate or load DT_NEEDED dependencies, provide Android system libraries, implement TLS, run constructors, implement Bionic/JNI, or transfer control to guest code. REL, Android APS2 packed REL/RELA and text relocations remain unsupported.
 
 Many Android shared libraries depend on symbol-based relocations and Android linker-specific behavior. Therefore a library that passes this ELF inspection is **not** yet guaranteed to load or run in an Android game.
 
@@ -86,7 +90,7 @@ make test
 This runs:
 - AArch64 decoder and IR interpreter tests.
 - Native x86-64 JIT tests that allocate RW code memory, seal it RX, execute generated code and test memory-range failures.
-- Android ELF inspection and staging tests, including malformed ranges, dependency names, relative relocation and unsupported relocation rejection.
+- Android ELF tests include malformed ranges, GNU hash, dynamic symbol versions, resolver callbacks, RELA, standard/Android RELR and unsupported relocation rejection.
 
 The normal make pkg target remains the PS4 package build.
 
@@ -119,7 +123,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.5.1**
+Package version: **0.5.2**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -133,6 +137,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.4 | ARM64 ELF inspection, PT_LOAD staging and relative RELA | Added; bounded subset only |
 | 0.5 | GTA V-style control profile foundation; Android Bionic/JNI and full dynamic linking remain in progress | Control foundation added; runtime pending |
 | 0.5.1 | Stored nested XAPK split inventory and ELF relocation type diagnostics | Added; APK execution still pending |
+| 0.5.2 | GNU-hash symbols, versioned imports, resolver callback and Android/standard RELR | Added; Android system libraries and runtime still pending |
 | 0.6 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
@@ -153,7 +158,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/a64_translate.c — AArch64 decoder and IR execution engine.
 - translayer/src/a64_jit.c — x86-64 code emitter and JIT block lifecycle.
 - translayer/src/a64_jit_memory.c — native RW-to-RX executable-memory provider.
-- translayer/src/android_elf.c — bounded AArch64 ELF64 inspector and PT_LOAD/RELA stager.
+- translayer/src/android_elf.c — bounded AArch64 ELF64 inspector, RELA/RELR stager and symbol resolver.
 - translayer/src/android_package.c — streaming APK/XAPK ZIP and nested split inventory.
 - translayer/include/a64_translate.h — guest state, IR and memory interface.
 - translayer/include/a64_jit.h — JIT interface and memory-provider contract.

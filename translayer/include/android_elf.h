@@ -12,6 +12,9 @@ extern "C" {
 #define APEX_ELF_MAX_PHDRS 128u
 #define APEX_ELF_MAX_NEEDED 16u
 #define APEX_ELF_NAME_CAPACITY 96u
+#define APEX_ELF_MAX_SYMBOLS 65536u
+#define APEX_ELF_SYMBOL_NAME_CAPACITY 128u
+#define APEX_ELF_VERSION_NAME_CAPACITY 64u
 
 typedef enum {
     APEX_ELF_OK = 0,
@@ -23,7 +26,8 @@ typedef enum {
     APEX_ELF_ERR_LIMIT = -205,
     APEX_ELF_ERR_BUFFER_TOO_SMALL = -206,
     APEX_ELF_ERR_UNSUPPORTED_RELOCATION = -207,
-    APEX_ELF_ERR_OVERFLOW = -208
+    APEX_ELF_ERR_OVERFLOW = -208,
+    APEX_ELF_ERR_SYMBOL = -209
 } ApexElfStatus;
 
 typedef struct {
@@ -46,6 +50,12 @@ typedef struct {
     uint64_t rela_vaddr;
     uint64_t rela_size;
     uint64_t rela_entry_size;
+    uint64_t jmprel_vaddr, jmprel_size;
+    uint64_t relr_vaddr, relr_size, relr_entry_size;
+    uint64_t symtab_vaddr, strtab_vaddr, strtab_size;
+    uint64_t versym_vaddr, verneed_vaddr;
+    uint32_t verneed_count, symbol_count, undefined_symbol_count;
+    uint32_t relr_entry_count, relr_relocation_count, symbol_relocation_count;
     uint32_t relocation_count;
     uint32_t relative_relocation_count;
     uint32_t absolute64_relocation_count;
@@ -56,12 +66,25 @@ typedef struct {
     uint32_t needed_count;
     uint16_t elf_type;
     uint16_t machine;
-    uint8_t has_dynamic;
-    uint8_t loaded;
+    uint8_t has_dynamic, loaded;
+    uint8_t has_symtab, has_versym, has_verneed, has_relr;
     char soname[APEX_ELF_NAME_CAPACITY];
     char needed[APEX_ELF_MAX_NEEDED][APEX_ELF_NAME_CAPACITY];
     ApexElfSegment segments[APEX_ELF_MAX_SEGMENTS];
-} ApexElfInfo;
+} ApexElfInfo; 
+
+typedef struct {
+    uint32_t index;
+    uint64_t value, size;
+    uint16_t section_index, version_index;
+    uint8_t binding, type, visibility, version_hidden;
+    char name[APEX_ELF_SYMBOL_NAME_CAPACITY];
+    char version_name[APEX_ELF_VERSION_NAME_CAPACITY];
+    char version_library[APEX_ELF_NAME_CAPACITY];
+} ApexElfSymbol;
+typedef int (*ApexElfSymbolResolver)(void *context,
+    const ApexElfSymbol *symbol, uint64_t *resolved_guest_address);
+
 
 /*
  * Inspect an ELF64 little-endian AArch64 ET_DYN/ET_EXEC image.
@@ -71,16 +94,19 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
                                ApexElfInfo *out);
 
 /*
- * Stage PT_LOAD segments into a caller-owned guest image buffer and apply
- * R_AARCH64_RELATIVE RELA entries. load_bias is the runtime guest address
- * bias (runtime address = load_bias + ELF virtual address).
- *
- * Any symbol-based, PLT, REL, RELR, Android-packed, or text relocation is
- * rejected before the output image is modified. This is not a dynamic linker.
+ * Basic staging supports R_AARCH64_RELATIVE and standard/Android RELR.
+ * Symbol-based and other unsupported relocation tables fail closed.
  */
 ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,
                                   uint64_t load_bias, uint8_t *image,
                                   size_t image_capacity, ApexElfInfo *out);
+ApexElfStatus apex_elf_get_symbol(const uint8_t *file, size_t file_size,
+    const ApexElfInfo *info, uint32_t index, ApexElfSymbol *out);
+/* Resolver returns a guest address, not a host pointer. The resolved loader
+ * handles ABS64/GLOB_DAT/JUMP_SLOT and leaves image untouched on failure. */
+ApexElfStatus apex_elf_load_image_resolved(const uint8_t *file,size_t file_size,
+    uint64_t load_bias,ApexElfSymbolResolver resolver,void *resolver_context,
+    uint8_t *image,size_t image_capacity,ApexElfInfo *out);
 
 const char *apex_elf_status_string(ApexElfStatus status);
 
