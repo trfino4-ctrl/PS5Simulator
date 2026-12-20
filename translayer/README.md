@@ -22,7 +22,9 @@ The project is intentionally modular. A game should only be marked compatible af
 - Native 1080p PS4 interface using SceVideoOut framebuffer presentation.
 - DualShock 4 input using SceUserService and ScePad.
 - Four pages: Overview, Library, Analyzer and Settings.
-- D-pad left/right and L1/R1 change pages; D-pad up/down moves through the package list.
+- D-pad left/right and L1/R1 change pages; holding the D-pad repeats navigation at a controlled rate.
+- D-pad up/down moves through the package list with repeat support while held.
+- Text labels use larger 1080p-friendly bitmap sizing; long package names are clipped to their panels.
 - Cross opens/selects; Circle returns to Overview; Triangle or Options rescans.
 - Scans the import directory and the root of up to two USB mount points:
   - /data/TransLayer/imports
