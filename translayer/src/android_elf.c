@@ -31,12 +31,13 @@ enum {
     DT_RELR = 36,
     DT_RELRSZ = 35,
     DT_RELRENT = 37,
-    DT_ANDROID_REL = 0x6000000f,
-    DT_ANDROID_RELSZ = 0x60000010,
-    DT_ANDROID_RELA = 0x60000011,
-    DT_ANDROID_RELASZ = 0x60000012,
     DT_RELA_AARCH64_RELATIVE = 1027
 };
+
+#define DT_ANDROID_REL UINT64_C(0x6000000f)
+#define DT_ANDROID_RELSZ UINT64_C(0x60000010)
+#define DT_ANDROID_RELA UINT64_C(0x60000011)
+#define DT_ANDROID_RELASZ UINT64_C(0x60000012)
 
 #define ELF_HEADER_SIZE 64u
 #define ELF_PROGRAM_HEADER_SIZE 56u
@@ -190,6 +191,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     uint16_t type;
     uint16_t machine;
     uint64_t dynamic_offset = 0;
+    uint64_t dynamic_vaddr = 0;
     uint64_t dynamic_size = 0;
     uint64_t strtab = 0;
     uint64_t strsz = 0;
@@ -206,6 +208,10 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     uint64_t relrsz = 0;
     uint64_t android_relsz = 0;
     uint64_t android_relasz = 0;
+    int has_rel = 0;
+    int has_relr = 0;
+    int has_android_rel = 0;
+    int has_android_rela = 0;
     uint32_t i;
     int dynamic_terminated = 0;
 
@@ -288,7 +294,10 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
                 return APEX_ELF_ERR_FORMAT;
             info.has_dynamic = 1;
             dynamic_offset = p_offset;
+            dynamic_vaddr = p_vaddr;
             dynamic_size = p_filesz;
+            info.dynamic_vaddr = p_vaddr;
+            info.dynamic_size = p_filesz;
         }
     }
 
@@ -321,10 +330,15 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
         uint64_t cursor;
         int have_strtab = 0;
         int have_strsz = 0;
-        if (!range_valid((uint64_t)file_size, dynamic_offset, dynamic_size) ||
-            !vaddr_in_segments(&info,
-                info.segments[0].virtual_address, 0))
-            return APEX_ELF_ERR_RANGE;
+        {
+            uint64_t mapped_dynamic_offset;
+            if (!range_valid((uint64_t)file_size, dynamic_offset, dynamic_size) ||
+                !vaddr_in_segments(&info, dynamic_vaddr, dynamic_size) ||
+                !vaddr_to_file_offset(&info, dynamic_vaddr, dynamic_size,
+                                      &mapped_dynamic_offset) ||
+                mapped_dynamic_offset != dynamic_offset)
+                return APEX_ELF_ERR_RANGE;
+        }
 
         for (cursor = 0; cursor < dynamic_size; cursor += ELF_DYNAMIC_ENTRY_SIZE) {
             const uint8_t *entry = file + (size_t)(dynamic_offset + cursor);
@@ -349,9 +363,13 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
                 case DT_JMPREL: jmprel = value; break;
                 case DT_PLTRELSZ: pltrelsz = value; break;
                 case DT_PLTREL: pltrel = value; break;
+                case DT_REL: has_rel = 1; break;
                 case DT_RELSZ: relsz = value; break;
+                case DT_RELR: has_relr = 1; break;
                 case DT_RELRSZ: relrsz = value; break;
+                case DT_ANDROID_REL: has_android_rel = 1; break;
                 case DT_ANDROID_RELSZ: android_relsz = value; break;
+                case DT_ANDROID_RELA: has_android_rela = 1; break;
                 case DT_ANDROID_RELASZ: android_relasz = value; break;
                 case DT_TEXTREL:
                     ++info.unsupported_relocation_count;
@@ -405,8 +423,10 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
                 if (status != APEX_ELF_OK) return status;
             }
         }
-        if (relsz != 0 || relrsz != 0 || android_relsz != 0 ||
-            android_relasz != 0 || jmprel != 0 && pltrelsz == 0) {
+        if (has_rel || relsz != 0 || has_relr || relrsz != 0 ||
+            has_android_rel || android_relsz != 0 ||
+            has_android_rela || android_relasz != 0 ||
+            (jmprel != 0 && pltrelsz == 0)) {
             if (info.unsupported_relocation_count == UINT32_MAX)
                 return APEX_ELF_ERR_LIMIT;
             ++info.unsupported_relocation_count;
@@ -432,6 +452,35 @@ ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,
         return APEX_ELF_ERR_UNSUPPORTED_RELOCATION;
     if (info.image_size > (uint64_t)image_capacity)
         return APEX_ELF_ERR_BUFFER_TOO_SMALL;
+
+    /*
+     * Preflight every relocation before touching the destination. This keeps
+     * malformed targets and address overflow from leaving a partial image.
+     */
+    if (info.rela_size != 0) {
+        uint64_t source_offset;
+        if (!vaddr_to_file_offset(&info, info.rela_vaddr, info.rela_size,
+                                  &source_offset) ||
+            !range_valid((uint64_t)file_size, source_offset, info.rela_size))
+            return APEX_ELF_ERR_RANGE;
+        for (cursor = 0; cursor < info.rela_size;
+             cursor += ELF_RELA_ENTRY_SIZE) {
+            const uint8_t *entry = file + (size_t)source_offset + (size_t)cursor;
+            uint64_t target = read_u64(entry);
+            uint64_t relocation_info = read_u64(entry + 8);
+            uint32_t relocation_type = (uint32_t)relocation_info;
+            uint32_t symbol = (uint32_t)(relocation_info >> 32);
+            int64_t addend = (int64_t)read_u64(entry + 16);
+            uint64_t ignored_value;
+            if (relocation_type == 0) continue;
+            if (relocation_type != DT_RELA_AARCH64_RELATIVE || symbol != 0)
+                return APEX_ELF_ERR_UNSUPPORTED_RELOCATION;
+            if (!vaddr_in_segments(&info, target, 8))
+                return APEX_ELF_ERR_RANGE;
+            if (!add_signed_u64(load_bias, addend, &ignored_value))
+                return APEX_ELF_ERR_OVERFLOW;
+        }
+    }
 
     memset(image, 0, (size_t)info.image_size);
     for (i = 0; i < info.segment_count; ++i) {

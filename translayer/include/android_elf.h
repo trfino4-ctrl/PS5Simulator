@@ -41,6 +41,8 @@ typedef struct {
     uint64_t image_size;
     uint64_t entry;
     uint64_t load_bias;
+    uint64_t dynamic_vaddr;
+    uint64_t dynamic_size;
     uint64_t rela_vaddr;
     uint64_t rela_size;
     uint64_t rela_entry_size;

@@ -74,7 +74,7 @@ static void make_fixture(uint8_t file[FIXTURE_SIZE]) {
     put64(ph + 48, 8);
 
     put_dynamic(file, 0, 5, STRINGS_OFFSET); /* DT_STRTAB */
-    put_dynamic(file, 1, 10, 19);            /* DT_STRSZ */
+    put_dynamic(file, 1, 10, 20);            /* DT_STRSZ */
     put_dynamic(file, 2, 14, 1);             /* DT_SONAME */
     put_dynamic(file, 3, 1, 12);             /* DT_NEEDED */
     put_dynamic(file, 4, 7, RELA_OFFSET);    /* DT_RELA */
@@ -82,7 +82,7 @@ static void make_fixture(uint8_t file[FIXTURE_SIZE]) {
     put_dynamic(file, 6, 9, 24);             /* DT_RELAENT */
     put_dynamic(file, 7, 0, 0);              /* DT_NULL */
 
-    memcpy(file + STRINGS_OFFSET, "\0libdemo.so\0libc.so\0", 19);
+    memcpy(file + STRINGS_OFFSET, "\0libdemo.so\0libc.so\0", 20);
     put64(file + RELA_OFFSET, 0x300);        /* target in zero-fill BSS */
     put64(file + RELA_OFFSET + 8, RELATIVE_RELOCATION);
     put64(file + RELA_OFFSET + 16, 0x55);
@@ -148,6 +148,11 @@ static void test_rejects_bad_headers_and_ranges(void) {
     put64(file + 32, UINT64_MAX - 8);
     CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
           "overflowing program-header table is rejected");
+
+    make_fixture(file);
+    put64(file + 64 + 56 + 16, 0x500); /* PT_DYNAMIC vaddr outside PT_LOAD */
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
+          "dynamic segment outside a loadable range is rejected");
 }
 
 static void test_rejects_unsupported_relocations_without_writing(void) {
