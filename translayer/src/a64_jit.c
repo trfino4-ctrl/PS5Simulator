@@ -1,0 +1,444 @@
+#include "a64_jit.h"
+
+#include <limits.h>
+#include <stddef.h>
+#include <string.h>
+
+#if !defined(__x86_64__) && !defined(_M_X64)
+#error "APEX TransLayer JIT currently requires an x86-64 host"
+#endif
+
+enum {
+    X_RAX = 0, X_RCX = 1, X_RDX = 2,
+    X_RSI = 6, X_RDI = 7, X_R10 = 10, X_R11 = 11
+};
+
+typedef struct {
+    uint8_t *bytes;
+    size_t capacity;
+    size_t length;
+    size_t fail_jumps[A64_MAX_BLOCK_OPS * 6];
+    size_t fail_jump_count;
+    int failed;
+} CodeWriter;
+
+static void emit_u8(CodeWriter *w, uint8_t value) {
+    if (w->failed || w->length >= w->capacity) {
+        w->failed = 1;
+        return;
+    }
+    w->bytes[w->length++] = value;
+}
+
+static void emit_u32(CodeWriter *w, uint32_t value) {
+    emit_u8(w, (uint8_t)value);
+    emit_u8(w, (uint8_t)(value >> 8));
+    emit_u8(w, (uint8_t)(value >> 16));
+    emit_u8(w, (uint8_t)(value >> 24));
+}
+
+static void emit_u64(CodeWriter *w, uint64_t value) {
+    emit_u32(w, (uint32_t)value);
+    emit_u32(w, (uint32_t)(value >> 32));
+}
+
+static void emit_rex(CodeWriter *w, int width64, unsigned reg, unsigned index,
+                     unsigned base) {
+    uint8_t rex = (uint8_t)(0x40u |
+        (width64 ? 0x08u : 0u) |
+        ((reg & 8u) ? 0x04u : 0u) |
+        ((index & 8u) ? 0x02u : 0u) |
+        ((base & 8u) ? 0x01u : 0u));
+    if (rex != 0x40u) emit_u8(w, rex);
+}
+
+static void emit_modrm_disp32(CodeWriter *w, unsigned reg, unsigned base,
+                              int32_t displacement) {
+    emit_u8(w, (uint8_t)(0x80u | ((reg & 7u) << 3) | (base & 7u)));
+    emit_u32(w, (uint32_t)displacement);
+}
+
+static void emit_mov_reg_mem(CodeWriter *w, unsigned reg, unsigned base,
+                             int32_t displacement, int width64) {
+    emit_rex(w, width64, reg, 0, base);
+    emit_u8(w, 0x8b);
+    emit_modrm_disp32(w, reg, base, displacement);
+}
+
+static void emit_mov_mem_reg(CodeWriter *w, unsigned base, int32_t displacement,
+                             unsigned reg, int width64) {
+    emit_rex(w, width64, reg, 0, base);
+    emit_u8(w, 0x89);
+    emit_modrm_disp32(w, reg, base, displacement);
+}
+
+static void emit_movabs_rax(CodeWriter *w, uint64_t value) {
+    emit_u8(w, 0x48);
+    emit_u8(w, 0xb8);
+    emit_u64(w, value);
+}
+
+static void emit_movabs_rcx(CodeWriter *w, uint64_t value) {
+    emit_u8(w, 0x48);
+    emit_u8(w, 0xb9);
+    emit_u64(w, value);
+}
+
+static void emit_mov_eax_imm32(CodeWriter *w, uint32_t value) {
+    emit_u8(w, 0xb8);
+    emit_u32(w, value);
+}
+
+static void emit_store_rax_state(CodeWriter *w, size_t offset) {
+    emit_mov_mem_reg(w, X_RDI, (int32_t)offset, X_RAX, 1);
+}
+
+static void emit_zero_eax(CodeWriter *w) {
+    emit_u8(w, 0x31);
+    emit_u8(w, 0xc0);
+}
+
+static void emit_jump_if(CodeWriter *w, uint8_t condition) {
+    size_t patch;
+    emit_u8(w, 0x0f);
+    emit_u8(w, (uint8_t)(0x80u | condition));
+    patch = w->length;
+    emit_u32(w, 0);
+    if (w->fail_jump_count >= A64_MAX_BLOCK_OPS * 6) {
+        w->failed = 1;
+        return;
+    }
+    w->fail_jumps[w->fail_jump_count++] = patch;
+}
+
+static int patch_fail_jumps(CodeWriter *w, size_t target) {
+    size_t i;
+    for (i = 0; i < w->fail_jump_count; ++i) {
+        int64_t delta = (int64_t)target - (int64_t)(w->fail_jumps[i] + 4);
+        if (delta < INT32_MIN || delta > INT32_MAX) return 0;
+        w->bytes[w->fail_jumps[i] + 0] = (uint8_t)delta;
+        w->bytes[w->fail_jumps[i] + 1] = (uint8_t)((uint64_t)delta >> 8);
+        w->bytes[w->fail_jumps[i] + 2] = (uint8_t)((uint64_t)delta >> 16);
+        w->bytes[w->fail_jumps[i] + 3] = (uint8_t)((uint64_t)delta >> 24);
+    }
+    return 1;
+}
+
+static int32_t state_x_offset(uint8_t reg) {
+    return (int32_t)(offsetof(A64CpuState, x) + ((size_t)reg * sizeof(uint64_t)));
+}
+
+static int32_t state_sp_offset(void) {
+    return (int32_t)offsetof(A64CpuState, sp);
+}
+
+static int32_t state_pc_offset(void) {
+    return (int32_t)offsetof(A64CpuState, pc);
+}
+
+static void emit_guest_read(CodeWriter *w, uint8_t reg, uint8_t width,
+                            int reg31_is_sp, unsigned host_reg) {
+    if (reg == 31 && !reg31_is_sp) {
+        if (host_reg == X_RAX) emit_zero_eax(w);
+        else if (host_reg == X_RCX) {
+            emit_u8(w, 0x31);
+            emit_u8(w, 0xc9);
+        } else {
+            w->failed = 1;
+        }
+        return;
+    }
+    emit_mov_reg_mem(w, host_reg, X_RDI,
+        reg == 31 ? state_sp_offset() : state_x_offset(reg),
+        width == 64);
+}
+
+static void emit_guest_write_rax(CodeWriter *w, uint8_t reg,
+                                 int reg31_is_sp) {
+    if (reg == 31 && !reg31_is_sp) return;
+    emit_store_rax_state(w, (size_t)(reg == 31 ? state_sp_offset()
+                                                : state_x_offset(reg)));
+}
+
+static void emit_pc_advance(CodeWriter *w, uint64_t pc) {
+    emit_movabs_rax(w, pc + 4);
+    emit_store_rax_state(w, (size_t)state_pc_offset());
+}
+
+static void emit_mov_wide(CodeWriter *w, const A64IROp *op) {
+    uint64_t immediate = op->immediate << op->shift_amount;
+    if (op->rd == 31) return;
+    if (op->opcode == A64_OP_MOVZ) {
+        if (op->width == 64) emit_movabs_rax(w, immediate);
+        else emit_mov_eax_imm32(w, (uint32_t)immediate);
+    } else if (op->opcode == A64_OP_MOVK) {
+        uint64_t lane_mask = UINT64_C(0xffff) << op->shift_amount;
+        if (op->width == 64) {
+            emit_mov_reg_mem(w, X_RAX, X_RDI, state_x_offset(op->rd), 1);
+            emit_movabs_rcx(w, ~lane_mask);
+            emit_u8(w, 0x48); emit_u8(w, 0x21); emit_u8(w, 0xc8);
+            emit_movabs_rcx(w, immediate);
+            emit_u8(w, 0x48); emit_u8(w, 0x09); emit_u8(w, 0xc8);
+        } else {
+            emit_mov_reg_mem(w, X_RAX, X_RDI, state_x_offset(op->rd), 0);
+            emit_u8(w, 0x25);
+            emit_u32(w, (uint32_t)~lane_mask);
+            emit_u8(w, 0x0d);
+            emit_u32(w, (uint32_t)immediate);
+        }
+    } else {
+        w->failed = 1;
+        return;
+    }
+    emit_guest_write_rax(w, op->rd, 0);
+}
+
+static void emit_add_sub_imm(CodeWriter *w, const A64IROp *op) {
+    emit_guest_read(w, op->rn, op->width, 1, X_RAX);
+    if (op->width == 64) emit_u8(w, 0x48);
+    emit_u8(w, op->opcode == A64_OP_ADD_IMM ? 0x05 : 0x2d);
+    emit_u32(w, (uint32_t)op->immediate);
+    emit_guest_write_rax(w, op->rd, 1);
+}
+
+static void emit_logical(CodeWriter *w, const A64IROp *op) {
+    emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+    emit_guest_read(w, op->rm, op->width, 0, X_RCX);
+
+    if (op->shift_amount != 0) {
+        if (op->width == 64) emit_u8(w, 0x48);
+        emit_u8(w, 0xc1);
+        emit_u8(w, (uint8_t)(op->shift_type == 0 ? 0xe1 : 0xe9));
+        emit_u8(w, op->shift_amount);
+    }
+
+    if (op->width == 64) emit_u8(w, 0x48);
+    if (op->opcode == A64_OP_AND) {
+        emit_u8(w, 0x21); emit_u8(w, 0xc8);
+    } else if (op->opcode == A64_OP_ORR) {
+        emit_u8(w, 0x09); emit_u8(w, 0xc8);
+    } else if (op->opcode == A64_OP_EOR) {
+        emit_u8(w, 0x31); emit_u8(w, 0xc8);
+    } else {
+        w->failed = 1;
+        return;
+    }
+    emit_guest_write_rax(w, op->rd, 0);
+}
+
+static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
+    /* RAX = guest effective address. */
+    emit_guest_read(w, op->rn, 64, 1, X_RAX);
+    if (op->immediate != 0) {
+        emit_u8(w, 0x48); emit_u8(w, 0x05);
+        emit_u32(w, (uint32_t)op->immediate);
+        emit_jump_if(w, 0x2); /* carry: address addition overflowed */
+    }
+
+    /* Validate the guest range before constructing a host pointer. */
+    emit_u8(w, 0x48); emit_u8(w, 0x85); emit_u8(w, 0xf6); /* test rsi,rsi */
+    emit_jump_if(w, 0x4); /* zero */
+    emit_u8(w, 0x4c); emit_u8(w, 0x8b); emit_u8(w, 0x96);
+    emit_u32(w, (uint32_t)offsetof(A64Memory, guest_base)); /* r10 = guest_base */
+    emit_u8(w, 0x4c); emit_u8(w, 0x39); emit_u8(w, 0xd0); /* cmp rax,r10 */
+    emit_jump_if(w, 0x2); /* below base */
+    emit_u8(w, 0x4c); emit_u8(w, 0x29); emit_u8(w, 0xd0); /* rax -= r10 */
+
+    emit_u8(w, 0x4c); emit_u8(w, 0x8b); emit_u8(w, 0x9e);
+    emit_u32(w, (uint32_t)offsetof(A64Memory, size)); /* r11 = size */
+    emit_u8(w, 0x4c); emit_u8(w, 0x39); emit_u8(w, 0xd8); /* cmp rax,r11 */
+    emit_jump_if(w, 0x7); /* above size */
+    emit_u8(w, 0x49); emit_u8(w, 0x29); emit_u8(w, 0xc3); /* r11 -= rax */
+    emit_u8(w, 0x49); emit_u8(w, 0x83); emit_u8(w, 0xfb); emit_u8(w, op->width);
+    emit_jump_if(w, 0x2); /* remaining bytes < access width */
+
+    emit_u8(w, 0x48); emit_u8(w, 0x8b); emit_u8(w, 0x0e); /* rcx = data */
+    emit_u8(w, 0x48); emit_u8(w, 0x85); emit_u8(w, 0xc9); /* test rcx,rcx */
+    emit_jump_if(w, 0x4); /* null data pointer */
+    emit_u8(w, 0x48); emit_u8(w, 0x01); emit_u8(w, 0xc1); /* rcx += delta */
+
+    if (op->opcode == A64_OP_LDR) {
+        if (op->width == 1) {
+            emit_u8(w, 0x0f); emit_u8(w, 0xb6); emit_u8(w, 0x01);
+        } else if (op->width == 2) {
+            emit_u8(w, 0x0f); emit_u8(w, 0xb7); emit_u8(w, 0x01);
+        } else if (op->width == 4) {
+            emit_u8(w, 0x8b); emit_u8(w, 0x01);
+        } else if (op->width == 8) {
+            emit_u8(w, 0x48); emit_u8(w, 0x8b); emit_u8(w, 0x01);
+        } else {
+            w->failed = 1;
+            return;
+        }
+        emit_guest_write_rax(w, op->rd, 0);
+    } else if (op->opcode == A64_OP_STR) {
+        if (op->rd == 31) emit_zero_eax(w);
+        else emit_mov_reg_mem(w, X_RAX, X_RDI, state_x_offset(op->rd),
+                              op->width == 8);
+        if (op->width == 1) {
+            emit_u8(w, 0x88); emit_u8(w, 0x01);
+        } else if (op->width == 2) {
+            emit_u8(w, 0x66); emit_u8(w, 0x89); emit_u8(w, 0x01);
+        } else if (op->width == 4) {
+            emit_u8(w, 0x89); emit_u8(w, 0x01);
+        } else if (op->width == 8) {
+            emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0x01);
+        } else {
+            w->failed = 1;
+            return;
+        }
+    } else {
+        w->failed = 1;
+    }
+}
+
+static void emit_branch(CodeWriter *w, const A64IROp *op) {
+    if (op->opcode == A64_OP_B) {
+        emit_movabs_rax(w, op->immediate);
+    } else if (op->opcode == A64_OP_BL) {
+        emit_movabs_rax(w, op->pc + 4);
+        emit_store_rax_state(w, (size_t)state_x_offset(30));
+        emit_movabs_rax(w, op->immediate);
+    } else if (op->opcode == A64_OP_RET) {
+        emit_guest_read(w, op->rn, 64, 0, X_RAX);
+    } else {
+        w->failed = 1;
+        return;
+    }
+    emit_store_rax_state(w, (size_t)state_pc_offset());
+    emit_mov_eax_imm32(w, 1);
+    emit_u8(w, 0xc3);
+}
+
+static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
+    uint32_t i;
+    for (i = 0; i < block->count && !w->failed; ++i) {
+        const A64IROp *op = &block->ops[i];
+        emit_pc_advance(w, op->pc);
+        switch ((A64IROpcode)op->opcode) {
+            case A64_OP_NOP:
+                break;
+            case A64_OP_MOVZ:
+            case A64_OP_MOVK:
+                if ((op->width != 32 && op->width != 64) ||
+                    op->immediate > UINT64_C(0xffff) ||
+                    op->shift_amount > 48 || (op->shift_amount % 16) != 0 ||
+                    (op->width == 32 && op->shift_amount > 16))
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_mov_wide(w, op);
+                break;
+            case A64_OP_ADD_IMM:
+            case A64_OP_SUB_IMM:
+                if (op->width != 32 && op->width != 64)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                if (op->immediate > UINT32_MAX)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_add_sub_imm(w, op);
+                break;
+            case A64_OP_AND:
+            case A64_OP_ORR:
+            case A64_OP_EOR:
+                if ((op->width != 32 && op->width != 64) ||
+                    op->shift_type > 1 || op->shift_amount >= op->width)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_logical(w, op);
+                break;
+            case A64_OP_LDR:
+            case A64_OP_STR:
+                if (op->width != 1 && op->width != 2 &&
+                    op->width != 4 && op->width != 8)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                if (op->immediate > UINT32_MAX)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_memory_access(w, op);
+                break;
+            case A64_OP_B:
+            case A64_OP_BL:
+            case A64_OP_RET:
+                emit_branch(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
+                /* Translate blocks stop at control-flow terminators. */
+                if (i + 1 != block->count)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                break;
+            default:
+                return A64_JIT_ERR_UNSUPPORTED;
+        }
+    }
+    if (w->failed) return A64_JIT_ERR_CAPACITY;
+
+    emit_zero_eax(w);
+    emit_u8(w, 0xc3); /* ret 0 */
+
+    if (w->fail_jump_count != 0) {
+        size_t error_label = w->length;
+        if (!patch_fail_jumps(w, error_label)) return A64_JIT_ERR_CAPACITY;
+        emit_mov_eax_imm32(w, (uint32_t)A64_ERR_MEMORY);
+        emit_u8(w, 0xc3);
+    }
+    return w->failed ? A64_JIT_ERR_CAPACITY : A64_JIT_OK;
+}
+
+A64JitStatus a64_jit_compile(const A64Block *block,
+                             const A64JitAllocator *allocator,
+                             A64JitCode *out) {
+    CodeWriter writer;
+    A64JitStatus status;
+    int rc;
+
+    if (!block || !allocator || !out || !allocator->allocate ||
+        !allocator->seal || !allocator->release ||
+        block->count > A64_MAX_BLOCK_OPS)
+        return A64_JIT_ERR_ARGUMENT;
+
+    memset(out, 0, sizeof(*out));
+    out->allocator = *allocator;
+    memset(&out->buffer, 0, sizeof(out->buffer));
+
+    rc = out->allocator.allocate(out->allocator.context,
+                                 A64_JIT_DEFAULT_CAPACITY, &out->buffer);
+    if (rc != 0 || !out->buffer.writable ||
+        out->buffer.capacity < A64_JIT_DEFAULT_CAPACITY) {
+        if (out->buffer.writable || out->buffer.executable)
+            out->allocator.release(out->allocator.context, &out->buffer);
+        memset(out, 0, sizeof(*out));
+        return A64_JIT_ERR_ALLOC;
+    }
+
+    memset(&writer, 0, sizeof(writer));
+    writer.bytes = out->buffer.writable;
+    writer.capacity = out->buffer.capacity;
+    status = emit_block(block, &writer);
+    if (status != A64_JIT_OK) {
+        a64_jit_destroy(out);
+        return status;
+    }
+
+    rc = out->allocator.seal(out->allocator.context, &out->buffer, writer.length);
+    if (rc != 0) {
+        a64_jit_destroy(out);
+        return A64_JIT_ERR_PROTECTION;
+    }
+    out->code_size = writer.length;
+    return A64_JIT_OK;
+}
+
+int a64_jit_execute(const A64JitCode *code, A64CpuState *state,
+                    A64Memory *memory) {
+    union {
+        void *object;
+        A64JitFunction function;
+    } entry;
+    if (!code || !code->buffer.executable || !state) return A64_ERR_ARGUMENT;
+    entry.object = code->buffer.executable;
+    return entry.function(state, memory);
+}
+
+void a64_jit_destroy(A64JitCode *code) {
+    if (!code) return;
+    if (code->allocator.release &&
+        (code->buffer.writable || code->buffer.executable)) {
+        code->allocator.release(code->allocator.context, &code->buffer);
+    }
+    memset(code, 0, sizeof(*code));
+}

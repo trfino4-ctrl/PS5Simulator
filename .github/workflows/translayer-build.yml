@@ -28,7 +28,7 @@ jobs:
       - name: Generate package icon
         run: python3 translayer/tools/make_icon.py
 
-      - name: Test AArch64 decoder and IR executor
+      - name: Test AArch64 decoder, IR executor and x86-64 JIT
         run: make -C translayer test
 
       - name: Build packaging utilities

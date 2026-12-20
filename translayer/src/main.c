@@ -18,6 +18,7 @@ typedef unsigned int u_int;
 #include <orbis/Pad.h>
 
 #include "a64_translate.h"
+#include "a64_jit.h"
 
 /*
  * APEX TransLayer - PS4 native front-end and APK/XAPK inventory milestone.
@@ -59,6 +60,9 @@ typedef struct {
     int package_count;
     int last_scan_ok;
     int scan_complete;
+    int jit_test_done;
+    int jit_test_ok;
+    int jit_test_result;
     char scan_message[72];
     PackageInfo packages[MAX_PACKAGES];
 } AppState;
@@ -624,38 +628,90 @@ static void draw_settings(int controller_connected) {
 }
 
 
-static void draw_cpu_lab(void) {
+static void run_jit_self_test(AppState *app) {
+    A64Block block;
+    A64CpuState cpu;
+    A64JitAllocator allocator;
+    A64JitCode code;
+    A64JitStatus compile_status;
+    int execute_status;
+
+    if (!app || app->jit_test_done) return;
+    app->jit_test_done = 1;
+    app->jit_test_ok = 0;
+    app->jit_test_result = A64_JIT_ERR_ARGUMENT;
+
+    memset(&block, 0, sizeof(block));
+    memset(&cpu, 0, sizeof(cpu));
+    memset(&code, 0, sizeof(code));
+
+    block.count = 2;
+    block.ops[0].opcode = A64_OP_MOVZ;
+    block.ops[0].rd = 0;
+    block.ops[0].width = 64;
+    block.ops[0].immediate = 34;
+    block.ops[0].pc = 0x1000;
+
+    block.ops[1].opcode = A64_OP_ADD_IMM;
+    block.ops[1].rd = 1;
+    block.ops[1].rn = 0;
+    block.ops[1].width = 64;
+    block.ops[1].immediate = 8;
+    block.ops[1].pc = 0x1004;
+
+    a64_jit_native_allocator(&allocator);
+    compile_status = a64_jit_compile(&block, &allocator, &code);
+    app->jit_test_result = (int)compile_status;
+    if (compile_status != A64_JIT_OK) return;
+
+    execute_status = a64_jit_execute(&code, &cpu, NULL);
+    app->jit_test_result = execute_status;
+    app->jit_test_ok = (execute_status == A64_OK &&
+                        cpu.x[0] == 34 && cpu.x[1] == 42 &&
+                        cpu.pc == 0x1008);
+    a64_jit_destroy(&code);
+}
+
+static void draw_cpu_lab(const AppState *app) {
     draw_text("CPU LAB", 376, 154, 3, C_WHITE);
     draw_text("AARCH64 TO INTERMEDIATE REPRESENTATION ENGINE", 378, 200, 2, C_MUTED);
 
     draw_card(376, 248, 1480, 174, C_PANEL, C_GREEN);
-    draw_text("DECODER + IR EXECUTOR: BUILT INTO THIS VERSION", 414, 286, 2, C_GREEN);
+    draw_text("DECODER + IR + NATIVE JIT: BUILT INTO THIS VERSION", 414, 286, 2, C_GREEN);
     draw_text("SUPPORTED IR OPERATIONS", 414, 338, 2, C_MUTED);
     draw_text("13", 704, 324, 4, C_WHITE);
     draw_text("BOUNDED BLOCK SIZE", 1000, 338, 2, C_MUTED);
     draw_text("64", 1310, 324, 4, C_WHITE);
 
     draw_card(376, 454, 700, 390, C_PANEL, C_ACCENT);
-    draw_text("SUPPORTED INSTRUCTIONS", 410, 488, 2, C_WHITE);
+    draw_text("AARCH64 INSTRUCTIONS JIT-COMPILED", 410, 488, 2, C_WHITE);
     draw_text("NOP  MOVZ  MOVK", 410, 550, 2, C_ACCENT);
     draw_text("ADD / SUB IMMEDIATE", 410, 598, 2, C_ACCENT);
     draw_text("AND / ORR / EOR  LSL / LSR", 410, 646, 2, C_ACCENT);
-    draw_text("LDR / STR  BYTE TO 64-BIT", 410, 694, 2, C_ACCENT);
+    draw_text("LDR / STR  BOUNDS CHECKED", 410, 694, 2, C_ACCENT);
     draw_text("B  BL  RET", 410, 742, 2, C_ACCENT);
-    draw_text("UNKNOWN OPCODES REPORT PC + WORD", 410, 798, 1, C_MUTED);
+    draw_text("UNKNOWN IR OPS ARE REJECTED", 410, 798, 1, C_MUTED);
 
     draw_card(1100, 454, 756, 390, C_PANEL, C_YELLOW);
-    draw_text("NOT IMPLEMENTED YET", 1134, 488, 2, C_YELLOW);
-    draw_text("NATIVE X86-64 JIT / CODE CACHE", 1134, 550, 2, C_WHITE);
-    draw_text("ANDROID BIONIC / JNI / ELF LOADER", 1134, 598, 2, C_WHITE);
-    draw_text("VULKAN / OPENGL ES TRANSLATION", 1134, 646, 2, C_WHITE);
-    draw_text("AUDIO / ANDROID LIFECYCLE", 1134, 694, 2, C_WHITE);
-    draw_text("NO ANDROID GAME CAN BE LAUNCHED YET", 1134, 786, 1, C_YELLOW);
+    draw_text("NATIVE X86-64 JIT: IMPLEMENTED", 1134, 488, 2, C_GREEN);
+    draw_text("RW CODE BUFFER THEN RX SEAL (W^X)", 1134, 550, 1, C_WHITE);
+    draw_text("ANDROID BIONIC / JNI / ELF LOADER", 1134, 598, 2, C_YELLOW);
+    draw_text("VULKAN / OPENGL ES TRANSLATION", 1134, 646, 2, C_YELLOW);
+    draw_text("AUDIO / ANDROID LIFECYCLE", 1134, 694, 2, C_YELLOW);
+    if (!app->jit_test_done) {
+        draw_text("PRESS X TO RUN NATIVE JIT SELF-TEST", 1134, 786, 1, C_ACCENT);
+    } else if (app->jit_test_ok) {
+        draw_text("NATIVE JIT SELF-TEST: PASSED", 1134, 786, 2, C_GREEN);
+    } else {
+        char status_text[48];
+        snprintf(status_text, sizeof(status_text), "JIT TEST FAILED: %d", app->jit_test_result);
+        draw_text(status_text, 1134, 786, 2, C_RED);
+    }
 
     draw_card(376, 874, 1480, 108, C_PANEL, C_PURPLE);
-    draw_text("THIS IS A TESTED IR INTERPRETER, NOT A COMPLETE ANDROID EMULATOR OR JIT.",
+    draw_text("NATIVE JIT EXECUTES A SMALL TEST BLOCK; ANDROID APP SUPPORT IS SEPARATE.",
               410, 912, 2, C_WHITE);
-    draw_text("HOST TESTS RUN IN GITHUB ACTIONS BEFORE THE PS4 PKG BUILD.",
+    draw_text("PRESS X IN CPU LAB TO TEST EXECUTABLE MEMORY ON THIS CONSOLE.",
               410, 950, 1, C_MUTED);
 }
 
@@ -667,7 +723,7 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 1) draw_library(app);
     else if (app->page == 2) draw_analyzer(app);
     else if (app->page == 3) draw_settings(controller_connected);
-    else draw_cpu_lab();
+    else draw_cpu_lab(app);
     draw_footer();
 }
 
@@ -763,6 +819,7 @@ int main(void) {
             if (app.page == 0) app.page = 1;
             else if (app.page == 1 && app.package_count > 0) app.page = 2;
             else if (app.page == 2) app.page = 1;
+            else if (app.page == 4) run_jit_self_test(&app);
         }
 
         render(&app, connected);
