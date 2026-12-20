@@ -3,8 +3,21 @@
 #include <string.h>
 
 #define B(btn, act) { (btn), (act) }
-#define APEX_KNOWN_BUTTONS ((UINT32_C(1) << 15) - UINT32_C(1))
-#define APEX_KNOWN_ACTIONS ((UINT64_C(1) << 28) - UINT64_C(1))
+#define APEX_KNOWN_BUTTONS ( \
+    APEX_PAD_UP | APEX_PAD_DOWN | APEX_PAD_LEFT | APEX_PAD_RIGHT | \
+    APEX_PAD_CROSS | APEX_PAD_CIRCLE | APEX_PAD_SQUARE | APEX_PAD_TRIANGLE | \
+    APEX_PAD_L1 | APEX_PAD_R1 | APEX_PAD_L2 | APEX_PAD_R2 | \
+    APEX_PAD_L3 | APEX_PAD_R3 | APEX_PAD_OPTIONS)
+#define APEX_KNOWN_ACTIONS ( \
+    APEX_ACT_MOVE | APEX_ACT_LOOK | APEX_ACT_JUMP | APEX_ACT_CONFIRM | \
+    APEX_ACT_MELEE | APEX_ACT_CROUCH | APEX_ACT_BACK | APEX_ACT_INTERACT | \
+    APEX_ACT_ENTER_VEHICLE | APEX_ACT_EXIT_VEHICLE | APEX_ACT_WEAPON_WHEEL | \
+    APEX_ACT_AIM | APEX_ACT_BRAKE | APEX_ACT_COVER | APEX_ACT_FIRE | \
+    APEX_ACT_ACCELERATE | APEX_ACT_SPRINT | APEX_ACT_LOCK_ON | APEX_ACT_RELOAD | \
+    APEX_ACT_SWITCH_WEAPON | APEX_ACT_HANDBRAKE | APEX_ACT_CAMERA | \
+    APEX_ACT_HORN | APEX_ACT_PAUSE | APEX_ACT_DPAD_UP | APEX_ACT_DPAD_DOWN | \
+    APEX_ACT_DPAD_LEFT | APEX_ACT_DPAD_RIGHT)
+#define APEX_TRIGGER_THRESHOLD 16u
 
 static const ApexControlProfile gta5 = {
     APEX_CONTROL_PROFILE_VERSION, "GTA V PS4",
@@ -99,13 +112,9 @@ int apex_control_profile_validate(const ApexControlProfile *p) {
                 return 0;
             }
 
-            /* One physical button must have exactly one binding per context. */
             if ((seen_buttons & b->button) != 0) {
                 return 0;
             }
-
-            /* Action bits may be combined on one button, but not duplicated
-               across separate buttons in the same context. */
             if ((seen_actions & b->action) != 0) {
                 return 0;
             }
@@ -127,17 +136,29 @@ int apex_control_map(const ApexControlProfile *p, ApexControlContext c,
                      const ApexPadState *pad, ApexGameInput *out) {
     unsigned i;
 
-    if (!p || !pad || !out ||
-        (int)c < 0 || c >= APEX_CONTEXT_COUNT ||
+    if (!out) return -1;
+    memset(out, 0, sizeof(*out));
+
+    if (!p || !pad || (int)c < 0 || c >= APEX_CONTEXT_COUNT ||
         !apex_control_profile_validate(p)) {
         return -1;
     }
 
-    memset(out, 0, sizeof(*out));
-
     for (i = 0; i < p->binding_count[c]; ++i) {
-        if ((pad->buttons & p->bindings[c][i].button) != 0) {
-            out->actions |= p->bindings[c][i].action;
+        const ApexButtonBinding *binding = &p->bindings[c][i];
+
+        if ((pad->buttons & binding->button) != 0) {
+            out->actions |= binding->action;
+        }
+
+        /* L2/R2 are analog on DualShock 4. Preserve their byte values and
+           also emit the context-specific action once the trigger is pressed. */
+        if (binding->button == APEX_PAD_L2 &&
+            pad->left_trigger >= APEX_TRIGGER_THRESHOLD) {
+            out->actions |= binding->action;
+        } else if (binding->button == APEX_PAD_R2 &&
+                   pad->right_trigger >= APEX_TRIGGER_THRESHOLD) {
+            out->actions |= binding->action;
         }
     }
 
@@ -148,12 +169,14 @@ int apex_control_map(const ApexControlProfile *p, ApexControlContext c,
     out->left_trigger = pad->left_trigger;
     out->right_trigger = pad->right_trigger;
 
-    /* Expose analog stick activity as actions as well as preserving raw axes. */
-    if (out->move_x != 0 || out->move_y != 0) {
-        out->actions |= APEX_ACT_MOVE;
-    }
-    if (out->look_x != 0 || out->look_y != 0) {
-        out->actions |= APEX_ACT_LOOK;
+    /* Menu navigation does not leak gameplay movement/camera action flags. */
+    if (c != APEX_CONTEXT_MENU) {
+        if (out->move_x != 0 || out->move_y != 0) {
+            out->actions |= APEX_ACT_MOVE;
+        }
+        if (out->look_x != 0 || out->look_y != 0) {
+            out->actions |= APEX_ACT_LOOK;
+        }
     }
 
     return 0;

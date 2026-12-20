@@ -20,10 +20,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go for create-gp4
+      - name: Set up Go for packaging utilities
         uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+          cache: false
 
       - name: Generate package icon
         run: python3 translayer/tools/make_icon.py
@@ -31,20 +32,40 @@ jobs:
       - name: Test AArch64 decoder, IR, x86-64 JIT, Android ELF stager and control profiles
         run: make -C translayer test
 
-      - name: Build packaging utilities
+      - name: Build Linux x86-64 packaging utilities
         shell: bash
         run: |
           set -euo pipefail
 
-          mkdir -p /tmp/create-fself-bin
-          curl -fsSL https://github.com/OpenOrbis/create-fself/releases/download/v1.3/binaries.tar.gz \
-            | tar -xz -C /tmp/create-fself-bin
-          fself="$(find /tmp/create-fself-bin -type f -name create-fself -print -quit)"
-          test -n "$fself"
-          install -m 0755 "$fself" /tmp/create-fself
+          # Build create-fself from the pinned upstream source tag. The v1.3
+          # binary archive contains multiple host platforms, so selecting the
+          # first file named create-fself is not safe.
+          mkdir -p /tmp/create-fself-src
+          curl --retry 3 --fail --location --silent --show-error \
+            https://github.com/OpenOrbis/create-fself/archive/refs/tags/v1.3.tar.gz \
+            | tar -xz -C /tmp/create-fself-src --strip-components=1
+          (
+            cd /tmp/create-fself-src/cmd/create-fself
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+              go build -modfile=go-linux.mod -trimpath -o /tmp/create-fself .
+          )
+
+          # Fail early if the binary is not a Linux ELF64 x86-64 executable.
+          file /tmp/create-fself
+          readelf -h /tmp/create-fself | grep -q 'Class:.*ELF64'
+          readelf -h /tmp/create-fself | grep -Eq 'Machine:.*X86-64'
+
+          # Verify that the exact binary also starts inside the OpenOrbis
+          # toolchain image where Makefile invokes it.
+          docker run --rm \
+            --entrypoint /bin/sh \
+            -v /tmp/create-fself:/tmp/create-fself:ro \
+            openorbisofficial/toolchain:latest \
+            -c '/tmp/create-fself -h >/dev/null'
 
           mkdir -p /tmp/create-gp4-src
-          curl -fsSL https://github.com/OpenOrbis/create-gp4/archive/refs/heads/master.tar.gz \
+          curl --retry 3 --fail --location --silent --show-error \
+            https://github.com/OpenOrbis/create-gp4/archive/refs/heads/master.tar.gz \
             | tar -xz -C /tmp/create-gp4-src --strip-components=1
           (cd /tmp/create-gp4-src/cmd/create-gp4 && go build -o /tmp/create-gp4 .)
           chmod 0755 /tmp/create-gp4

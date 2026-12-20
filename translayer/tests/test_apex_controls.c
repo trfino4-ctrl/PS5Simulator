@@ -41,8 +41,21 @@ int main(void) {
     assert(out.look_x == 321 && out.look_y == -654);
     assert(out.left_trigger == 190 && out.right_trigger == 220);
 
-    /* Vehicle: each action is unique; X is handbrake, L1 weapon wheel,
-       R1 look/shoulder context, L2 brake and R2 accelerator. */
+    /* Analog-only L2/R2 must still activate their context actions. */
+    memset(&pad, 0, sizeof(pad));
+    pad.left_trigger = 128;
+    pad.right_trigger = 255;
+    assert(apex_control_map(profile, APEX_CONTEXT_ON_FOOT, &pad, &out) == 0);
+    expect_action(&out, APEX_ACT_AIM | APEX_ACT_FIRE);
+
+    /* Below the trigger threshold no digital action is emitted. */
+    pad.left_trigger = 15;
+    pad.right_trigger = 15;
+    assert(apex_control_map(profile, APEX_CONTEXT_ON_FOOT, &pad, &out) == 0);
+    expect_no_action(&out, APEX_ACT_AIM | APEX_ACT_FIRE);
+    assert(out.left_trigger == 15 && out.right_trigger == 15);
+
+    /* Vehicle: X handbrake, L2 brake and R2 accelerator. */
     memset(&pad, 0, sizeof(pad));
     pad.buttons = APEX_PAD_CROSS | APEX_PAD_SQUARE | APEX_PAD_CIRCLE |
                   APEX_PAD_TRIANGLE | APEX_PAD_L1 | APEX_PAD_L2 |
@@ -55,12 +68,21 @@ int main(void) {
                         APEX_ACT_HORN | APEX_ACT_CAMERA);
     expect_no_action(&out, APEX_ACT_JUMP);
 
-    /* Menu context: confirm and back must not leak on-foot actions. */
+    memset(&pad, 0, sizeof(pad));
+    pad.left_trigger = 180;
+    pad.right_trigger = 220;
+    assert(apex_control_map(profile, APEX_CONTEXT_VEHICLE, &pad, &out) == 0);
+    expect_action(&out, APEX_ACT_BRAKE | APEX_ACT_ACCELERATE);
+
+    /* Menu: gameplay analog action flags must not leak into navigation. */
     memset(&pad, 0, sizeof(pad));
     pad.buttons = APEX_PAD_CROSS | APEX_PAD_CIRCLE | APEX_PAD_OPTIONS;
+    pad.left_x = 100;
+    pad.right_y = -100;
     assert(apex_control_map(profile, APEX_CONTEXT_MENU, &pad, &out) == 0);
     expect_action(&out, APEX_ACT_CONFIRM | APEX_ACT_BACK | APEX_ACT_PAUSE);
-    expect_no_action(&out, APEX_ACT_JUMP);
+    expect_no_action(&out, APEX_ACT_JUMP | APEX_ACT_MOVE | APEX_ACT_LOOK);
+    assert(out.move_x == 100 && out.look_y == -100);
 
     /* Combat context. */
     memset(&pad, 0, sizeof(pad));
@@ -72,20 +94,33 @@ int main(void) {
                         APEX_ACT_SWITCH_WEAPON | APEX_ACT_WEAPON_WHEEL |
                         APEX_ACT_AIM | APEX_ACT_COVER | APEX_ACT_FIRE);
 
-    /* Invalid API arguments are rejected. */
+    /* Invalid API arguments are rejected and a provided output is cleared. */
+    memset(&out, 0xFF, sizeof(out));
     assert(apex_control_map(profile, APEX_CONTEXT_COUNT, &pad, &out) != 0);
+    assert(out.actions == 0 && out.move_x == 0 && out.right_trigger == 0);
     assert(apex_control_map(profile, APEX_CONTEXT_MENU, NULL, &out) != 0);
+    assert(out.actions == 0);
     assert(apex_control_map(profile, APEX_CONTEXT_MENU, &pad, NULL) != 0);
     assert(apex_control_map(NULL, APEX_CONTEXT_MENU, &pad, &out) != 0);
+    assert(out.actions == 0);
 
-    /* Validator rejects duplicate buttons. */
+    /* Validator rejects duplicate physical buttons and multi-button masks. */
     invalid = *profile;
     invalid.bindings[APEX_CONTEXT_VEHICLE][1].button = APEX_PAD_CROSS;
     assert(!apex_control_profile_validate(&invalid));
 
-    /* Validator rejects duplicate action bits across buttons. */
+    invalid = *profile;
+    invalid.bindings[APEX_CONTEXT_VEHICLE][1].button = APEX_PAD_CROSS | APEX_PAD_CIRCLE;
+    assert(!apex_control_profile_validate(&invalid));
+
+    /* Duplicate and partially overlapping action bits are rejected. */
     invalid = *profile;
     invalid.bindings[APEX_CONTEXT_VEHICLE][1].action = APEX_ACT_HANDBRAKE;
+    assert(!apex_control_profile_validate(&invalid));
+
+    invalid = *profile;
+    invalid.bindings[APEX_CONTEXT_VEHICLE][1].action =
+        APEX_ACT_HANDBRAKE | APEX_ACT_BACK;
     assert(!apex_control_profile_validate(&invalid));
 
     /* Unknown button/action bits and empty actions are rejected. */
