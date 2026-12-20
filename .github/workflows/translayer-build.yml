@@ -28,7 +28,7 @@ jobs:
       - name: Generate package icon
         run: python3 translayer/tools/make_icon.py
 
-      - name: Test AArch64 decoder, IR, x86-64 JIT and Android ELF stager
+      - name: Test AArch64 decoder, IR, x86-64 JIT, Android ELF stager and control profiles
         run: make -C translayer test
 
       - name: Build packaging utilities

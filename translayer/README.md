@@ -21,7 +21,8 @@ A game should only be marked compatible after a reproducible test on real hardwa
 
 - Versioned GTA V-style DualShock 4 control profile with on-foot, vehicle, menu and combat contexts.
 - Context-aware mapping of face buttons, shoulders, triggers, sticks, D-pad and Options into game actions.
-- Profile validation rejects missing common navigation/pause bindings and incomplete context essentials.
+- Profile validation rejects duplicate physical buttons, duplicate action bits, unknown input/action bits, invalid counts, and missing navigation or context-required actions.
+- Analog stick vectors are preserved and also raise explicit MOVE/LOOK activity action flags.
 - Host-side control mapping tests are included in the CI test target.
 - The profile engine is a reusable input layer; it is not yet connected to a live Android game session or per-game touch-layout extraction.
 
