@@ -8,6 +8,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* The bundled OpenOrbis headers use BSD aliases hidden by this SDK sysroot. */
+typedef unsigned short u_short;
+typedef unsigned int u_int;
+
 #include <orbis/libkernel.h>
 #include <orbis/VideoOut.h>
 #include <orbis/UserService.h>
