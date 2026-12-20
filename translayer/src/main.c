@@ -315,7 +315,7 @@ static void inspect_zip(PackageInfo *item) {
         if (strcmp(name, "classes.dex") == 0) item->has_dex = 1;
         if (strncmp(name, "lib/arm64-v8a/", 14) == 0 && has_suffix_ci(name, ".so")) item->arm64_libs++;
         if (strncmp(name, "lib/x86_64/", 11) == 0 && has_suffix_ci(name, ".so")) item->x86_64_libs++;
-        if (strncmp(name, "lib/armeabi-v7a/", 16) == 0 && has_suffix_ci(name, ".so")) item->armv7_libs++;
+        if (strncmp(name, "lib/armeabi-v7a/", 15) == 0 && has_suffix_ci(name, ".so")) item->armv7_libs++;
         if (has_suffix_ci(name, ".apk")) item->nested_apks++;
         if (fseek(f, (long)extra_len + comment_len, SEEK_CUR) != 0) break;
     }
@@ -618,6 +618,12 @@ static void change_page(AppState *app, int delta) {
     if (app->page != 1 && app->page != 2) app->scroll = 0;
 }
 
+static int should_repeat_button(uint32_t pressed, uint32_t buttons,
+                                  uint32_t mask, int64_t frame_id, int interval) {
+    if (pressed & mask) return 1;
+    return (buttons & mask) && interval > 0 && (frame_id % interval) == 0;
+}
+
 static void move_selection(AppState *app, int delta) {
     if (app->package_count <= 0) return;
     app->selected_package += delta;
@@ -679,16 +685,18 @@ int main(void) {
         uint32_t pressed = buttons & ~previous_buttons;
         previous_buttons = buttons;
 
-        if (pressed & ORBIS_PAD_BUTTON_LEFT) change_page(&app, -1);
-        if (pressed & ORBIS_PAD_BUTTON_RIGHT) change_page(&app, 1);
+        if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 16))
+            change_page(&app, -1);
+        if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
+            change_page(&app, 1);
         if (pressed & ORBIS_PAD_BUTTON_L1) change_page(&app, -1);
         if (pressed & ORBIS_PAD_BUTTON_R1) change_page(&app, 1);
-        if (pressed & ORBIS_PAD_BUTTON_UP) {
-            if (app.page == 1) move_selection(&app, -1);
-        }
-        if (pressed & ORBIS_PAD_BUTTON_DOWN) {
-            if (app.page == 1) move_selection(&app, 1);
-        }
+        if (app.page == 1 &&
+            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
+            move_selection(&app, -1);
+        if (app.page == 1 &&
+            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
+            move_selection(&app, 1);
         if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) || (pressed & ORBIS_PAD_BUTTON_OPTIONS))
             scan_packages(&app);
         if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
