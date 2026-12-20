@@ -11,7 +11,7 @@ INTDIR      := build
 CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 
-CFLAGS      := -x c++ -std=c++11 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -O2 -Wall -Wextra -MMD -MP
+CFLAGS      := -x c++ -std=c++11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -O2 -Wall -Wextra -MMD -MP
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService $(TOOLCHAIN)/lib/crt1.o
 
 .PHONY: all clean pkg
