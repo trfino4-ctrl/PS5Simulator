@@ -175,6 +175,25 @@ static void draw_text(const char *s, int x, int y, int scale, Color c) {
     }
 }
 
+static void draw_text_limited(const char *s, int x, int y, int scale,
+                              Color c, size_t max_chars) {
+    char text[128];
+    if (!s || max_chars == 0) return;
+    if (max_chars >= sizeof(text)) max_chars = sizeof(text) - 1;
+    size_t length = strlen(s);
+    if (length <= max_chars) {
+        memcpy(text, s, length + 1);
+    } else if (max_chars > 3) {
+        size_t keep = max_chars - 3;
+        memcpy(text, s, keep);
+        memcpy(text + keep, "...", 4);
+    } else {
+        memcpy(text, s, max_chars);
+        text[max_chars] = '\0';
+    }
+    draw_text(text, x, y, scale, c);
+}
+
 static void draw_card(int x, int y, int w, int h, Color fill, Color accent) {
     fill_rect(x, y, w, h, fill);
     fill_rect(x, y, w, 3, accent);
@@ -400,47 +419,47 @@ static void draw_sidebar(const AppState *app) {
     }
 
     fill_rect(58, 880, 242, 1, C_BORDER);
-    draw_text("TARGET", 64, 906, 1, C_MUTED);
+    draw_text("TARGET", 64, 906, 2, C_MUTED);
     draw_text("PLAYSTATION 4", 64, 932, 2, C_WHITE);
-    draw_text("ORBIS / X86-64", 64, 966, 1, C_ACCENT);
+    draw_text("ORBIS / X86-64", 64, 966, 2, C_ACCENT);
 }
 
 static void draw_footer(void) {
     fill_rect(36, 1040, 1848, 2, C_BORDER);
-    draw_text("D-PAD LEFT / RIGHT  PAGE", 52, 1054, 1, C_MUTED);
-    draw_text("X  SELECT", 420, 1054, 1, C_ACCENT);
-    draw_text("O  BACK", 610, 1054, 1, C_MUTED);
-    draw_text("TRIANGLE  RESCAN", 780, 1054, 1, C_MUTED);
-    draw_text("L1 / R1  SWITCH PAGE", 1080, 1054, 1, C_MUTED);
+    draw_text("D-PAD LEFT / RIGHT  PAGE", 52, 1054, 2, C_MUTED);
+    draw_text("X  SELECT", 420, 1054, 2, C_ACCENT);
+    draw_text("O  BACK", 610, 1054, 2, C_MUTED);
+    draw_text("TRIANGLE  RESCAN", 780, 1054, 2, C_MUTED);
+    draw_text("L1 / R1  SWITCH PAGE", 1080, 1054, 2, C_MUTED);
 }
 
 static void draw_overview(const AppState *app, int controller_connected) {
     draw_text("OVERVIEW", 376, 154, 3, C_WHITE);
-    draw_text("A CLEAN START FOR ANDROID GAME COMPATIBILITY ON PS4", 378, 200, 1, C_MUTED);
+    draw_text("A CLEAN START FOR ANDROID GAME COMPATIBILITY ON PS4", 378, 200, 2, C_MUTED);
 
     draw_card(376, 248, 1480, 212, C_PANEL, C_ACCENT);
     draw_text("TRANSLATION LAYERS, NOT A SIMPLE APK CONVERTER", 414, 282, 2, C_ACCENT);
     draw_text("Android apps target ARM64 + Android APIs. PS4 runs x86-64 + Orbis.", 414, 334, 2, C_WHITE);
     draw_text("TransLayer will bridge those differences in separate, testable modules.", 414, 374, 2, C_MUTED);
-    draw_text("MILESTONE 01  NATIVE UI + PACKAGE INVENTORY", 414, 420, 1, C_GREEN);
+    draw_text("MILESTONE 01  NATIVE UI + PACKAGE INVENTORY", 414, 420, 2, C_GREEN);
 
     draw_card(376, 490, 460, 162, C_PANEL, C_PURPLE);
-    draw_text("PACKAGES FOUND", 408, 520, 1, C_MUTED);
+    draw_text("PACKAGES FOUND", 408, 520, 2, C_MUTED);
     char count_text[24];
     snprintf(count_text, sizeof(count_text), "%d", app->package_count);
     draw_text(count_text, 408, 552, 4, C_WHITE);
-    draw_text("APK / XAPK", 520, 574, 1, C_MUTED);
+    draw_text("APK / XAPK", 520, 574, 2, C_MUTED);
 
     draw_card(860, 490, 460, 162, C_PANEL, C_ACCENT);
-    draw_text("CONTROLLER", 892, 520, 1, C_MUTED);
+    draw_text("CONTROLLER", 892, 520, 2, C_MUTED);
     draw_text(controller_connected ? "CONNECTED" : "NOT READY", 892, 560, 3,
               controller_connected ? C_GREEN : C_YELLOW);
-    draw_text("DUALSHOCK 4 INPUT", 892, 612, 1, C_MUTED);
+    draw_text("DUALSHOCK 4 INPUT", 892, 612, 2, C_MUTED);
 
     draw_card(1344, 490, 512, 162, C_PANEL, C_YELLOW);
-    draw_text("GUEST ARCHITECTURE", 1376, 520, 1, C_MUTED);
+    draw_text("GUEST ARCHITECTURE", 1376, 520, 2, C_MUTED);
     draw_text("ARM64", 1376, 558, 3, C_WHITE);
-    draw_text("HOST: X86-64", 1376, 612, 1, C_ACCENT);
+    draw_text("HOST: X86-64", 1376, 612, 2, C_ACCENT);
 
     draw_text("COMPATIBILITY PIPELINE", 376, 700, 2, C_WHITE);
     const char *steps[4] = {"APK INDEXER", "ARM64 DBT", "ANDROID API", "GRAPHICS BRIDGE"};
@@ -449,31 +468,31 @@ static void draw_overview(const AppState *app, int controller_connected) {
         int x = 376 + i * 374;
         draw_card(x, 744, 350, 122, C_PANEL, i == 0 ? C_GREEN : C_BORDER);
         draw_text(steps[i], x + 24, 774, 2, C_WHITE);
-        draw_text(states[i], x + 24, 820, 1, i == 0 ? C_GREEN : C_YELLOW);
+        draw_text(states[i], x + 24, 820, 2, i == 0 ? C_GREEN : C_YELLOW);
         if (i < 3) fill_rect(x + 354, 798, 18, 3, C_BORDER);
     }
 
     draw_text("THIS BUILD INSPECTS FILES. IT DOES NOT LAUNCH OR EMULATE ANDROID GAMES YET.",
-              378, 922, 1, C_YELLOW);
+              378, 922, 2, C_YELLOW);
     draw_text("PRESS X ON LIBRARY TO BROWSE. TRIANGLE RESCANS USB AND IMPORT FOLDERS.",
-              378, 958, 1, C_MUTED);
+              378, 958, 2, C_MUTED);
 }
 
 static void draw_library(const AppState *app) {
     draw_text("GAME LIBRARY", 376, 154, 3, C_WHITE);
-    draw_text("APK / XAPK FILES FROM IMPORT STORAGE AND USB", 378, 200, 1, C_MUTED);
+    draw_text("APK / XAPK FILES FROM IMPORT STORAGE AND USB", 378, 200, 2, C_MUTED);
 
     draw_card(376, 236, 1480, 68, C_PANEL2, C_ACCENT);
-    draw_text(app->scan_message, 402, 266, 1, C_ACCENT);
-    draw_text("TRIANGLE TO RESCAN", 1530, 266, 1, C_MUTED);
+    draw_text(app->scan_message, 402, 266, 2, C_ACCENT);
+    draw_text("TRIANGLE TO RESCAN", 1530, 266, 2, C_MUTED);
 
     draw_card(376, 330, 900, 650, C_PANEL, C_BORDER);
     draw_text("DISCOVERED PACKAGES", 408, 360, 2, C_WHITE);
 
     if (app->package_count == 0) {
         draw_text("NO APK OR XAPK FILES FOUND", 430, 470, 2, C_YELLOW);
-        draw_text("COPY FILES TO /DATA/TRANSLAYER/IMPORTS", 430, 526, 1, C_MUTED);
-        draw_text("OR PLACE THEM IN THE ROOT OF A USB DRIVE.", 430, 560, 1, C_MUTED);
+        draw_text("COPY FILES TO /DATA/TRANSLAYER/IMPORTS", 430, 526, 2, C_MUTED);
+        draw_text("OR PLACE THEM IN THE ROOT OF A USB DRIVE.", 430, 560, 2, C_MUTED);
     } else {
         for (int visible = 0; visible < MAX_VISIBLE; ++visible) {
             int index = app->scroll + visible;
@@ -484,14 +503,14 @@ static void draw_library(const AppState *app) {
                 fill_rect(398, y - 14, 852, 56, C_PANEL2);
                 fill_rect(398, y - 14, 3, 56, C_ACCENT);
             }
-            draw_text(item->is_xapk ? "XAPK" : "APK", 418, y, 1,
+            draw_text(item->is_xapk ? "XAPK" : "APK", 418, y, 2,
                       item->is_xapk ? C_PURPLE : C_ACCENT);
             draw_text(item->name, 510, y, 1,
                       index == app->selected_package ? C_WHITE : C_MUTED);
             char size_text[32];
             snprintf(size_text, sizeof(size_text), "%llu MB",
                      (unsigned long long)format_size_mb(item->size));
-            draw_text(size_text, 1120, y, 1, C_MUTED);
+            draw_text(size_text, 1120, y, 2, C_MUTED);
         }
     }
 
@@ -499,31 +518,31 @@ static void draw_library(const AppState *app) {
     draw_text("SELECTED FILE", 1342, 360, 2, C_WHITE);
     if (app->package_count > 0 && app->selected_package < app->package_count) {
         const PackageInfo *item = &app->packages[app->selected_package];
-        draw_text(item->name, 1342, 422, 1, C_ACCENT);
+        draw_text_limited(item->name, 1342, 422, 2, C_ACCENT, 35);
         draw_text(item->zip_valid ? "ZIP STRUCTURE: VALID" : "ZIP STRUCTURE: UNKNOWN",
-                  1342, 478, 1, item->zip_valid ? C_GREEN : C_YELLOW);
-        draw_text("PRESS X FOR ANALYSIS", 1342, 554, 1, C_WHITE);
-        draw_text("MANIFEST", 1342, 634, 1, C_MUTED);
+                  1342, 478, 2, item->zip_valid ? C_GREEN : C_YELLOW);
+        draw_text("PRESS X FOR ANALYSIS", 1342, 554, 2, C_WHITE);
+        draw_text("MANIFEST", 1342, 634, 2, C_MUTED);
         draw_text(item->has_manifest ? "FOUND" : "NOT FOUND",
-                  1580, 634, 1, item->has_manifest ? C_GREEN : C_YELLOW);
-        draw_text("ARM64 LIBS", 1342, 684, 1, C_MUTED);
+                  1580, 634, 2, item->has_manifest ? C_GREEN : C_YELLOW);
+        draw_text("ARM64 LIBS", 1342, 684, 2, C_MUTED);
         char value[24]; snprintf(value, sizeof(value), "%u", (unsigned)item->arm64_libs);
-        draw_text(value, 1580, 684, 1, C_WHITE);
-        draw_text("X86_64 LIBS", 1342, 734, 1, C_MUTED);
+        draw_text(value, 1580, 684, 2, C_WHITE);
+        draw_text("X86_64 LIBS", 1342, 734, 2, C_MUTED);
         snprintf(value, sizeof(value), "%u", (unsigned)item->x86_64_libs);
-        draw_text(value, 1580, 734, 1, C_WHITE);
-        draw_text("DEX BYTECODE", 1342, 784, 1, C_MUTED);
-        draw_text(item->has_dex ? "FOUND" : "NOT FOUND", 1580, 784, 1,
+        draw_text(value, 1580, 734, 2, C_WHITE);
+        draw_text("DEX BYTECODE", 1342, 784, 2, C_MUTED);
+        draw_text(item->has_dex ? "FOUND" : "NOT FOUND", 1580, 784, 2,
                   item->has_dex ? C_GREEN : C_YELLOW);
     } else {
-        draw_text("NO FILE SELECTED", 1342, 440, 1, C_MUTED);
-        draw_text("USE TRIANGLE TO RESCAN", 1342, 492, 1, C_MUTED);
+        draw_text("NO FILE SELECTED", 1342, 440, 2, C_MUTED);
+        draw_text("USE TRIANGLE TO RESCAN", 1342, 492, 2, C_MUTED);
     }
 }
 
 static void draw_analyzer(const AppState *app) {
     draw_text("PACKAGE ANALYZER", 376, 154, 3, C_WHITE);
-    draw_text("ZIP CENTRAL DIRECTORY AND NATIVE ABI INVENTORY", 378, 200, 1, C_MUTED);
+    draw_text("ZIP CENTRAL DIRECTORY AND NATIVE ABI INVENTORY", 378, 200, 2, C_MUTED);
 
     if (app->package_count == 0 || app->selected_package >= app->package_count) {
         draw_card(376, 250, 1480, 330, C_PANEL, C_YELLOW);
@@ -534,43 +553,43 @@ static void draw_analyzer(const AppState *app) {
 
     const PackageInfo *item = &app->packages[app->selected_package];
     draw_card(376, 248, 1480, 140, C_PANEL, C_ACCENT);
-    draw_text(item->name, 414, 282, 2, C_WHITE);
+    draw_text_limited(item->name, 414, 282, 2, C_WHITE, 100);
     draw_text(item->is_xapk ? "ANDROID XAPK CONTAINER" : "ANDROID APK ARCHIVE",
-              414, 332, 1, C_ACCENT);
-    draw_text(item->zip_valid ? "ZIP VALID" : "ZIP NOT VERIFIED", 1500, 310, 1,
+              414, 332, 2, C_ACCENT);
+    draw_text(item->zip_valid ? "ZIP VALID" : "ZIP NOT VERIFIED", 1500, 310, 2,
               item->zip_valid ? C_GREEN : C_RED);
 
     draw_card(376, 420, 700, 390, C_PANEL, C_PURPLE);
     draw_text("ARCHIVE STRUCTURE", 410, 454, 2, C_WHITE);
     char value[48];
     snprintf(value, sizeof(value), "%u", (unsigned)item->zip_entries);
-    draw_text("CENTRAL DIRECTORY ENTRIES", 410, 518, 1, C_MUTED);
+    draw_text("CENTRAL DIRECTORY ENTRIES", 410, 518, 2, C_MUTED);
     draw_text(value, 410, 550, 3, C_ACCENT);
     snprintf(value, sizeof(value), "%llu MB", (unsigned long long)format_size_mb(item->size));
-    draw_text("FILE SIZE", 410, 620, 1, C_MUTED);
+    draw_text("FILE SIZE", 410, 620, 2, C_MUTED);
     draw_text(value, 410, 652, 3, C_WHITE);
     snprintf(value, sizeof(value), "%u", (unsigned)item->nested_apks);
-    draw_text("NESTED APK FILES", 410, 724, 1, C_MUTED);
-    draw_text(value, 710, 724, 1, C_WHITE);
+    draw_text("NESTED APK FILES", 410, 724, 2, C_MUTED);
+    draw_text(value, 710, 724, 2, C_WHITE);
 
     draw_card(1100, 420, 756, 390, C_PANEL, C_ACCENT);
     draw_text("NATIVE ABI INVENTORY", 1134, 454, 2, C_WHITE);
     snprintf(value, sizeof(value), "%u", item->arm64_libs);
-    draw_text("ARM64-V8A SHARED LIBRARIES", 1134, 528, 1, C_MUTED);
+    draw_text("ARM64-V8A SHARED LIBRARIES", 1134, 528, 2, C_MUTED);
     draw_text(value, 1680, 528, 2, C_WHITE);
     snprintf(value, sizeof(value), "%u", (unsigned)item->armv7_libs);
-    draw_text("ARMEABI-V7A SHARED LIBRARIES", 1134, 592, 1, C_MUTED);
+    draw_text("ARMEABI-V7A SHARED LIBRARIES", 1134, 592, 2, C_MUTED);
     draw_text(value, 1680, 592, 2, C_WHITE);
     snprintf(value, sizeof(value), "%u", item->x86_64_libs);
-    draw_text("X86_64 SHARED LIBRARIES", 1134, 656, 1, C_MUTED);
+    draw_text("X86_64 SHARED LIBRARIES", 1134, 656, 2, C_MUTED);
     draw_text(value, 1680, 656, 2, C_WHITE);
 
     draw_card(376, 842, 1480, 138, C_PANEL, C_YELLOW);
-    draw_text("ANDROID MANIFEST", 410, 878, 1, C_MUTED);
+    draw_text("ANDROID MANIFEST", 410, 878, 2, C_MUTED);
     draw_text(item->has_manifest ? "PRESENT IN ARCHIVE" : "NOT FOUND",
-              650, 878, 1, item->has_manifest ? C_GREEN : C_YELLOW);
-    draw_text("CLASSES DEX", 410, 926, 1, C_MUTED);
-    draw_text(item->has_dex ? "PRESENT" : "NOT FOUND", 650, 926, 1,
+              650, 878, 2, item->has_manifest ? C_GREEN : C_YELLOW);
+    draw_text("CLASSES DEX", 410, 926, 2, C_MUTED);
+    draw_text(item->has_dex ? "PRESENT" : "NOT FOUND", 650, 926, 2,
               item->has_dex ? C_GREEN : C_YELLOW);
     draw_text("MANIFEST CONTENT DECODING AND APP EXECUTION ARE NOT IMPLEMENTED.",
               1030, 926, 1, C_YELLOW);
@@ -578,28 +597,28 @@ static void draw_analyzer(const AppState *app) {
 
 static void draw_settings(int controller_connected) {
     draw_text("SETTINGS", 376, 154, 3, C_WHITE);
-    draw_text("INPUT, STORAGE AND COMPATIBILITY STATUS", 378, 200, 1, C_MUTED);
+    draw_text("INPUT, STORAGE AND COMPATIBILITY STATUS", 378, 200, 2, C_MUTED);
 
     draw_card(376, 248, 720, 600, C_PANEL, C_ACCENT);
     draw_text("CONTROLLER MAP", 414, 286, 2, C_WHITE);
-    draw_text("D-PAD LEFT / RIGHT   CHANGE PAGE", 414, 356, 1, C_MUTED);
-    draw_text("D-PAD UP / DOWN      SELECT FILE", 414, 406, 1, C_MUTED);
-    draw_text("CROSS                OPEN / CONFIRM", 414, 456, 1, C_MUTED);
-    draw_text("CIRCLE               BACK TO OVERVIEW", 414, 506, 1, C_MUTED);
-    draw_text("TRIANGLE             RESCAN STORAGE", 414, 556, 1, C_MUTED);
-    draw_text("L1 / R1              SWITCH PAGE", 414, 606, 1, C_MUTED);
+    draw_text("D-PAD LEFT / RIGHT   CHANGE PAGE", 414, 356, 2, C_MUTED);
+    draw_text("D-PAD UP / DOWN      SELECT FILE", 414, 406, 2, C_MUTED);
+    draw_text("CROSS                OPEN / CONFIRM", 414, 456, 2, C_MUTED);
+    draw_text("CIRCLE               BACK TO OVERVIEW", 414, 506, 2, C_MUTED);
+    draw_text("TRIANGLE             RESCAN STORAGE", 414, 556, 2, C_MUTED);
+    draw_text("L1 / R1              SWITCH PAGE", 414, 606, 2, C_MUTED);
     draw_text(controller_connected ? "DUALSHOCK 4: CONNECTED" : "DUALSHOCK 4: WAITING",
               414, 716, 2, controller_connected ? C_GREEN : C_YELLOW);
 
     draw_card(1120, 248, 736, 600, C_PANEL, C_PURPLE);
     draw_text("STORAGE LOCATIONS", 1158, 286, 2, C_WHITE);
-    draw_text("/DATA/TRANSLAYER/IMPORTS", 1158, 366, 1, C_ACCENT);
-    draw_text("/MNT/USB0", 1158, 424, 1, C_ACCENT);
-    draw_text("/MNT/USB1", 1158, 482, 1, C_ACCENT);
-    draw_text("COPY APK / XAPK FILES TO ONE OF THESE", 1158, 566, 1, C_MUTED);
-    draw_text("FOLDERS, THEN PRESS TRIANGLE TO RESCAN.", 1158, 602, 1, C_MUTED);
-    draw_text("CPU TRANSLATOR: NOT IMPLEMENTED", 1158, 710, 1, C_YELLOW);
-    draw_text("GRAPHICS / ANDROID API BRIDGES: PLANNED", 1158, 756, 1, C_YELLOW);
+    draw_text("/DATA/TRANSLAYER/IMPORTS", 1158, 366, 2, C_ACCENT);
+    draw_text("/MNT/USB0", 1158, 424, 2, C_ACCENT);
+    draw_text("/MNT/USB1", 1158, 482, 2, C_ACCENT);
+    draw_text("COPY APK / XAPK FILES TO ONE OF THESE", 1158, 566, 2, C_MUTED);
+    draw_text("FOLDERS, THEN PRESS TRIANGLE TO RESCAN.", 1158, 602, 2, C_MUTED);
+    draw_text("CPU TRANSLATOR: NOT IMPLEMENTED", 1158, 710, 2, C_YELLOW);
+    draw_text("GRAPHICS / ANDROID API BRIDGES: PLANNED", 1158, 756, 2, C_YELLOW);
 }
 
 static void render(const AppState *app, int controller_connected) {
