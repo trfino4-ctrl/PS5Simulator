@@ -17,6 +17,8 @@ typedef unsigned int u_int;
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
 
+#include "a64_translate.h"
+
 /*
  * APEX TransLayer - PS4 native front-end and APK/XAPK inventory milestone.
  * This program does NOT execute Android apps yet. It provides a native,
@@ -32,7 +34,7 @@ typedef unsigned int u_int;
 #define MAX_PATH_LEN 384
 #define MAX_NAME_LEN 112
 #define MAX_VISIBLE 8
-#define PAGE_COUNT 4
+#define PAGE_COUNT 5
 
 typedef struct { uint8_t r, g, b; } Color;
 typedef struct {
@@ -403,7 +405,7 @@ static void draw_header(int controller_connected) {
 }
 
 static void draw_sidebar(const AppState *app) {
-    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS"};
+    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB"};
     fill_rect(36, 142, 286, 884, C_PANEL);
     fill_rect(36, 142, 3, 884, C_ACCENT);
     draw_text("WORKSPACE", 64, 174, 2, C_MUTED);
@@ -441,7 +443,7 @@ static void draw_overview(const AppState *app, int controller_connected) {
     draw_text("TRANSLATION LAYERS, NOT A SIMPLE APK CONVERTER", 414, 282, 2, C_ACCENT);
     draw_text("Android apps target ARM64 + Android APIs. PS4 runs x86-64 + Orbis.", 414, 334, 2, C_WHITE);
     draw_text("TransLayer will bridge those differences in separate, testable modules.", 414, 374, 2, C_MUTED);
-    draw_text("MILESTONE 01  NATIVE UI + PACKAGE INVENTORY", 414, 420, 2, C_GREEN);
+    draw_text("MILESTONE 02  AARCH64 IR TRANSLATOR CORE", 414, 420, 2, C_GREEN);
 
     draw_card(376, 490, 460, 162, C_PANEL, C_PURPLE);
     draw_text("PACKAGES FOUND", 408, 520, 2, C_MUTED);
@@ -462,17 +464,17 @@ static void draw_overview(const AppState *app, int controller_connected) {
     draw_text("HOST: X86-64", 1376, 612, 2, C_ACCENT);
 
     draw_text("COMPATIBILITY PIPELINE", 376, 700, 2, C_WHITE);
-    const char *steps[4] = {"APK INDEXER", "ARM64 DBT", "ANDROID API", "GRAPHICS BRIDGE"};
-    const char *states[4] = {"READY", "PLANNED", "PLANNED", "PLANNED"};
+    const char *steps[4] = {"APK INDEXER", "A64 IR CORE", "ANDROID API", "GRAPHICS BRIDGE"};
+    const char *states[4] = {"READY", "READY", "PLANNED", "PLANNED"};
     for (int i = 0; i < 4; ++i) {
         int x = 376 + i * 374;
-        draw_card(x, 744, 350, 122, C_PANEL, i == 0 ? C_GREEN : C_BORDER);
+        draw_card(x, 744, 350, 122, C_PANEL, i < 2 ? C_GREEN : C_BORDER);
         draw_text(steps[i], x + 24, 774, 2, C_WHITE);
-        draw_text(states[i], x + 24, 820, 2, i == 0 ? C_GREEN : C_YELLOW);
+        draw_text(states[i], x + 24, 820, 2, i < 2 ? C_GREEN : C_YELLOW);
         if (i < 3) fill_rect(x + 354, 798, 18, 3, C_BORDER);
     }
 
-    draw_text("THIS BUILD INSPECTS FILES. IT DOES NOT LAUNCH OR EMULATE ANDROID GAMES YET.",
+    draw_text("A64 IR CORE IS READY. ANDROID APP EXECUTION IS NOT READY YET.",
               378, 922, 2, C_YELLOW);
     draw_text("PRESS X ON LIBRARY TO BROWSE. TRIANGLE RESCANS USB AND IMPORT FOLDERS.",
               378, 958, 2, C_MUTED);
@@ -617,8 +619,44 @@ static void draw_settings(int controller_connected) {
     draw_text("/MNT/USB1", 1158, 482, 2, C_ACCENT);
     draw_text("COPY APK / XAPK FILES TO ONE OF THESE", 1158, 566, 2, C_MUTED);
     draw_text("FOLDERS, THEN PRESS TRIANGLE TO RESCAN.", 1158, 602, 2, C_MUTED);
-    draw_text("CPU TRANSLATOR: NOT IMPLEMENTED", 1158, 710, 2, C_YELLOW);
+    draw_text("AARCH64 IR CORE: AVAILABLE", 1158, 710, 2, C_GREEN);
     draw_text("GRAPHICS / ANDROID API BRIDGES: PLANNED", 1158, 756, 2, C_YELLOW);
+}
+
+
+static void draw_cpu_lab(void) {
+    draw_text("CPU LAB", 376, 154, 3, C_WHITE);
+    draw_text("AARCH64 TO INTERMEDIATE REPRESENTATION ENGINE", 378, 200, 2, C_MUTED);
+
+    draw_card(376, 248, 1480, 174, C_PANEL, C_GREEN);
+    draw_text("DECODER + IR EXECUTOR: BUILT INTO THIS VERSION", 414, 286, 2, C_GREEN);
+    draw_text("SUPPORTED IR OPERATIONS", 414, 338, 2, C_MUTED);
+    draw_text("13", 704, 324, 4, C_WHITE);
+    draw_text("BOUNDED BLOCK SIZE", 1000, 338, 2, C_MUTED);
+    draw_text("64", 1310, 324, 4, C_WHITE);
+
+    draw_card(376, 454, 700, 390, C_PANEL, C_ACCENT);
+    draw_text("SUPPORTED INSTRUCTIONS", 410, 488, 2, C_WHITE);
+    draw_text("NOP  MOVZ  MOVK", 410, 550, 2, C_ACCENT);
+    draw_text("ADD / SUB IMMEDIATE", 410, 598, 2, C_ACCENT);
+    draw_text("AND / ORR / EOR  LSL / LSR", 410, 646, 2, C_ACCENT);
+    draw_text("LDR / STR  BYTE TO 64-BIT", 410, 694, 2, C_ACCENT);
+    draw_text("B  BL  RET", 410, 742, 2, C_ACCENT);
+    draw_text("UNKNOWN OPCODES REPORT PC + WORD", 410, 798, 1, C_MUTED);
+
+    draw_card(1100, 454, 756, 390, C_PANEL, C_YELLOW);
+    draw_text("NOT IMPLEMENTED YET", 1134, 488, 2, C_YELLOW);
+    draw_text("NATIVE X86-64 JIT / CODE CACHE", 1134, 550, 2, C_WHITE);
+    draw_text("ANDROID BIONIC / JNI / ELF LOADER", 1134, 598, 2, C_WHITE);
+    draw_text("VULKAN / OPENGL ES TRANSLATION", 1134, 646, 2, C_WHITE);
+    draw_text("AUDIO / ANDROID LIFECYCLE", 1134, 694, 2, C_WHITE);
+    draw_text("NO ANDROID GAME CAN BE LAUNCHED YET", 1134, 786, 1, C_YELLOW);
+
+    draw_card(376, 874, 1480, 108, C_PANEL, C_PURPLE);
+    draw_text("THIS IS A TESTED IR INTERPRETER, NOT A COMPLETE ANDROID EMULATOR OR JIT.",
+              410, 912, 2, C_WHITE);
+    draw_text("HOST TESTS RUN IN GITHUB ACTIONS BEFORE THE PS4 PKG BUILD.",
+              410, 950, 1, C_MUTED);
 }
 
 static void render(const AppState *app, int controller_connected) {
@@ -628,7 +666,8 @@ static void render(const AppState *app, int controller_connected) {
     if (app->page == 0) draw_overview(app, controller_connected);
     else if (app->page == 1) draw_library(app);
     else if (app->page == 2) draw_analyzer(app);
-    else draw_settings(controller_connected);
+    else if (app->page == 3) draw_settings(controller_connected);
+    else draw_cpu_lab();
     draw_footer();
 }
 

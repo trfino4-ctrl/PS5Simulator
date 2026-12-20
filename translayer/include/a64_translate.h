@@ -1,0 +1,42 @@
+#ifndef A64_TRANSLATE_H
+#define A64_TRANSLATE_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define A64_MAX_BLOCK_OPS 64
+#define A64_SUPPORTED_OP_COUNT 13
+typedef enum {
+ A64_OK=0, A64_ERR_ARGUMENT=-1, A64_ERR_SHORT_INSTRUCTION=-2,
+ A64_ERR_UNSUPPORTED=-3, A64_ERR_BLOCK_FULL=-4, A64_ERR_MEMORY=-5,
+ A64_ERR_INTERNAL=-6
+} A64Status;
+typedef enum {
+ A64_OP_NOP=0, A64_OP_MOVZ, A64_OP_MOVK, A64_OP_ADD_IMM, A64_OP_SUB_IMM,
+ A64_OP_AND, A64_OP_ORR, A64_OP_EOR, A64_OP_LDR, A64_OP_STR,
+ A64_OP_B, A64_OP_BL, A64_OP_RET
+} A64IROpcode;
+typedef struct { uint64_t x[31]; uint64_t sp; uint64_t pc; uint32_t nzcv; } A64CpuState;
+typedef struct { uint8_t *data; uint64_t guest_base; size_t size; } A64Memory;
+typedef struct {
+ uint8_t opcode, rd, rn, rm, width, shift_type, shift_amount, reserved;
+ uint64_t immediate, pc;
+ uint32_t raw_instruction;
+} A64IROp;
+typedef struct {
+ A64IROp ops[A64_MAX_BLOCK_OPS];
+ uint32_t count, terminal;
+ uint64_t start_pc, next_pc, error_pc;
+ uint32_t error_instruction;
+} A64Block;
+A64Status a64_translate_block(const uint8_t *code, size_t code_size,
+                              uint64_t guest_pc, A64Block *out);
+int a64_execute_block(const A64Block *block, A64CpuState *state,
+                      A64Memory *memory);
+unsigned a64_engine_supported_instruction_count(void);
+const char *a64_ir_opcode_name(A64IROpcode opcode);
+#ifdef __cplusplus
+}
+#endif
+#endif
