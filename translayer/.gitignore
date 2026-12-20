@@ -1,0 +1,7 @@
+# Generated build outputs
+build/
+sce_sys/
+eboot.bin
+pkg.gp4
+*.pkg
+core
