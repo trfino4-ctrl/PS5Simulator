@@ -57,7 +57,7 @@ jobs:
             -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
             -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
             openorbisofficial/toolchain:latest make pkg
-          test -s translayer/IV0000-APTL00001_00-APEXTRANSLAYER000000.pkg
+          test -s translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
 
       - name: Validate PKG contents
         shell: bash
@@ -69,7 +69,7 @@ jobs:
             -v "$GITHUB_WORKSPACE/translayer:/workspace" \
             openorbisofficial/toolchain:latest \
             bash -euo pipefail -c '
-              pkg=IV0000-APTL00001_00-APEXTRANSLAYER000000.pkg
+              pkg=IV0000-APTL00001_00-APEXTRANS0000000.pkg
               test -s "$pkg"
               "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate --verbose "$pkg"
               "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "$pkg" | tee /tmp/translayer-pkg-entries.txt
@@ -81,6 +81,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: APEX-TransLayer-PS4-PKG
-          path: translayer/IV0000-APTL00001_00-APEXTRANSLAYER000000.pkg
+          path: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
           if-no-files-found: error
           retention-days: 30
