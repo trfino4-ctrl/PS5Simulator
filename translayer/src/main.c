@@ -703,7 +703,6 @@ int main(void) {
 
     shutdown_graphics();
     if (pad_handle >= 0) scePadClose(pad_handle);
-    if (pad_ready) scePadShutdown();
     if (user_service_ready) sceUserServiceTerminate();
     return 0;
 }
