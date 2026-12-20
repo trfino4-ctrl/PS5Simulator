@@ -699,8 +699,7 @@ static void copy_pt_loads(const uint8_t *f,const ApexElfInfo *info,uint8_t *imag
         if(sg->file_size)memcpy(image+(size_t)d,f+(size_t)sg->file_offset,(size_t)sg->file_size);
     }
 }
-ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,
-                                  ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,uint64_t load_bias, uint8_t *image,
+ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,uint64_t load_bias, uint8_t *image,
                                   size_t image_capacity, ApexElfInfo *out) {
     ApexElfInfo info;
     ApexElfStatus status;
