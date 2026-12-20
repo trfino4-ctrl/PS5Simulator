@@ -153,7 +153,7 @@ static ApexElfStatus dynstr_sized(const uint8_t *f,size_t n,
     start=f+(size_t)off;end=memchr(start,0,(size_t)avail);
     if(!end)return APEX_ELF_ERR_FORMAT;
     len=(size_t)(end-start);if(len>=cap)return APEX_ELF_ERR_LIMIT;
-    memcpy(out,start,len);out[len]='\\0';return APEX_ELF_OK;
+    memcpy(out,start,len);out[len]='\0';return APEX_ELF_OK;
 }
 static ApexElfStatus derive_symbol_count(const uint8_t *f,size_t n,
  const ApexElfInfo *info,uint64_t hash,uint64_t gnu,uint32_t *out) {
@@ -608,7 +608,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     return APEX_ELF_OK;
 }
 
-ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,static ApexElfStatus get_version(const uint8_t *f,size_t n,
+static ApexElfStatus get_version(const uint8_t *f,size_t n,
  const ApexElfInfo *info,uint16_t wanted,char *version,size_t vcap,
  char *library,size_t lcap) {
     uint64_t cur=info->verneed_vaddr;uint32_t i;
@@ -700,7 +700,7 @@ static void copy_pt_loads(const uint8_t *f,const ApexElfInfo *info,uint8_t *imag
     }
 }
 ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,
-                                  uint64_t load_bias, uint8_t *image,
+                                  ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,uint64_t load_bias, uint8_t *image,
                                   size_t image_capacity, ApexElfInfo *out) {
     ApexElfInfo info;
     ApexElfStatus status;

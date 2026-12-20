@@ -251,7 +251,7 @@ static void test_android_relr(void) {
 #define SRELA 0x440u
 #define SJMP 0x470u
 static void make_symbol_fixture(uint8_t file[SYMBOL_FIXTURE_SIZE]) {
-    static const char strings[]="\\0external_fn\\0internal_data\\0LIBC\\0libc.so\\0";
+    static const char strings[]="\0external_fn\0internal_data\0LIBC\0libc.so\0";
     uint8_t *ph,*dyn;unsigned i;memset(file,0,SYMBOL_FIXTURE_SIZE);
     file[0]=0x7f;file[1]='E';file[2]='L';file[3]='F';file[4]=2;file[5]=1;file[6]=1;
     put16(file+16,3);put16(file+18,183);put32(file+20,1);put64(file+32,64);
