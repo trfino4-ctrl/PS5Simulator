@@ -837,7 +837,7 @@ static void apply_rela(const uint8_t *f,const ApexElfInfo *info,uint64_t va,
  uint64_t size,uint64_t bias,const uint64_t *symbols,uint8_t *image) {
     uint64_t off,c;if(!size||!vaddr_to_file_offset(info,va,size,&off))return;
     for(c=0;c<size;c+=24u) {
-        const uint8_t *e=f+(size_t)(off+c);uint64_t target=read_u64(e),ri=read_u64(e+8),v;
+        const uint8_t *e=f+(size_t)(off+c);uint64_t target=read_u64(e),ri=read_u64(e+8),v=0;
         uint32_t type=(uint32_t)ri,sym=(uint32_t)(ri>>32);
         int64_t add=(int64_t)read_u64(e+16);if(!type)continue;
         if(type==1027u)(void)add_signed_u64(bias,add,&v);
