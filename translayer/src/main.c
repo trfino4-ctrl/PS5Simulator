@@ -347,6 +347,8 @@ static void scan_directory(AppState *app, const char *path) {
 }
 
 static void scan_packages(AppState *app) {
+    mkdir("/data/TransLayer", 0777);
+    mkdir("/data/TransLayer/imports", 0777);
     app->package_count = 0;
     app->selected_package = 0;
     app->scroll = 0;
