@@ -67,7 +67,7 @@ Run it from GitHub Actions with **Build APEX TransLayer PKG** → **Run workflow
 
 The package is named:
 
-**IV0000-APTL00001_00-APEXTRANSLAYER000000.pkg**
+**IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
 ## Compatibility roadmap
 
