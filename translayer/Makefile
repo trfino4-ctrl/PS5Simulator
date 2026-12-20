@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.5.0
+VERSION     := 0.5.1
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -20,6 +20,7 @@ HOST_TRANSLATE_TEST := $(INTDIR)/a64_translate_tests
 HOST_JIT_TEST       := $(INTDIR)/a64_jit_tests
 HOST_ELF_TEST       := $(INTDIR)/android_elf_tests
 HOST_CONTROL_TEST   := $(INTDIR)/apex_controls_tests
+HOST_PACKAGE_TEST   := $(INTDIR)/android_package_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -46,11 +47,15 @@ $(HOST_ELF_TEST): src/android_elf.c tests/test_android_elf.c include/android_elf
 $(HOST_CONTROL_TEST): src/apex_controls.c tests/test_apex_controls.c include/apex_controls.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/apex_controls.c tests/test_apex_controls.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST)
+$(HOST_PACKAGE_TEST): src/android_package.c tests/test_android_package.c include/android_package.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c tests/test_android_package.c -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
 	./$(HOST_CONTROL_TEST)
+	./$(HOST_PACKAGE_TEST)
 
 eboot.bin: $(OBJS)
 	ld.lld $(OBJS) -o $(INTDIR)/app.elf $(LDFLAGS)

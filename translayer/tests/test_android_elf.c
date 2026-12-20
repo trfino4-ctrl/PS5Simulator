@@ -175,6 +175,33 @@ static void test_rejects_unsupported_relocations_without_writing(void) {
           "unsupported relocation is rejected before output is modified");
 }
 
+static void test_relocation_type_inventory(void) {
+    uint8_t file[FIXTURE_SIZE];
+    ApexElfInfo info;
+
+    make_fixture(file);
+    put64(file + RELA_OFFSET + 8, (UINT64_C(1) << 32) | 257u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "ABS64 relocation remains inspectable");
+    CHECK(info.absolute64_relocation_count == 1 &&
+          info.unsupported_relocation_count == 1,
+          "ABS64 relocation is separately counted as unsupported");
+
+    make_fixture(file);
+    put64(file + RELA_OFFSET + 8, (UINT64_C(1) << 32) | 1025u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "GLOB_DAT relocation remains inspectable");
+    CHECK(info.glob_dat_relocation_count == 1,
+          "GLOB_DAT relocation is separately counted");
+
+    make_fixture(file);
+    put64(file + RELA_OFFSET + 8, (UINT64_C(1) << 32) | 1026u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "JUMP_SLOT relocation remains inspectable");
+    CHECK(info.jump_slot_relocation_count == 1,
+          "JUMP_SLOT relocation is separately counted");
+}
+
 static void test_buffer_and_dynamic_table_limits(void) {
     uint8_t file[FIXTURE_SIZE];
     uint8_t image[0x3ff];
@@ -194,6 +221,7 @@ int main(void) {
     test_inspection_and_relative_load();
     test_rejects_bad_headers_and_ranges();
     test_rejects_unsupported_relocations_without_writing();
+    test_relocation_type_inventory();
     test_buffer_and_dynamic_table_limits();
     if (failures != 0) {
         fprintf(stderr, "%d Android ELF test(s) failed\n", failures);

@@ -48,6 +48,9 @@ typedef struct {
     uint64_t rela_entry_size;
     uint32_t relocation_count;
     uint32_t relative_relocation_count;
+    uint32_t absolute64_relocation_count;
+    uint32_t glob_dat_relocation_count;
+    uint32_t jump_slot_relocation_count;
     uint32_t unsupported_relocation_count;
     uint32_t segment_count;
     uint32_t needed_count;

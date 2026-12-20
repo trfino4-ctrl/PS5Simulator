@@ -20,6 +20,7 @@ typedef unsigned int u_int;
 #include "a64_translate.h"
 #include "a64_jit.h"
 #include "android_elf.h"
+#include "android_package.h"
 
 /*
  * APEX TransLayer - PS4 native front-end and APK/XAPK inventory milestone.
@@ -48,6 +49,12 @@ typedef struct {
     uint16_t arm64_libs;
     uint16_t x86_64_libs;
     uint16_t armv7_libs;
+    uint16_t inspected_apks;
+    uint16_t skipped_apks;
+    uint16_t asset_files;
+    uint16_t packed_asset_files;
+    uint64_t native_library_bytes;
+    uint64_t asset_bytes;
     uint8_t is_xapk;
     uint8_t zip_valid;
     uint8_t has_manifest;
@@ -361,6 +368,34 @@ static void add_package(AppState *app, const char *directory, const char *name) 
     struct stat st;
     if (stat(item->path, &st) == 0 && st.st_size > 0) item->size = (uint64_t)st.st_size;
     inspect_zip(item);
+    {
+        ApexPackageInfo package_info;
+        if (apex_package_inspect_path(item->path, &package_info) == APEX_PACKAGE_OK) {
+            item->zip_valid = package_info.zip_valid;
+            item->zip_entries = (uint16_t)(package_info.container_entries > UINT16_MAX ?
+                                            UINT16_MAX : package_info.container_entries);
+            item->nested_apks = (uint16_t)(package_info.nested_apk_count > UINT16_MAX ?
+                                            UINT16_MAX : package_info.nested_apk_count);
+            item->arm64_libs = (uint16_t)(package_info.arm64_library_count > UINT16_MAX ?
+                                           UINT16_MAX : package_info.arm64_library_count);
+            item->x86_64_libs = (uint16_t)(package_info.x86_64_library_count > UINT16_MAX ?
+                                            UINT16_MAX : package_info.x86_64_library_count);
+            item->armv7_libs = (uint16_t)(package_info.armv7_library_count > UINT16_MAX ?
+                                           UINT16_MAX : package_info.armv7_library_count);
+            item->inspected_apks = (uint16_t)(package_info.inspected_apk_count > UINT16_MAX ?
+                                               UINT16_MAX : package_info.inspected_apk_count);
+            item->skipped_apks = (uint16_t)(package_info.skipped_apk_count > UINT16_MAX ?
+                                             UINT16_MAX : package_info.skipped_apk_count);
+            item->asset_files = (uint16_t)(package_info.asset_file_count > UINT16_MAX ?
+                                            UINT16_MAX : package_info.asset_file_count);
+            item->packed_asset_files = (uint16_t)(package_info.packed_asset_count > UINT16_MAX ?
+                                                   UINT16_MAX : package_info.packed_asset_count);
+            item->native_library_bytes = package_info.native_library_bytes;
+            item->asset_bytes = package_info.asset_bytes;
+            item->has_manifest = package_info.has_manifest;
+            item->has_dex = package_info.has_dex;
+        }
+    }
     app->package_count++;
 }
 
@@ -541,6 +576,15 @@ static void draw_library(const AppState *app) {
         draw_text("DEX BYTECODE", 1342, 784, 2, C_MUTED);
         draw_text(item->has_dex ? "FOUND" : "NOT FOUND", 1580, 784, 2,
                   item->has_dex ? C_GREEN : C_YELLOW);
+        draw_text("APK SPLITS SCANNED", 1342, 834, 2, C_MUTED);
+        snprintf(value, sizeof(value), "%u/%u",
+                 (unsigned)item->inspected_apks,
+                 (unsigned)(item->is_xapk ? item->nested_apks : 1));
+        draw_text(value, 1580, 834, 2,
+                  item->skipped_apks == 0 ? C_GREEN : C_YELLOW);
+        draw_text("ASSET FILES", 1342, 884, 2, C_MUTED);
+        snprintf(value, sizeof(value), "%u", (unsigned)item->asset_files);
+        draw_text(value, 1580, 884, 2, C_WHITE);
     } else {
         draw_text("NO FILE SELECTED", 1342, 440, 2, C_MUTED);
         draw_text("USE TRIANGLE TO RESCAN", 1342, 492, 2, C_MUTED);
@@ -549,7 +593,7 @@ static void draw_library(const AppState *app) {
 
 static void draw_analyzer(const AppState *app) {
     draw_text("PACKAGE ANALYZER", 376, 154, 3, C_WHITE);
-    draw_text("ZIP CENTRAL DIRECTORY AND NATIVE ABI INVENTORY", 378, 200, 2, C_MUTED);
+    draw_text("NESTED APK SPLITS, ASSETS AND NATIVE ABI INVENTORY", 378, 200, 2, C_MUTED);
 
     if (app->package_count == 0 || app->selected_package >= app->package_count) {
         draw_card(376, 250, 1480, 330, C_PANEL, C_YELLOW);
@@ -598,8 +642,17 @@ static void draw_analyzer(const AppState *app) {
     draw_text("CLASSES DEX", 410, 926, 2, C_MUTED);
     draw_text(item->has_dex ? "PRESENT" : "NOT FOUND", 650, 926, 2,
               item->has_dex ? C_GREEN : C_YELLOW);
-    draw_text("MANIFEST CONTENT DECODING AND APP EXECUTION ARE NOT IMPLEMENTED.",
-              1030, 926, 1, C_YELLOW);
+    snprintf(value, sizeof(value), "%u/%u",
+             (unsigned)item->inspected_apks,
+             (unsigned)(item->is_xapk ? item->nested_apks : 1));
+    draw_text("SPLITS SCANNED", 1030, 926, 1, C_MUTED);
+    draw_text(value, 1240, 926, 1,
+              item->skipped_apks == 0 ? C_GREEN : C_YELLOW);
+    snprintf(value, sizeof(value), "%u", (unsigned)item->packed_asset_files);
+    draw_text("PACKED ASSETS", 1450, 926, 1, C_MUTED);
+    draw_text(value, 1690, 926, 1, C_WHITE);
+    draw_text("BINARY MANIFEST DECODING AND APP EXECUTION ARE NOT IMPLEMENTED.",
+              1030, 960, 1, C_YELLOW);
 }
 
 static void draw_settings(int controller_connected) {

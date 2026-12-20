@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.5.0 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.5.1 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -17,7 +17,7 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
-## Included in milestone 0.5.0 (foundation)
+## Included in milestone 0.5.1 (foundation)
 
 - Versioned GTA V-style DualShock 4 control profile with on-foot, vehicle, menu and combat contexts.
 - Context-aware mapping of face buttons, shoulders, triggers, sticks, D-pad and Options into game actions.
@@ -32,7 +32,10 @@ A game should only be marked compatible after a reproducible test on real hardwa
 - DualShock 4 input using SceUserService and ScePad.
 - Five pages: Overview, Library, Analyzer, Settings and CPU Lab.
 - APK/XAPK scanning from /data/TransLayer/imports, /mnt/usb0 and /mnt/usb1.
-- ZIP central-directory inspection and native ABI inventory.
+- Streaming ZIP inspection of XAPK containers and stored nested APK splits.
+- Per-split manifest, DEX, ARM64/ARMv7/x86-64 library, asset and packed-asset inventory.
+- Explicit skipped-split reporting for compressed or encrypted nested APK members.
+- Type-specific ELF relocation inventory for AArch64 ABS64, GLOB_DAT and JUMP_SLOT entries.
 - AArch64 decoder that emits a bounded, explicit IR block.
 - IR execution with 31 guest general-purpose registers, SP, PC and width-aware W/X register behavior.
 - Native x86-64 code emitter for the currently supported IR operations: NOP, MOVZ/MOVK, ADD/SUB immediate, AND/ORR/EOR, LDR/STR, B/BL and RET.
@@ -45,7 +48,7 @@ A game should only be marked compatible after a reproducible test on real hardwa
 - R_AARCH64_RELATIVE RELA relocation with overflow and target-range checks.
 - Explicit rejection of symbol-based, PLT, REL, RELR, Android-packed and text relocations; no unresolved relocation is silently approximated.
 - CPU Lab identifies the ELF stager and its current limitations.
-- Host-side unit tests for the AArch64 decoder/IR executor, native x86-64 JIT execution, ELF bounds, metadata and relative relocations.
+- Host-side unit tests for the AArch64 decoder/IR executor, native x86-64 JIT execution, ELF bounds, metadata, relative relocations and nested APK/XAPK scanning.
 - GitHub Actions runs all three host test suites before the PS4 PKG build.
 
 ## AArch64 instruction coverage
@@ -108,7 +111,7 @@ The host CI proves the generated code and ELF parser on the GitHub Linux runner 
 
 Copy .apk or .xapk files to /data/TransLayer/imports, or put them in the root of a USB drive mounted as /mnt/usb0 or /mnt/usb1. Open TransLayer and press Triangle.
 
-The package indexer currently reads ZIP central-directory metadata. It does not yet decode Android's binary XML manifest, inspect every nested XAPK split APK, or support Zip64 archives. The ELF parser is not yet wired to extract and load .so members directly from an APK/XAPK.
+The package indexer streams ZIP central-directory metadata without loading an entire XAPK into memory. It scans nested APKs when the XAPK stores those APK members uncompressed (ZIP method 0); compressed or encrypted nested APKs are reported as skipped. Zip64 and multi-disk ZIP files are not supported. Android binary XML manifest decoding and direct extraction/loading of .so members are not yet implemented. The ELF parser remains a bounded metadata inspector and PT_LOAD stager, not an Android dynamic linker.
 
 ## Build
 
@@ -116,7 +119,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.5.0**
+Package version: **0.5.1**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -129,6 +132,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.3 | Native x86-64 block emitter and W^X memory lifecycle | Added; physical-console self-test available in CPU Lab |
 | 0.4 | ARM64 ELF inspection, PT_LOAD staging and relative RELA | Added; bounded subset only |
 | 0.5 | GTA V-style control profile foundation; Android Bionic/JNI and full dynamic linking remain in progress | Control foundation added; runtime pending |
+| 0.5.1 | Stored nested XAPK split inventory and ELF relocation type diagnostics | Added; APK execution still pending |
 | 0.6 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
@@ -150,9 +154,11 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/a64_jit.c — x86-64 code emitter and JIT block lifecycle.
 - translayer/src/a64_jit_memory.c — native RW-to-RX executable-memory provider.
 - translayer/src/android_elf.c — bounded AArch64 ELF64 inspector and PT_LOAD/RELA stager.
+- translayer/src/android_package.c — streaming APK/XAPK ZIP and nested split inventory.
 - translayer/include/a64_translate.h — guest state, IR and memory interface.
 - translayer/include/a64_jit.h — JIT interface and memory-provider contract.
 - translayer/include/android_elf.h — ELF inspection and staging API.
+- translayer/include/android_package.h — package inventory API.
 - translayer/tests/test_a64_translate.c — decoder/interpreter tests.
 - translayer/tests/test_a64_jit.c — native code-generation and execution tests.
 - translayer/tests/test_android_elf.c — ELF parser and relocation tests.

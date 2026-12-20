@@ -168,6 +168,22 @@ static ApexElfStatus inspect_rela_table(const uint8_t *file, size_t file_size,
         if (info->relocation_count == UINT32_MAX) return APEX_ELF_ERR_LIMIT;
         ++info->relocation_count;
 
+        /* Keep a type-specific inventory even when the loader cannot apply
+           the relocation yet. This makes unsupported imports measurable. */
+        if (type == 257u) {
+            if (info->absolute64_relocation_count == UINT32_MAX)
+                return APEX_ELF_ERR_LIMIT;
+            ++info->absolute64_relocation_count;
+        } else if (type == 1025u) {
+            if (info->glob_dat_relocation_count == UINT32_MAX)
+                return APEX_ELF_ERR_LIMIT;
+            ++info->glob_dat_relocation_count;
+        } else if (type == 1026u) {
+            if (info->jump_slot_relocation_count == UINT32_MAX)
+                return APEX_ELF_ERR_LIMIT;
+            ++info->jump_slot_relocation_count;
+        }
+
         if (!force_unsupported && type == DT_RELA_AARCH64_RELATIVE &&
             symbol == 0) {
             if (info->relative_relocation_count == UINT32_MAX)
