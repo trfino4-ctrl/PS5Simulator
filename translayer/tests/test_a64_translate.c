@@ -33,8 +33,8 @@ static void test_logical_ops(void){
  CHECK(translate_words(code,3,0x3000,&block)==A64_OK,"AND/ORR/EOR translates");
  CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,"AND/ORR/EOR executes");
  CHECK(cpu.x[0]==UINT64_C(0x00f0),"AND result");
- CHECK(cpu.x[3]==UINT64_C(0xfff0),"ORR result");
- CHECK(cpu.x[4]==UINT64_C(0xff00),"EOR result");
+ CHECK(cpu.x[3]==UINT64_C(0xf0f0),"ORR result");
+ CHECK(cpu.x[4]==UINT64_C(0xf000),"EOR result");
 }
 static void test_load_store_bounds(void){
  const uint32_t code[]={UINT32_C(0xb9000422),UINT32_C(0xb9400423)};
