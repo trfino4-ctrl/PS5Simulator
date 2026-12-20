@@ -218,7 +218,7 @@ static void test_buffer_and_dynamic_table_limits(void) {
           "unterminated dynamic table is rejected");
 }
 
-int main(void) {static void make_relr_fixture(uint8_t file[FIXTURE_SIZE]) {
+static void make_relr_fixture(uint8_t file[FIXTURE_SIZE]) {
     uint8_t *ph=file+64+56;make_fixture(file);
     put64(ph+32,11u*16u);put64(ph+40,11u*16u);
     put_dynamic(file,7,UINT64_C(0x6fffe000),0x2a0);

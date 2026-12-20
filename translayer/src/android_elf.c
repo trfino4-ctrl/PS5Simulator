@@ -668,7 +668,8 @@ static ApexElfStatus read_implicit(const uint8_t *f,size_t n,const ApexElfInfo *
     uint32_t i;uint8_t b[8]={0,0,0,0,0,0,0,0};
     for(i=0;i<info->segment_count;i++) {
         const ApexElfSegment *sg=&info->segments[i];uint64_t d,copy,off;
-        if(target<sg->virtual_address)continue;d=target-sg->virtual_address;
+        if (target < sg->virtual_address) continue;
+        d = target - sg->virtual_address;
         if(d>sg->memory_size||8u>sg->memory_size-d)continue;
         if(d>=sg->file_size){*value=0;return APEX_ELF_OK;}
         copy=sg->file_size-d;if(copy>8u)copy=8u;
@@ -681,12 +682,14 @@ static ApexElfStatus read_implicit(const uint8_t *f,size_t n,const ApexElfInfo *
 typedef struct {const uint8_t *f;size_t n;uint64_t bias;} RelrPre;
 static ApexElfStatus relr_pre(uint64_t target,void *ctx,const ApexElfInfo *info) {
     RelrPre *p=(RelrPre*)ctx;uint64_t add;ApexElfStatus st=read_implicit(p->f,p->n,info,target,&add);
-    if(st!=APEX_ELF_OK)return st;return p->bias>UINT64_MAX-add?APEX_ELF_ERR_OVERFLOW:APEX_ELF_OK;
+    if (st != APEX_ELF_OK) return st;
+    return p->bias > UINT64_MAX - add ? APEX_ELF_ERR_OVERFLOW : APEX_ELF_OK;
 }
 typedef struct {uint8_t *image;size_t size;uint64_t bias;} RelrPost;
 static ApexElfStatus relr_post(uint64_t target,void *ctx,const ApexElfInfo *info) {
     RelrPost *p=(RelrPost*)ctx;uint64_t off,v;
-    if(target<info->min_vaddr)return APEX_ELF_ERR_RANGE;off=target-info->min_vaddr;
+    if (target < info->min_vaddr) return APEX_ELF_ERR_RANGE;
+    off = target - info->min_vaddr;
     if(off>p->size||8u>p->size-off)return APEX_ELF_ERR_RANGE;
     v=read_u64(p->image+(size_t)off);
     if(p->bias>UINT64_MAX-v)return APEX_ELF_ERR_OVERFLOW;
@@ -699,11 +702,11 @@ static void copy_pt_loads(const uint8_t *f,const ApexElfInfo *info,uint8_t *imag
         if(sg->file_size)memcpy(image+(size_t)d,f+(size_t)sg->file_offset,(size_t)sg->file_size);
     }
 }
-ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,uint64_t load_bias, uint8_t *image,
+ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,
+                                  uint64_t load_bias, uint8_t *image,
                                   size_t image_capacity, ApexElfInfo *out) {
     ApexElfInfo info;
     ApexElfStatus status;
-    uint32_t i;
     uint64_t cursor;
 
     if (!file || !image || !out) return APEX_ELF_ERR_ARGUMENT;
@@ -793,7 +796,7 @@ ApexElfStatus apex_elf_load_image(const uint8_t *file, size_t file_size,uint64_t
     return APEX_ELF_OK;
 }
 
-const char *apex_elf_status_string(ApexElfStatus status) {static ApexElfStatus mark_used_symbols(const uint8_t *f,size_t n,
+static ApexElfStatus mark_used_symbols(const uint8_t *f,size_t n,
  const ApexElfInfo *info,uint64_t va,uint64_t size,uint8_t *used) {
     uint64_t off,c;if(!size)return APEX_ELF_OK;
     if(size%24u||!vaddr_to_file_offset(info,va,size,&off)||!range_valid(n,off,size))
@@ -818,7 +821,8 @@ static ApexElfStatus preflight_rela(const uint8_t *f,size_t n,const ApexElfInfo 
         const uint8_t *e=f+(size_t)(off+c);uint64_t target=read_u64(e),ri=read_u64(e+8),v;
         uint32_t type=(uint32_t)ri,sym=(uint32_t)(ri>>32);
         int64_t add=(int64_t)read_u64(e+16);
-        if(!type)continue;if(!vaddr_in_segments(info,target,8))return APEX_ELF_ERR_RANGE;
+        if (!type) continue;
+        if (!vaddr_in_segments(info, target, 8)) return APEX_ELF_ERR_RANGE;
         if(type==1027u) {
             if(sym)return APEX_ELF_ERR_FORMAT;
             if(!add_signed_u64(bias,add,&v))return APEX_ELF_ERR_OVERFLOW;
@@ -895,6 +899,7 @@ ApexElfStatus apex_elf_load_image_resolved(const uint8_t *f,size_t n,uint64_t bi
 done: free(used);free(values);return st;
 }
 
+const char *apex_elf_status_string(ApexElfStatus status) {
     switch (status) {
         case APEX_ELF_OK: return "ok";
         case APEX_ELF_ERR_ARGUMENT: return "invalid argument";
