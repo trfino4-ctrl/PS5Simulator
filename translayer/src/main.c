@@ -19,6 +19,7 @@ typedef unsigned int u_int;
 
 #include "a64_translate.h"
 #include "a64_jit.h"
+#include "android_elf.h"
 
 /*
  * APEX TransLayer - PS4 native front-end and APK/XAPK inventory milestone.
@@ -695,9 +696,11 @@ static void draw_cpu_lab(const AppState *app) {
     draw_card(1100, 454, 756, 390, C_PANEL, C_YELLOW);
     draw_text("NATIVE X86-64 JIT: IMPLEMENTED", 1134, 488, 2, C_GREEN);
     draw_text("RW CODE BUFFER THEN RX SEAL (W^X)", 1134, 550, 1, C_WHITE);
-    draw_text("ANDROID BIONIC / JNI / ELF LOADER", 1134, 598, 2, C_YELLOW);
-    draw_text("VULKAN / OPENGL ES TRANSLATION", 1134, 646, 2, C_YELLOW);
-    draw_text("AUDIO / ANDROID LIFECYCLE", 1134, 694, 2, C_YELLOW);
+    draw_text("ELF64 ARM64 INSPECT + PT_LOAD STAGER: BUILT", 1134, 598, 1, C_GREEN);
+    draw_text("R_AARCH64_RELATIVE RELA ONLY; SYMBOLS REJECTED", 1134, 642, 1, C_YELLOW);
+    draw_text("BIONIC / JNI / DYNAMIC LINKER: NOT IMPLEMENTED", 1134, 686, 1, C_YELLOW);
+    draw_text("VULKAN / OPENGL ES / AUDIO: NOT IMPLEMENTED", 1134, 730, 1, C_YELLOW);
+    
     if (!app->jit_test_done) {
         draw_text("PRESS X TO RUN NATIVE JIT SELF-TEST", 1134, 786, 1, C_ACCENT);
     } else if (app->jit_test_ok) {
@@ -709,8 +712,8 @@ static void draw_cpu_lab(const AppState *app) {
     }
 
     draw_card(376, 874, 1480, 108, C_PANEL, C_PURPLE);
-    draw_text("NATIVE JIT EXECUTES A SMALL TEST BLOCK; ANDROID APP SUPPORT IS SEPARATE.",
-              410, 912, 2, C_WHITE);
+    draw_text("ELF CORE ONLY STAGES SEGMENTS; IT DOES NOT RESOLVE BIONIC IMPORTS OR START AN ANDROID APP.",
+              410, 912, 1, C_WHITE);
     draw_text("PRESS X IN CPU LAB TO TEST EXECUTABLE MEMORY ON THIS CONSOLE.",
               410, 950, 1, C_MUTED);
 }

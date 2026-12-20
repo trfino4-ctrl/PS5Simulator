@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and validate PS4 package
+    name: Test engines and build PS4 package
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -28,7 +28,7 @@ jobs:
       - name: Generate package icon
         run: python3 translayer/tools/make_icon.py
 
-      - name: Test AArch64 decoder, IR executor and x86-64 JIT
+      - name: Test AArch64 decoder, IR, x86-64 JIT and Android ELF stager
         run: make -C translayer test
 
       - name: Build packaging utilities

@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.2.0
+VERSION     := 0.4.0
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -15,8 +15,10 @@ CFLAGS      := -x c++ -std=c++11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
-HOST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude
-HOST_TEST   := $(INTDIR)/a64_translate_tests
+HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude
+HOST_TRANSLATE_TEST := $(INTDIR)/a64_translate_tests
+HOST_JIT_TEST       := $(INTDIR)/a64_jit_tests
+HOST_ELF_TEST       := $(INTDIR)/android_elf_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -28,14 +30,22 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
-$(HOST_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
+$(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/a64_translate.c tests/test_a64_translate.c -o $@
 
-test: $(HOST_TEST)
-	./$(HOST_TEST)
+$(HOST_JIT_TEST): src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_a64_jit.c include/a64_translate.h include/a64_jit.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_a64_jit.c -o $@
+
+$(HOST_ELF_TEST): src/android_elf.c tests/test_android_elf.c include/android_elf.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_elf.c tests/test_android_elf.c -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST)
+	./$(HOST_TRANSLATE_TEST)
+	./$(HOST_JIT_TEST)
+	./$(HOST_ELF_TEST)
 
 eboot.bin: $(OBJS)
 	ld.lld $(OBJS) -o $(INTDIR)/app.elf $(LDFLAGS)
