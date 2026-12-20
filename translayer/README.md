@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: CPU/ELF milestone 0.4.0. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.5.0 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -17,7 +17,15 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
-## Included in milestone 0.4.0
+## Included in milestone 0.5.0 (foundation)
+
+- Versioned GTA V-style DualShock 4 control profile with on-foot, vehicle, menu and combat contexts.
+- Context-aware mapping of face buttons, shoulders, triggers, sticks, D-pad and Options into game actions.
+- Profile validation rejects missing common navigation/pause bindings and incomplete context essentials.
+- Host-side control mapping tests are included in the CI test target.
+- The profile engine is a reusable input layer; it is not yet connected to a live Android game session or per-game touch-layout extraction.
+
+## Included from milestone 0.4.0
 
 - Native 1080p PS4 interface using SceVideoOut framebuffer presentation.
 - DualShock 4 input using SceUserService and ScePad.
@@ -107,7 +115,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.4.0**
+Package version: **0.5.0**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -119,7 +127,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.2 | AArch64 decoder, bounded IR and IR interpreter | Added |
 | 0.3 | Native x86-64 block emitter and W^X memory lifecycle | Added; physical-console self-test available in CPU Lab |
 | 0.4 | ARM64 ELF inspection, PT_LOAD staging and relative RELA | Added; bounded subset only |
-| 0.5 | Android Bionic/JNI, dependency resolution, dynamic linking and NativeActivity interfaces | Planned |
+| 0.5 | GTA V-style control profile foundation; Android Bionic/JNI and full dynamic linking remain in progress | Control foundation added; runtime pending |
 | 0.6 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
