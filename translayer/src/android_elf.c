@@ -818,7 +818,7 @@ static ApexElfStatus preflight_rela(const uint8_t *f,size_t n,const ApexElfInfo 
     if(size%24u||!vaddr_to_file_offset(info,va,size,&off)||!range_valid(n,off,size))
         return APEX_ELF_ERR_RANGE;
     for(c=0;c<size;c+=24u) {
-        const uint8_t *e=f+(size_t)(off+c);uint64_t target=read_u64(e),ri=read_u64(e+8),v;
+        const uint8_t *e=f+(size_t)(off+c);uint64_t target=read_u64(e),ri=read_u64(e+8),v=0;
         uint32_t type=(uint32_t)ri,sym=(uint32_t)(ri>>32);
         int64_t add=(int64_t)read_u64(e+16);
         if (!type) continue;
