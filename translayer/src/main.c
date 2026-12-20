@@ -503,10 +503,10 @@ static void draw_library(const AppState *app) {
         draw_text(item->has_manifest ? "FOUND" : "NOT FOUND",
                   1580, 634, 1, item->has_manifest ? C_GREEN : C_YELLOW);
         draw_text("ARM64 LIBS", 1342, 684, 1, C_MUTED);
-        char value[24]; snprintf(value, sizeof(value), "%u", item->arm64_libs);
+        char value[24]; snprintf(value, sizeof(value), "%u", (unsigned)item->arm64_libs);
         draw_text(value, 1580, 684, 1, C_WHITE);
         draw_text("X86_64 LIBS", 1342, 734, 1, C_MUTED);
-        snprintf(value, sizeof(value), "%u", item->x86_64_libs);
+        snprintf(value, sizeof(value), "%u", (unsigned)item->x86_64_libs);
         draw_text(value, 1580, 734, 1, C_WHITE);
         draw_text("DEX BYTECODE", 1342, 784, 1, C_MUTED);
         draw_text(item->has_dex ? "FOUND" : "NOT FOUND", 1580, 784, 1,
@@ -539,13 +539,13 @@ static void draw_analyzer(const AppState *app) {
     draw_card(376, 420, 700, 390, C_PANEL, C_PURPLE);
     draw_text("ARCHIVE STRUCTURE", 410, 454, 2, C_WHITE);
     char value[48];
-    snprintf(value, sizeof(value), "%u", item->zip_entries);
+    snprintf(value, sizeof(value), "%u", (unsigned)item->zip_entries);
     draw_text("CENTRAL DIRECTORY ENTRIES", 410, 518, 1, C_MUTED);
     draw_text(value, 410, 550, 3, C_ACCENT);
     snprintf(value, sizeof(value), "%llu MB", (unsigned long long)format_size_mb(item->size));
     draw_text("FILE SIZE", 410, 620, 1, C_MUTED);
     draw_text(value, 410, 652, 3, C_WHITE);
-    snprintf(value, sizeof(value), "%u", item->nested_apks);
+    snprintf(value, sizeof(value), "%u", (unsigned)item->nested_apks);
     draw_text("NESTED APK FILES", 410, 724, 1, C_MUTED);
     draw_text(value, 710, 724, 1, C_WHITE);
 
@@ -554,7 +554,7 @@ static void draw_analyzer(const AppState *app) {
     snprintf(value, sizeof(value), "%u", item->arm64_libs);
     draw_text("ARM64-V8A SHARED LIBRARIES", 1134, 528, 1, C_MUTED);
     draw_text(value, 1680, 528, 2, C_WHITE);
-    snprintf(value, sizeof(value), "%u", item->armv7_libs);
+    snprintf(value, sizeof(value), "%u", (unsigned)item->armv7_libs);
     draw_text("ARMEABI-V7A SHARED LIBRARIES", 1134, 592, 1, C_MUTED);
     draw_text(value, 1680, 592, 2, C_WHITE);
     snprintf(value, sizeof(value), "%u", item->x86_64_libs);
@@ -648,7 +648,7 @@ int main(void) {
 
     int graphics_rc = init_graphics();
     if (graphics_rc != 0) {
-        sceKernelDebugOutText(0, "APEX TransLayer: video init failed (%d)\n", graphics_rc);
+        printf("APEX TransLayer: video init failed (%d)\n", graphics_rc);
         shutdown_graphics();
         if (pad_handle >= 0) scePadClose(pad_handle);
         if (user_service_ready) sceUserServiceTerminate();
@@ -685,7 +685,7 @@ int main(void) {
         if (pressed & ORBIS_PAD_BUTTON_DOWN) {
             if (app.page == 1) move_selection(&app, 1);
         }
-        if (pressed & ORBIS_PAD_BUTTON_TRIANGLE || pressed & ORBIS_PAD_BUTTON_OPTIONS)
+        if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) || (pressed & ORBIS_PAD_BUTTON_OPTIONS))
             scan_packages(&app);
         if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
 
@@ -697,7 +697,7 @@ int main(void) {
 
         render(&app, connected);
         if (flip_screen(frame_id) != 0) {
-            sceKernelDebugOutText(0, "APEX TransLayer: flip failed\n");
+            printf("APEX TransLayer: flip failed\n");
             running = 0;
         }
         frame_id++;
