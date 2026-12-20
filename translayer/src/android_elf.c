@@ -150,7 +150,7 @@ static ApexElfStatus dynstr_sized(const uint8_t *f,size_t n,
     va=info->strtab_vaddr+idx;avail=info->strtab_size-idx;
     if(!vaddr_to_file_offset(info,va,avail,&off)||
        !range_valid((uint64_t)n,off,avail))return APEX_ELF_ERR_RANGE;
-    start=f+(size_t)off;end=memchr(start,0,(size_t)avail);
+    start=f+(size_t)off;end=(const uint8_t *)memchr(start,0,(size_t)avail);
     if(!end)return APEX_ELF_ERR_FORMAT;
     len=(size_t)(end-start);if(len>=cap)return APEX_ELF_ERR_LIMIT;
     memcpy(out,start,len);out[len]='\0';return APEX_ELF_OK;
