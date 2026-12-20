@@ -505,8 +505,8 @@ static void draw_library(const AppState *app) {
             }
             draw_text(item->is_xapk ? "XAPK" : "APK", 418, y, 2,
                       item->is_xapk ? C_PURPLE : C_ACCENT);
-            draw_text(item->name, 510, y, 1,
-                      index == app->selected_package ? C_WHITE : C_MUTED);
+            draw_text_limited(item->name, 510, y, 1,
+                              index == app->selected_package ? C_WHITE : C_MUTED, 100);
             char size_text[32];
             snprintf(size_text, sizeof(size_text), "%llu MB",
                      (unsigned long long)format_size_mb(item->size));
