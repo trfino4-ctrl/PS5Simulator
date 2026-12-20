@@ -2,7 +2,7 @@
 
 **A general-purpose Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: foundation milestone (0.1). This build is a native PS4 dashboard and APK/XAPK inventory tool. It does **not** run Android games yet.
+> Current status: foundation milestone (0.1.1). This build is a native PS4 dashboard and APK/XAPK inventory tool. It does **not** run Android games yet.
 
 ## What this project is trying to do
 
@@ -17,7 +17,7 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 The project is intentionally modular. A game should only be marked compatible after a real test, not because its APK was successfully parsed.
 
-## Included in milestone 0.1
+## Included in milestone 0.1.1
 
 - Native 1080p PS4 interface using SceVideoOut framebuffer presentation.
 - DualShock 4 input using SceUserService and ScePad.
@@ -67,7 +67,7 @@ Run it from GitHub Actions with **Build APEX TransLayer PKG** → **Run workflow
 4. Creates and validates the PKG.
 5. Uploads the PKG as a workflow artifact.
 
-The package is named:
+The current package is version 0.1.1 and is named:
 
 **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
