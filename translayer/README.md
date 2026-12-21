@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.6.9 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.7.0 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -263,7 +263,7 @@ The host CI proves the generated code and ELF parser on the GitHub Linux runner 
 
 ## Package import
 
-Copy .apk or .xapk files to /data/TransLayer/imports, or put them in the root of a USB drive mounted as /mnt/usb0 or /mnt/usb1. Open TransLayer and press Triangle.
+Copy .apk or .xapk files to **/data/TransLayer/APKs/** (the primary library folder). Files in subfolders up to three levels deep are indexed too. The older /data/TransLayer/imports folder remains supported for backward compatibility. APK/XAPK files in the root of a USB drive mounted as /mnt/usb0 or /mnt/usb1 are also indexed. Open TransLayer and press Triangle to rescan.
 
 The package indexer streams ZIP central-directory metadata without loading an entire XAPK into memory. XAPK nested APK splits can use stored (method 0) or DEFLATE (method 8) compression; compressed splits are streamed through the ZIP reader into a temporary file (32 KiB transfer buffer, 512 MiB uncompressed-size cap) before inventory. The scanner also extracts and parses root `AndroidManifest.xml` entries from standalone APKs and nested XAPK splits, verifying ZIP headers, descriptors, size bounds and CRC. Manifest parsing is limited to 4 MiB uncompressed / 8 MiB compressed; `resources.arsc` references, split-manifest merging and launch-intent selection remain unsupported. The APK-backed AAsset manager separately reads stored/DEFLATE assets from a single APK. Split APK assets are not yet merged into a unified runtime asset namespace, and direct extraction/loading of `.so` members is not integrated. The ELF parser remains a bounded metadata inspector and PT_LOAD stager, not an Android dynamic linker.
 
@@ -273,7 +273,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.6.9**
+Package version: **0.7.0**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -301,6 +301,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.6.7 | Initialize Android runtime directly from parsed package metadata | Added; guest ABI and native app launch pending |
 | 0.6.8 | PS4 Library selection feeds validated manifest metadata into runtime session | Added; native loading and app launch pending |
 | 0.6.9 | Bounded loaded-module ELF symbol registry and guest-address resolver | Added; dependency loading and version definitions pending |
+| 0.7.0 | Dedicated APKs library folder, bounded subfolder scan and symlink-safe import indexing | Added; Android app execution remains pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
