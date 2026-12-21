@@ -58,7 +58,9 @@ enum {
     APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT = 48,
     APEX_VK_CALLOUT_CMD_BIND_PIPELINE = 49,
     APEX_VK_CALLOUT_CREATE_GRAPHICS_PIPELINES = 50,
-    APEX_VK_CALLOUT_DESTROY_PIPELINE = 51
+    APEX_VK_CALLOUT_DESTROY_PIPELINE = 51,
+    APEX_VK_CALLOUT_CREATE_RENDER_PASS = 52,
+    APEX_VK_CALLOUT_DESTROY_RENDER_PASS = 53
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -95,7 +97,8 @@ static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
     "vkCreateShaderModule", "vkDestroyShaderModule",
     "vkCreateDescriptorSetLayout", "vkDestroyDescriptorSetLayout",
     "vkCreatePipelineLayout", "vkDestroyPipelineLayout",
-    "vkCmdBindPipeline", "vkCreateGraphicsPipelines", "vkDestroyPipeline"
+    "vkCmdBindPipeline", "vkCreateGraphicsPipelines", "vkDestroyPipeline",
+    "vkCreateRenderPass", "vkDestroyRenderPass"
 };
 
 static int read_guest_bytes(
@@ -2055,6 +2058,137 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
+
+static ApexGuestCpuCalloutAction callout_create_render_pass(
+    ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
+    enum { MAX_RP_ITEMS = 64 };
+    VkRenderPassCreateInfo gi, hi;
+    VkAttachmentDescription attachments[MAX_RP_ITEMS];
+    VkSubpassDescription subpasses[MAX_RP_ITEMS];
+    VkSubpassDependency dependencies[MAX_RP_ITEMS];
+    VkAttachmentReference inputs[MAX_RP_ITEMS][MAX_RP_ITEMS];
+    VkAttachmentReference colors[MAX_RP_ITEMS][MAX_RP_ITEMS];
+    VkAttachmentReference resolves[MAX_RP_ITEMS][MAX_RP_ITEMS];
+    VkAttachmentReference depths[MAX_RP_ITEMS];
+    uint32_t preserves[MAX_RP_ITEMS][MAX_RP_ITEMS];
+    VkRenderPass host = VK_NULL_HANDLE;
+    uint64_t dv = 0u, guest = 0u;
+    uint32_t i, j;
+    VkResult result;
+    PFN_vkCreateRenderPass fn = (PFN_vkCreateRenderPass)
+        resolve_host_function(b, b->instance, "vkCreateRenderPass");
+    if (fn == NULL || st->x[1] == 0u || st->x[2] != 0u || st->x[3] == 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !read_guest_bytes(sp, st->x[1], &gi, sizeof(gi)) ||
+        gi.sType != VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO || gi.pNext != NULL ||
+        gi.attachmentCount > MAX_RP_ITEMS || gi.subpassCount == 0u ||
+        gi.subpassCount > MAX_RP_ITEMS || gi.dependencyCount > MAX_RP_ITEMS ||
+        (gi.attachmentCount != 0u && gi.pAttachments == NULL) ||
+        gi.pSubpasses == NULL ||
+        (gi.dependencyCount != 0u && gi.pDependencies == NULL))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    hi = gi;
+    if (gi.attachmentCount != 0u) {
+        if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pAttachments,
+                attachments, (size_t)gi.attachmentCount * sizeof(attachments[0])))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        hi.pAttachments = attachments;
+    } else hi.pAttachments = NULL;
+    if (gi.dependencyCount != 0u) {
+        if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pDependencies,
+                dependencies, (size_t)gi.dependencyCount * sizeof(dependencies[0])))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        hi.pDependencies = dependencies;
+    } else hi.pDependencies = NULL;
+    if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pSubpasses,
+            subpasses, (size_t)gi.subpassCount * sizeof(subpasses[0])))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    for (i = 0u; i < gi.subpassCount; ++i) {
+        VkSubpassDescription *sub = &subpasses[i];
+        if (sub->pNext != NULL || sub->inputAttachmentCount > MAX_RP_ITEMS ||
+            sub->colorAttachmentCount > MAX_RP_ITEMS ||
+            sub->preserveAttachmentCount > MAX_RP_ITEMS ||
+            (sub->inputAttachmentCount && sub->pInputAttachments == NULL) ||
+            (sub->colorAttachmentCount && sub->pColorAttachments == NULL) ||
+            (sub->preserveAttachmentCount && sub->pPreserveAttachments == NULL) ||
+            (sub->colorAttachmentCount && sub->pResolveAttachments == NULL &&
+             sub->pResolveAttachments != NULL))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        if (sub->inputAttachmentCount) {
+            if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)sub->pInputAttachments,
+                    inputs[i], (size_t)sub->inputAttachmentCount * sizeof(inputs[i][0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            sub->pInputAttachments = inputs[i];
+        } else sub->pInputAttachments = NULL;
+        if (sub->colorAttachmentCount) {
+            if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)sub->pColorAttachments,
+                    colors[i], (size_t)sub->colorAttachmentCount * sizeof(colors[i][0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            sub->pColorAttachments = colors[i];
+            if (sub->pResolveAttachments != NULL) {
+                if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)sub->pResolveAttachments,
+                        resolves[i], (size_t)sub->colorAttachmentCount * sizeof(resolves[i][0])))
+                    return APEX_GUEST_CPU_CALLOUT_ERROR;
+                sub->pResolveAttachments = resolves[i];
+            }
+        } else {
+            if (sub->pResolveAttachments != NULL) return APEX_GUEST_CPU_CALLOUT_ERROR;
+            sub->pColorAttachments = NULL;
+            sub->pResolveAttachments = NULL;
+        }
+        if (sub->pDepthStencilAttachment != NULL) {
+            if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)sub->pDepthStencilAttachment,
+                    &depths[i], sizeof(depths[i])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            sub->pDepthStencilAttachment = &depths[i];
+        }
+        if (sub->preserveAttachmentCount) {
+            if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)sub->pPreserveAttachments,
+                    preserves[i], (size_t)sub->preserveAttachmentCount * sizeof(preserves[i][0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            sub->pPreserveAttachments = preserves[i];
+        } else sub->pPreserveAttachments = NULL;
+        (void)j;
+    }
+    hi.pSubpasses = subpasses;
+    result = fn((VkDevice)(uintptr_t)dv, &hi, NULL, &host);
+    if (result == VK_SUCCESS &&
+        !find_or_add_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS,
+            (uint64_t)(uintptr_t)host, st->x[0], &guest)) {
+        PFN_vkDestroyRenderPass destroy_fn = (PFN_vkDestroyRenderPass)
+            resolve_host_function(b, b->instance, "vkDestroyRenderPass");
+        if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if (!write_guest_bytes(sp, st->x[3], &guest, sizeof(guest))) {
+        if (result == VK_SUCCESS) {
+            PFN_vkDestroyRenderPass destroy_fn = (PFN_vkDestroyRenderPass)
+                resolve_host_function(b, b->instance, "vkDestroyRenderPass");
+            if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+            remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS, guest);
+        }
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0] = (uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_destroy_render_pass(
+    ApexAndroidVulkanBridge *b, A64CpuState *st) {
+    uint64_t dv = 0u, rv = 0u;
+    PFN_vkDestroyRenderPass fn = (PFN_vkDestroyRenderPass)
+        resolve_host_function(b, b->instance, "vkDestroyRenderPass");
+    if (fn == NULL || st->x[2] != 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS, st->x[1], &rv) ||
+        find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS, st->x[1], st->x[0]) == NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv, (VkRenderPass)(uintptr_t)rv, NULL);
+    remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS, st->x[1]);
+    st->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction callout_destroy_pipeline(
     ApexAndroidVulkanBridge *b, A64CpuState *st) {
     uint64_t dv=0u,pv=0u;
@@ -2257,6 +2391,8 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
         case APEX_VK_CALLOUT_CMD_BIND_PIPELINE: return callout_cmd_bind_pipeline(bridge,state);
         case APEX_VK_CALLOUT_CREATE_GRAPHICS_PIPELINES: return callout_create_graphics_pipelines(bridge,state,space);
         case APEX_VK_CALLOUT_DESTROY_PIPELINE: return callout_destroy_pipeline(bridge,state);
+        case APEX_VK_CALLOUT_CREATE_RENDER_PASS: return callout_create_render_pass(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_RENDER_PASS: return callout_destroy_render_pass(bridge,state);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }
