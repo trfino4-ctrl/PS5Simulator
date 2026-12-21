@@ -211,6 +211,7 @@ ApexGuestCpuStatus apex_guest_cpu_run(
 
 const char *apex_guest_cpu_status_string(ApexGuestCpuStatus status) {
     switch (status) {
+        case APEX_GUEST_CPU_OK: return "ok";
         case APEX_GUEST_CPU_HALTED: return "guest reached its stop address";
         case APEX_GUEST_CPU_BUDGET_EXHAUSTED: return "guest instruction budget exhausted";
         case APEX_GUEST_CPU_ERR_ARGUMENT: return "invalid guest CPU runner argument";
