@@ -80,6 +80,19 @@ static int starts_with(const char *value, const char *prefix) {
     return strncmp(value, prefix, length) == 0;
 }
 
+static int classify_xapk_member(const char *name) {
+    const char *base;
+    if (name == NULL) return 0;
+    base = strrchr(name, '/');
+    base = base != NULL ? base + 1 : name;
+    if (strlen(base) == sizeof("base.apk") - 1u &&
+        strncasecmp(base, "base.apk", sizeof("base.apk") - 1u) == 0)
+        return 1;
+    if (starts_with(base, "config.") && has_suffix_ci(base, ".apk"))
+        return 2;
+    return 3;
+}
+
 static ApexPackageStatus find_zip_index(FILE *file, uint64_t base,
                                         uint64_t region_size, ZipIndex *out) {
     uint64_t tail_size;
@@ -581,7 +594,14 @@ static ApexPackageStatus scan_xapk_archive(FILE *file, uint64_t base,
             name[name_length] = '\0';
 
             if (has_suffix_ci(name, ".apk")) {
+                uint32_t *class_count;
+                int split_class = classify_xapk_member(name);
                 if (!add_u32(&info->nested_apk_count, 1))
+                    return APEX_PACKAGE_ERR_LIMIT;
+                class_count = split_class == 1 ? &info->base_apk_count :
+                              split_class == 2 ? &info->config_split_apk_count :
+                              &info->feature_split_apk_count;
+                if (!add_u32(class_count, 1))
                     return APEX_PACKAGE_ERR_LIMIT;
                 status = inspect_nested_apk(archive, header, name, info);
                 if (status == APEX_PACKAGE_OK) {

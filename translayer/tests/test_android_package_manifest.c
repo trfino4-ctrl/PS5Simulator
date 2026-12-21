@@ -227,6 +227,8 @@ static void test_compressed_xapk_split_manifest(void) {
     assert(apex_package_inspect_path("build/test_manifest_split.xapk",&info)==APEX_PACKAGE_OK);
     ApexAndroidBootSession boot;
     assert(info.nested_apk_count==1u && info.inspected_apk_count==1u);
+    assert(info.base_apk_count==1u && info.config_split_apk_count==0u &&
+           info.feature_split_apk_count==0u);
     assert_manifest(&info);
     assert(apex_android_boot_prepare(&boot, "build/test_manifest_split.xapk") ==
            APEX_ANDROID_BOOT_BLOCKED_SPLITS);
