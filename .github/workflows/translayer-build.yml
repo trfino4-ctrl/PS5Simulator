@@ -299,6 +299,36 @@ jobs:
             openorbisofficial/toolchain:latest make pkg
           test -s translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
 
+          # A PS4 executable must not contain duplicate read/write PT_LOAD
+          # segments. The console rejects such OELFs during application launch.
+          python3 - <<'PY'
+          import pathlib
+          import struct
+
+          path = pathlib.Path("translayer/build/app.oelf")
+          data = path.read_bytes()
+          if data[:4] != b"\\x7fELF" or len(data) < 64:
+              raise SystemExit(f"{path}: missing ELF64 header")
+          if data[4] != 2 or data[5] != 1:
+              raise SystemExit(f"{path}: expected ELF64 little-endian OELF")
+          phoff = struct.unpack_from("<Q", data, 32)[0]
+          phentsize = struct.unpack_from("<H", data, 54)[0]
+          phnum = struct.unpack_from("<H", data, 56)[0]
+          if phentsize < 56 or phoff + phentsize * phnum > len(data):
+              raise SystemExit(f"{path}: invalid program-header table")
+          rw_loads = []
+          for index in range(phnum):
+              offset = phoff + index * phentsize
+              p_type, p_flags = struct.unpack_from("<II", data, offset)
+              if p_type == 1 and (p_flags & 2):
+                  rw_loads.append(index)
+          if len(rw_loads) != 1:
+              raise SystemExit(
+                  f"{path}: found {len(rw_loads)} writable PT_LOAD segments; expected exactly 1"
+              )
+          print(f"{path}: exactly one writable PT_LOAD segment (header {rw_loads[0]})")
+          PY
+
       - name: Validate PKG contents
         shell: bash
         run: |
@@ -325,9 +355,11 @@ jobs:
               rm -rf "$extracted"
               "$tool" pkg_extract --verbose "$pkg" "$extracted"
               test -s "$extracted/uroot/eboot.bin"
+              test -s "$extracted/uroot/sce_module/libc.prx"
+              test -s "$extracted/uroot/sce_module/libSceFios2.prx"
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
-              echo "PKG filesystem verified: eboot.bin and both GNM shader binaries are present."
+              echo "PKG filesystem verified: eboot.bin, OpenOrbis runtime modules and both GNM shader binaries are present."
             '
 
       - name: Upload PKG artifact
