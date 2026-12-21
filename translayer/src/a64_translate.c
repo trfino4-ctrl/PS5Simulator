@@ -133,6 +133,31 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* Integer LDP/STP pair forms: signed imm7 scaled by element width.
+  * Address modes: 01 post-index, 10 signed offset, 11 pre-index.
+  * SIMD, LDPSW, reserved modes and base/writeback overlaps are rejected.
+  */
+ if ((insn & UINT32_C(0x3a000000)) == UINT32_C(0x28000000)) {
+  uint8_t opc=(uint8_t)(insn>>30), mode=(uint8_t)((insn>>23)&3u);
+  uint8_t vector=(uint8_t)((insn>>26)&1u), load=(uint8_t)((insn>>22)&1u);
+  uint8_t rt=(uint8_t)(insn&31u), rt2=(uint8_t)((insn>>10)&31u);
+  uint8_t rn=(uint8_t)((insn>>5)&31u);
+  uint32_t imm7=(insn>>15)&UINT32_C(0x7f);
+  int32_t signed_imm=(imm7&UINT32_C(0x40))
+      ? (int32_t)imm7-128 : (int32_t)imm7;
+  uint8_t element_width;
+  if (vector || (opc!=0 && opc!=2) || mode==0)
+   return A64_ERR_UNSUPPORTED;
+  element_width=opc==2?8:4;
+  if (mode!=2 && rn!=31 && (rn==rt || rn==rt2))
+   return A64_ERR_UNSUPPORTED;
+  op->opcode=load?A64_OP_LDP:A64_OP_STP;
+  op->width=element_width; op->rd=rt; op->rm=rt2; op->rn=rn;
+  op->shift_type=mode==2?0:(mode==3?1:2);
+  op->immediate=(uint64_t)((int64_t)signed_imm*(int64_t)element_width);
+  return A64_OK;
+ }
+
  /* Integer unsigned-immediate LDR/STR, 8/16/32/64-bit accesses. */
  if ((insn & UINT32_C(0x3b000000))==UINT32_C(0x39000000)) {
   uint8_t vector=(uint8_t)((insn>>26)&1u);
@@ -301,6 +326,52 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     }
     break;
    }
+   case A64_OP_LDP:
+   case A64_OP_STP: {
+    uint64_t base=read_gpr(state,op->rn,64,1), address, writeback;
+    uint64_t first_value=0, second_value=0;
+    int64_t displacement=(int64_t)op->immediate;
+    size_t off;
+    if ((op->width!=4 && op->width!=8) || op->shift_type>2)
+     return A64_ERR_INTERNAL;
+    if (op->shift_type==2) {
+     address=base;
+     if (displacement>=0) {
+      if (base>UINT64_MAX-(uint64_t)displacement) return A64_ERR_MEMORY;
+      writeback=base+(uint64_t)displacement;
+     } else {
+      uint64_t magnitude=(uint64_t)(-(displacement+1))+1u;
+      if (base<magnitude) return A64_ERR_MEMORY;
+      writeback=base-magnitude;
+     }
+    } else {
+     if (displacement>=0) {
+      if (base>UINT64_MAX-(uint64_t)displacement) return A64_ERR_MEMORY;
+      address=base+(uint64_t)displacement;
+     } else {
+      uint64_t magnitude=(uint64_t)(-(displacement+1))+1u;
+      if (base<magnitude) return A64_ERR_MEMORY;
+      address=base-magnitude;
+     }
+     writeback=address;
+    }
+    if (!memory_range(memory,address,(uint8_t)(op->width*2u),&off))
+     return A64_ERR_MEMORY;
+    if (op->opcode==A64_OP_LDP) {
+     first_value=read_memory_le(memory->data+off,op->width);
+     second_value=read_memory_le(memory->data+off+op->width,op->width);
+     write_gpr(state,op->rd,op->width==8?64:32,0,first_value);
+     write_gpr(state,op->rm,op->width==8?64:32,0,second_value);
+    } else {
+     first_value=read_gpr(state,op->rd,op->width==8?64:32,0);
+     second_value=read_gpr(state,op->rm,op->width==8?64:32,0);
+     write_memory_le(memory->data+off,op->width,first_value);
+     write_memory_le(memory->data+off+op->width,op->width,second_value);
+    }
+    if (op->shift_type!=0)
+     write_gpr(state,op->rn,64,1,writeback);
+    break;
+   }
    case A64_OP_CBZ:
    case A64_OP_CBNZ:
     left=read_gpr(state,op->rn,op->width,0);
@@ -325,7 +396,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
-  "ADR","ADRP","MOVN"
+  "ADR","ADRP","MOVN","LDP","STP"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
