@@ -293,12 +293,18 @@ static void emit_logical(CodeWriter *w, const A64IROp *op) {
 }
 
 static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
-    /* RAX = guest effective address. */
+    /* RAX = effective address; RDX preserves checked pre/post writeback. */
+    int post_index = op->shift_type == 2;
     emit_guest_read(w, op->rn, 64, 1, X_RAX);
-    if (op->immediate != 0) {
-        emit_u8(w, 0x48); emit_u8(w, 0x05);
-        emit_u32(w, (uint32_t)op->immediate);
-        emit_jump_if(w, 0x2); /* carry: address addition overflowed */
+    if (post_index) {
+        emit_add_signed_offset(w, op->immediate);
+        emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = updated base */
+        emit_guest_read(w, op->rn, 64, 1, X_RAX); /* restore old base for access */
+    } else if (op->shift_type == 1) {
+        emit_add_signed_offset(w, op->immediate);
+        emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = writeback */
+    } else {
+        emit_add_signed_offset(w, op->immediate);
     }
 
     /* Validate the guest range before constructing a host pointer. */
@@ -355,6 +361,12 @@ static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
         }
     } else {
         w->failed = 1;
+    }
+
+    /* Apply writeback only after successful memory access. */
+    if (op->shift_type != 0) {
+        emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xd0); /* rax = rdx */
+        emit_guest_write_rax(w, op->rn, 1);
     }
 }
 
@@ -607,10 +619,10 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 break;
             case A64_OP_LDR:
             case A64_OP_STR:
-                if (op->width != 1 && op->width != 2 &&
-                    op->width != 4 && op->width != 8)
-                    return A64_JIT_ERR_UNSUPPORTED;
-                if (op->immediate > UINT32_MAX)
+                if ((op->width != 1 && op->width != 2 &&
+                     op->width != 4 && op->width != 8) ||
+                    op->shift_type > 2 ||
+                    (op->shift_type != 0 && op->rn != 31 && op->rn == op->rd))
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_memory_access(w, op);
                 break;
