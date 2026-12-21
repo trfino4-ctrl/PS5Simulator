@@ -242,6 +242,9 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
     ApexAndroidDexVmResult *out_result) {
     ApexAndroidDexVmResult result;
     uint32_t pc = 0u;
+    uint32_t pending_return_value = 0u;
+    uint8_t pending_return_valid = 0u;
+    uint8_t pending_return_void = 1u;
 
     memset(&result, 0, sizeof(result));
     result.status = APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
@@ -283,6 +286,12 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
         high = (uint8_t)(first >> 8);
         next_pc = pc + 1u;
         ++result.instructions_executed;
+
+        /* DEX move-result must immediately follow an invoke instruction. */
+        if (opcode != 0x0au && opcode != 0x0cu) {
+            pending_return_valid = 0u;
+            pending_return_void = 1u;
+        }
 
         switch (opcode) {
             case 0x00u:
@@ -327,6 +336,22 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                     status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
                 else
                     config->registers[destination] = config->registers[source];
+                break;
+            }
+
+            case 0x0au:
+            case 0x0cu: {
+                uint32_t destination = high;
+                if (!pending_return_valid || pending_return_void) {
+                    status = APEX_ANDROID_DEX_VM_ERR_INVOKE;
+                    break;
+                }
+                if (!register_valid(config, destination)) {
+                    status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+                    break;
+                }
+                config->registers[destination] = pending_return_value;
+                pending_return_valid = 0u;
                 break;
             }
 
@@ -503,6 +528,68 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                 break;
             }
 
+            case 0x6eu: case 0x6fu: case 0x70u:
+            case 0x71u: case 0x72u:
+            case 0x74u: case 0x75u: case 0x76u:
+            case 0x77u: case 0x78u: {
+                uint16_t method_idx, register_word;
+                uint32_t argument_count, arguments[5];
+                uint32_t i, return_value = 0u;
+                uint8_t return_is_void = 1u;
+                int range_form = opcode >= 0x74u;
+
+                if (config->invoke_callback == NULL) {
+                    status = APEX_ANDROID_DEX_VM_ERR_INVOKE;
+                    break;
+                }
+                if (!fetch_unit(config, pc + 1u, &method_idx) ||
+                    !fetch_unit(config, pc + 2u, &register_word)) {
+                    status = APEX_ANDROID_DEX_VM_ERR_OPCODE;
+                    break;
+                }
+                next_pc = pc + 3u;
+                argument_count = range_form ? (uint32_t)high :
+                                 (uint32_t)(high >> 4);
+                if (argument_count > config->register_count) {
+                    status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+                    break;
+                }
+                if (range_form) {
+                    uint32_t first_register = (uint32_t)register_word;
+                    if (argument_count > config->register_count -
+                        (first_register <= config->register_count ?
+                         first_register : config->register_count)) {
+                        status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+                        break;
+                    }
+                    for (i = 0u; i < argument_count; ++i)
+                        arguments[i] = config->registers[first_register + i];
+                } else {
+                    uint32_t encoded[5];
+                    encoded[0] = (uint32_t)(register_word & 0x0fu);
+                    encoded[1] = (uint32_t)((register_word >> 4) & 0x0fu);
+                    encoded[2] = (uint32_t)((register_word >> 8) & 0x0fu);
+                    encoded[3] = (uint32_t)((register_word >> 12) & 0x0fu);
+                    encoded[4] = (uint32_t)(high & 0x0fu);
+                    for (i = 0u; i < argument_count; ++i) {
+                        if (!register_valid(config, encoded[i])) {
+                            status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+                            break;
+                        }
+                        arguments[i] = config->registers[encoded[i]];
+                    }
+                    if (status != APEX_ANDROID_DEX_VM_OK) break;
+                }
+                status = config->invoke_callback(
+                    config->invoke_user_data, opcode, (uint32_t)method_idx,
+                    arguments, argument_count, &return_value, &return_is_void);
+                if (status != APEX_ANDROID_DEX_VM_OK) break;
+                pending_return_value = return_value;
+                pending_return_void = return_is_void ? 1u : 0u;
+                pending_return_valid = 1u;
+                break;
+            }
+
             default:
                 if (opcode >= 0x90u && opcode <= 0x9au) {
                     uint16_t operands;
@@ -620,6 +707,7 @@ const char *apex_android_dex_vm_status_string(ApexAndroidDexVmStatus status) {
         case APEX_ANDROID_DEX_VM_ERR_NO_RETURN: return "DEX method ended without a return";
         case APEX_ANDROID_DEX_VM_ERR_CODE_ITEM: return "DEX code_item metadata or range is invalid";
         case APEX_ANDROID_DEX_VM_ERR_TRY_CATCH: return "DEX exception handlers require ART exception support";
+        case APEX_ANDROID_DEX_VM_ERR_INVOKE: return "DEX invoke requires a registered method dispatcher or valid return";
         default: return "unknown DEX VM status";
     }
 }

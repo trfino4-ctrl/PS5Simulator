@@ -23,7 +23,8 @@ typedef enum {
     APEX_ANDROID_DEX_VM_ERR_BUDGET = -1806,
     APEX_ANDROID_DEX_VM_ERR_NO_RETURN = -1807,
     APEX_ANDROID_DEX_VM_ERR_CODE_ITEM = -1808,
-    APEX_ANDROID_DEX_VM_ERR_TRY_CATCH = -1809
+    APEX_ANDROID_DEX_VM_ERR_TRY_CATCH = -1809,
+    APEX_ANDROID_DEX_VM_ERR_INVOKE = -1810
 } ApexAndroidDexVmStatus;
 
 typedef struct {
@@ -37,12 +38,21 @@ typedef struct {
     const uint8_t *insns_data; /* borrowed slice inside the caller's DEX buffer */
 } ApexAndroidDexCodeItemInfo;
 
+typedef ApexAndroidDexVmStatus (*ApexAndroidDexInvokeCallback)(
+    void *user_data, uint8_t invoke_opcode, uint32_t method_idx,
+    const uint32_t *arguments, uint32_t argument_count,
+    uint32_t *out_return_value, uint8_t *out_return_is_void);
+
 typedef struct {
     const uint16_t *code_units;
     uint32_t code_unit_count;
     uint32_t *registers;
     uint32_t register_count;
     uint32_t instruction_budget;
+    /* Optional ART-facing bridge for invoke-* instructions. Arguments are
+     * 32-bit DEX register words in declaration order. */
+    ApexAndroidDexInvokeCallback invoke_callback;
+    void *invoke_user_data;
 } ApexAndroidDexVmConfig;
 
 typedef struct {
@@ -66,6 +76,8 @@ typedef struct {
  * arithmetic, selected literal forms, conditional branches and returns.
  * Object/array operations, invokes, exceptions, monitor operations, wide and
  * floating-point values require the ART object/runtime layer and fail closed.
+ * invoke-* instructions are delegated through the optional callback; a
+ * following move-result/move-result-object consumes its 32-bit return word.
  */
 ApexAndroidDexVmStatus apex_android_dex_code_item_inspect(
     const uint8_t *dex_data, size_t dex_size, uint32_t code_offset,

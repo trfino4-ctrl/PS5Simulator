@@ -17,7 +17,87 @@ static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
     config.registers = registers;
     config.register_count = register_count;
     config.instruction_budget = budget;
+    config.invoke_callback = NULL;
+    config.invoke_user_data = NULL;
     return apex_android_dex_vm_execute(&config, result);
+}
+
+
+typedef struct {
+    uint32_t expected_method;
+    uint32_t expected_count;
+    uint32_t expected_arguments[5];
+    uint32_t return_value;
+    uint32_t calls;
+} InvokeFixture;
+
+static ApexAndroidDexVmStatus test_invoke_callback(
+    void *user_data, uint8_t opcode, uint32_t method_idx,
+    const uint32_t *arguments, uint32_t argument_count,
+    uint32_t *out_return_value, uint8_t *out_return_is_void) {
+    InvokeFixture *fixture = (InvokeFixture *)user_data;
+    uint32_t i;
+    assert(fixture != NULL);
+    assert(opcode == 0x71u || opcode == 0x77u);
+    assert(method_idx == fixture->expected_method);
+    assert(argument_count == fixture->expected_count);
+    for (i = 0u; i < argument_count; ++i)
+        assert(arguments[i] == fixture->expected_arguments[i]);
+    ++fixture->calls;
+    *out_return_value = fixture->return_value;
+    *out_return_is_void = 0u;
+    return APEX_ANDROID_DEX_VM_OK;
+}
+
+static void test_invoke_static_and_range_dispatch(void) {
+    /* const v0=4, v1=9; invoke-static {v0,v1}, method@3; move-result v2; return v2 */
+    const uint16_t short_code[] = {
+        UINT16_C(0x4012), UINT16_C(0x9112),
+        UINT16_C(0x2071), UINT16_C(0x0003), UINT16_C(0x0010),
+        UINT16_C(0x020a), UINT16_C(0x020f)
+    };
+    /* invoke-static/range {v1 .. v2}, method@7; move-result v0; return v0 */
+    const uint16_t range_code[] = {
+        UINT16_C(0x0277), UINT16_C(0x0007), UINT16_C(0x0001),
+        UINT16_C(0x000a), UINT16_C(0x000f)
+    };
+    uint32_t registers[3] = {0u, 4u, 9u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    InvokeFixture fixture = {3u, 2u, {4u, 9u, 0u, 0u, 0u}, 13u, 0u};
+
+    memset(&config, 0, sizeof(config));
+    config.code_units = short_code;
+    config.code_unit_count = (uint32_t)(sizeof(short_code) / sizeof(short_code[0]));
+    config.registers = registers;
+    config.register_count = 3u;
+    config.instruction_budget = 32u;
+    config.invoke_callback = test_invoke_callback;
+    config.invoke_user_data = &fixture;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == 13u && fixture.calls == 1u);
+
+    fixture.expected_method = 7u;
+    fixture.expected_arguments[0] = 4u;
+    fixture.expected_arguments[1] = 9u;
+    fixture.calls = 0u;
+    registers[0] = 0u;
+    config.code_units = range_code;
+    config.code_unit_count = (uint32_t)(sizeof(range_code) / sizeof(range_code[0]));
+    config.register_count = 3u;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == 13u && fixture.calls == 1u);
+}
+
+static void test_invoke_requires_dispatcher_and_immediate_result(void) {
+    const uint16_t invoke[] = {
+        UINT16_C(0x0071), UINT16_C(0x0001), UINT16_C(0x0000),
+        UINT16_C(0x000a), UINT16_C(0x000f)
+    };
+    uint32_t registers[1] = {0u};
+    ApexAndroidDexVmResult result;
+    assert(run(invoke, 5u, registers, 1u, 16u, &result) ==
+           APEX_ANDROID_DEX_VM_ERR_INVOKE);
 }
 
 static void test_const_arithmetic_return(void) {
@@ -508,6 +588,8 @@ static void test_multidex_class_search_finds_secondary_dex(void) {
 }
 
 int main(void) {
+    test_invoke_static_and_range_dispatch();
+    test_invoke_requires_dispatcher_and_immediate_result();
     test_const_arithmetic_return();
     test_move_formats_and_const16();
     test_conditional_branch_taken_and_not_taken();
