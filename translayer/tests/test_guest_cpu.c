@@ -11,6 +11,137 @@ static void put32(uint8_t *p, uint32_t value) {
     p[3] = (uint8_t)(value >> 24);
 }
 
+typedef struct {
+    uint64_t expected_pc;
+    uint64_t increment;
+    uint32_t calls;
+} CalloutTestContext;
+
+static ApexGuestCpuCalloutAction add_callout(
+    A64CpuState *state, ApexGuestAddressSpace *space, void *opaque) {
+    CalloutTestContext *context = (CalloutTestContext *)opaque;
+    (void)space;
+    if (state == NULL || context == NULL ||
+        state->pc != context->expected_pc)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    state->x[0] += context->increment;
+    ++context->calls;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction branch_callout(
+    A64CpuState *state, ApexGuestAddressSpace *space, void *opaque) {
+    uint64_t target = *(const uint64_t *)opaque;
+    (void)space;
+    if (state == NULL || target == 0u)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    state->pc = target;
+    return APEX_GUEST_CPU_CALLOUT_BRANCH;
+}
+
+static ApexGuestCpuCalloutAction fail_callout(
+    A64CpuState *state, ApexGuestAddressSpace *space, void *opaque) {
+    (void)state;
+    (void)space;
+    (void)opaque;
+    return APEX_GUEST_CPU_CALLOUT_ERROR;
+}
+
+static void test_bl_dispatches_to_registered_host_callout(void) {
+    ApexGuestAddressSpace space;
+    ApexGuestCpuRunner runner;
+    ApexGuestCpuStats stats;
+    A64CpuState initial;
+    CalloutTestContext context;
+    uint8_t code[16];
+    const uint64_t code_base = UINT64_C(0xb0000000);
+    const uint64_t callout_address = code_base + UINT64_C(0x100);
+    const uint64_t stop_pc = UINT64_C(0xdeadbeef3000);
+
+    memset(code, 0, sizeof(code));
+    put32(code, 0x94000040u);      /* BL +0x100 */
+    put32(code + 4u, 0xd61f0260u); /* BR X19 */
+    memset(&initial, 0, sizeof(initial));
+    initial.pc = code_base;
+    initial.x[0] = 35u;
+    initial.x[19] = stop_pc;
+    initial.x[30] = stop_pc;
+
+    context.expected_pc = callout_address;
+    context.increment = 7u;
+    context.calls = 0u;
+
+    apex_guest_address_space_init(&space);
+    assert(apex_guest_address_space_map(&space, code_base, sizeof(code), code,
+        APEX_GUEST_MEM_READ | APEX_GUEST_MEM_EXEC) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_cpu_runner_init(&runner, &space, &initial, stop_pc) ==
+           APEX_GUEST_CPU_OK);
+
+    assert(apex_guest_cpu_register_callout(&runner, callout_address,
+        add_callout, &context) == APEX_GUEST_CPU_OK);
+    assert(apex_guest_cpu_register_callout(&runner, callout_address,
+        add_callout, &context) == APEX_GUEST_CPU_ERR_CALLOUT_DUPLICATE);
+    assert(apex_guest_cpu_run(&runner, 16u, &stats) == APEX_GUEST_CPU_HALTED);
+    assert(runner.state.x[0] == 42u);
+    assert(runner.state.x[30] == code_base + 4u);
+    assert(runner.state.pc == stop_pc);
+    assert(context.calls == 1u);
+    assert(stats.callouts_executed == 1u);
+    assert(stats.instructions_executed == 2u);
+    assert(stats.blocks_executed == 2u);
+
+    assert(apex_guest_cpu_unregister_callout(&runner, callout_address) ==
+           APEX_GUEST_CPU_OK);
+    assert(apex_guest_cpu_unregister_callout(&runner, callout_address) ==
+           APEX_GUEST_CPU_ERR_CALLOUT);
+    apex_guest_cpu_runner_destroy(&runner);
+    apex_guest_address_space_reset(&space);
+}
+
+static void test_callout_can_branch_or_fail_explicitly(void) {
+    ApexGuestAddressSpace space;
+    ApexGuestCpuRunner runner;
+    ApexGuestCpuStats stats;
+    A64CpuState initial;
+    uint8_t code[8];
+    const uint64_t code_base = UINT64_C(0xc0000000);
+    const uint64_t callout_address = code_base + UINT64_C(0x100);
+    const uint64_t stop_pc = UINT64_C(0xdeadbeef4000);
+
+    memset(code, 0, sizeof(code));
+    put32(code, 0x94000040u); /* BL +0x100 */
+    memset(&initial, 0, sizeof(initial));
+    initial.pc = code_base;
+    initial.x[19] = stop_pc;
+
+    apex_guest_address_space_init(&space);
+    assert(apex_guest_address_space_map(&space, code_base, sizeof(code), code,
+        APEX_GUEST_MEM_READ | APEX_GUEST_MEM_EXEC) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_cpu_runner_init(&runner, &space, &initial, stop_pc) ==
+           APEX_GUEST_CPU_OK);
+    assert(apex_guest_cpu_register_callout(&runner, callout_address,
+        branch_callout, (void *)&stop_pc) == APEX_GUEST_CPU_OK);
+    assert(apex_guest_cpu_run(&runner, 8u, &stats) == APEX_GUEST_CPU_HALTED);
+    assert(runner.state.pc == stop_pc);
+    assert(stats.callouts_executed == 1u);
+    apex_guest_cpu_runner_destroy(&runner);
+
+    memset(&initial, 0, sizeof(initial));
+    initial.pc = code_base;
+    apex_guest_address_space_reset(&space);
+    assert(apex_guest_address_space_map(&space, code_base, sizeof(code), code,
+        APEX_GUEST_MEM_READ | APEX_GUEST_MEM_EXEC) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_cpu_runner_init(&runner, &space, &initial, 0u) ==
+           APEX_GUEST_CPU_OK);
+    assert(apex_guest_cpu_register_callout(&runner, callout_address,
+        fail_callout, NULL) == APEX_GUEST_CPU_OK);
+    assert(apex_guest_cpu_run(&runner, 8u, &stats) ==
+           APEX_GUEST_CPU_ERR_CALLOUT);
+    assert(stats.last_error_pc == callout_address);
+    apex_guest_cpu_runner_destroy(&runner);
+    apex_guest_address_space_reset(&space);
+}
+
 static void test_register_only_block_uses_jit(void) {
     ApexGuestAddressSpace space;
     ApexGuestCpuRunner runner;
@@ -192,6 +323,8 @@ static void test_unsupported_instruction_fails_explicitly(void) {
 }
 
 int main(void) {
+    test_bl_dispatches_to_registered_host_callout();
+    test_callout_can_branch_or_fail_explicitly();
     test_register_only_block_uses_jit();
     test_memory_block_runs_through_checked_interpreter();
     test_budget_and_code_generation_invalidation();
