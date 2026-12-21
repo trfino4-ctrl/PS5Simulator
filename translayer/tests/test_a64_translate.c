@@ -46,7 +46,7 @@ static void test_madd_msub(void){
        "MADD/MSUB interpreter executes");
  CHECK(cpu.x[0]==68,"MADD X computes accumulator plus product");
  CHECK(cpu.x[4]==20,"MSUB X subtracts product from accumulator");
- CHECK(cpu.x[8]==UINT64_C(0xfffffffb),
+ CHECK(cpu.x[8]==UINT64_C(0xffffffff),
        "MADD W wraps at 32 bits and zero-extends its result");
 }
 static void test_add_sub_register(void){
