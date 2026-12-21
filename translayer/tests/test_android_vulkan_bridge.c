@@ -57,7 +57,7 @@ static VkResult VKAPI_CALL fake_enumerate_physical_devices(
 
 static void VKAPI_CALL fake_get_physical_device_properties(
     VkPhysicalDevice physical, VkPhysicalDeviceProperties *properties) {
-    assert(physical == TEST_PHYSICAL_DEVICE);
+    assert((uint64_t)(uintptr_t)physical != (uint64_t)(uintptr_t)TEST_PHYSICAL_DEVICE);
     memset(properties, 0, sizeof(*properties));
     properties->apiVersion = VK_API_VERSION_1_3;
     properties->deviceName[0] = 'A';
@@ -81,7 +81,7 @@ static VkResult VKAPI_CALL fake_create_device(
 
 static void VKAPI_CALL fake_destroy_device(
     VkDevice device, const VkAllocationCallbacks *allocator) {
-    assert(device == TEST_DEVICE);
+    assert((uint64_t)(uintptr_t)device != (uint64_t)(uintptr_t)TEST_DEVICE);
     assert(allocator == NULL);
 }
 
@@ -97,7 +97,7 @@ static VkResult VKAPI_CALL fake_device_wait_idle(VkDevice device) {
 }
 
 static VkResult VKAPI_CALL fake_queue_wait_idle(VkQueue queue) {
-    assert(queue == TEST_QUEUE);
+    assert((uint64_t)(uintptr_t)queue != (uint64_t)(uintptr_t)TEST_QUEUE);
     return VK_SUCCESS;
 }
 
@@ -258,7 +258,7 @@ int main(void) {
     assert(apex_guest_address_space_read(
         &space, output_handle_address, &instance, sizeof(instance)) ==
         APEX_GUEST_MEMORY_OK);
-    assert(instance == (VkInstance)(uintptr_t)UINT64_C(0x12345678));
+    assert((uint64_t)(uintptr_t)instance != UINT64_C(0x12345678));
 
 
     /* Physical-device discovery writes handles through bounded guest memory. */

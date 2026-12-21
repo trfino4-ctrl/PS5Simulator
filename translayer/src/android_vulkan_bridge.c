@@ -121,6 +121,86 @@ uint64_t apex_android_vulkan_bridge_get_proc_address(
     return bridge->guest_addresses[(uint32_t)id];
 }
 
+static ApexAndroidVulkanHandle *find_guest_handle(
+    ApexAndroidVulkanBridge *bridge, uint8_t kind, uint64_t guest_handle) {
+    uint32_t i;
+    if (bridge == NULL || guest_handle == 0u) return NULL;
+    for (i = 0u; i < APEX_ANDROID_VULKAN_MAX_HANDLES; ++i) {
+        ApexAndroidVulkanHandle *entry = &bridge->handles[i];
+        if (entry->active && entry->kind == kind &&
+            entry->guest_handle == guest_handle) return entry;
+    }
+    return NULL;
+}
+
+static int find_or_add_guest_handle(
+    ApexAndroidVulkanBridge *bridge, uint8_t kind, uint64_t host_handle,
+    uint64_t owner_guest_handle, uint64_t *out_guest_handle) {
+    uint32_t i;
+    ApexAndroidVulkanHandle *free_entry = NULL;
+    if (out_guest_handle != NULL) *out_guest_handle = 0u;
+    if (bridge == NULL || out_guest_handle == NULL || host_handle == 0u)
+        return 0;
+    for (i = 0u; i < APEX_ANDROID_VULKAN_MAX_HANDLES; ++i) {
+        ApexAndroidVulkanHandle *entry = &bridge->handles[i];
+        if (entry->active && entry->kind == kind &&
+            entry->host_handle == host_handle &&
+            entry->owner_guest_handle == owner_guest_handle) {
+            *out_guest_handle = entry->guest_handle;
+            return 1;
+        }
+        if (!entry->active && free_entry == NULL) free_entry = entry;
+    }
+    if (free_entry == NULL || bridge->next_guest_handle == 0u ||
+        bridge->next_guest_handle > UINT64_MAX - UINT64_C(0x10))
+        return 0;
+    free_entry->guest_handle = bridge->next_guest_handle;
+    free_entry->host_handle = host_handle;
+    free_entry->owner_guest_handle = owner_guest_handle;
+    free_entry->kind = kind;
+    free_entry->active = 1u;
+    bridge->next_guest_handle += UINT64_C(0x10);
+    *out_guest_handle = free_entry->guest_handle;
+    return 1;
+}
+
+static int host_handle_for_guest(
+    const ApexAndroidVulkanBridge *bridge, uint8_t kind,
+    uint64_t guest_handle, uint64_t *out_host_handle) {
+    uint32_t i;
+    if (out_host_handle != NULL) *out_host_handle = 0u;
+    if (bridge == NULL || guest_handle == 0u || out_host_handle == NULL)
+        return 0;
+    for (i = 0u; i < APEX_ANDROID_VULKAN_MAX_HANDLES; ++i) {
+        const ApexAndroidVulkanHandle *entry = &bridge->handles[i];
+        if (entry->active && entry->kind == kind &&
+            entry->guest_handle == guest_handle) {
+            *out_host_handle = entry->host_handle;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void remove_guest_handle(
+    ApexAndroidVulkanBridge *bridge, uint8_t kind, uint64_t guest_handle) {
+    ApexAndroidVulkanHandle *entry =
+        find_guest_handle(bridge, kind, guest_handle);
+    if (entry != NULL) memset(entry, 0, sizeof(*entry));
+}
+
+static void remove_owned_guest_handles(
+    ApexAndroidVulkanBridge *bridge, uint8_t kind, uint64_t owner_guest_handle) {
+    uint32_t i;
+    if (bridge == NULL || owner_guest_handle == 0u) return;
+    for (i = 0u; i < APEX_ANDROID_VULKAN_MAX_HANDLES; ++i) {
+        ApexAndroidVulkanHandle *entry = &bridge->handles[i];
+        if (entry->active && entry->kind == kind &&
+            entry->owner_guest_handle == owner_guest_handle)
+            memset(entry, 0, sizeof(*entry));
+    }
+}
+
 static int linker_has_symbol(
     const ApexAndroidLinker *linker, const char *provider,
     const char *symbol) {
@@ -212,6 +292,8 @@ ApexAndroidVulkanStatus apex_android_vulkan_bridge_init(
     bridge->linker = linker;
     bridge->host_get_instance_proc_addr = host_get_instance_proc_addr;
     bridge->instance = VK_NULL_HANDLE;
+    bridge->guest_instance_handle = 0u;
+    bridge->next_guest_handle = UINT64_C(0x0000A00000001000);
     bridge->guest_address_base = guest_address_base;
 
     {
@@ -384,24 +466,62 @@ static ApexGuestCpuCalloutAction callout_create_instance(
     } else {
         result = function(&host_info, NULL, &instance);
     }
-    if (!write_guest_bytes(space, state->x[2], &instance, sizeof(instance)))
-        return APEX_GUEST_CPU_CALLOUT_ERROR;
-    if (result == VK_SUCCESS) bridge->instance = instance;
+    if (result == VK_SUCCESS) {
+        uint64_t guest_instance = 0u;
+        if (!find_or_add_guest_handle(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_INSTANCE,
+                (uint64_t)(uintptr_t)instance, 0u, &guest_instance)) {
+            PFN_vkDestroyInstance destroy_function =
+                (PFN_vkDestroyInstance)resolve_host_function(
+                    bridge, instance, "vkDestroyInstance");
+            if (destroy_function != NULL) destroy_function(instance, NULL);
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        }
+        if (!write_guest_bytes(space, state->x[2], &guest_instance,
+                               sizeof(guest_instance))) {
+            PFN_vkDestroyInstance destroy_function =
+                (PFN_vkDestroyInstance)resolve_host_function(
+                    bridge, instance, "vkDestroyInstance");
+            if (destroy_function != NULL) destroy_function(instance, NULL);
+            remove_guest_handle(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_INSTANCE, guest_instance);
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        }
+        bridge->instance = instance;
+        bridge->guest_instance_handle = guest_instance;
+    } else {
+        uint64_t null_handle = 0u;
+        if (!write_guest_bytes(space, state->x[2], &null_handle,
+                               sizeof(null_handle)))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
     state->x[0] = (uint64_t)(int64_t)result;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
 static ApexGuestCpuCalloutAction callout_destroy_instance(
     ApexAndroidVulkanBridge *bridge, A64CpuState *state) {
-    VkInstance instance = (VkInstance)(uintptr_t)state->x[0];
+    uint64_t host_value = 0u;
+    uint64_t guest_instance = state->x[0];
+    VkInstance instance;
     PFN_vkDestroyInstance function;
-    if (instance == VK_NULL_HANDLE || state->x[1] != 0u)
+    if (guest_instance == 0u || state->x[1] != 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_INSTANCE,
+                               guest_instance, &host_value))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
+    instance = (VkInstance)(uintptr_t)host_value;
     function = (PFN_vkDestroyInstance)resolve_host_function(
         bridge, instance, "vkDestroyInstance");
     if (function == NULL) return APEX_GUEST_CPU_CALLOUT_ERROR;
     function(instance, NULL);
-    if (bridge->instance == instance) bridge->instance = VK_NULL_HANDLE;
+    remove_owned_guest_handles(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE, guest_instance);
+    remove_guest_handle(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_INSTANCE, guest_instance);
+    if (bridge->instance == instance) {
+        bridge->instance = VK_NULL_HANDLE;
+        bridge->guest_instance_handle = 0u;
+    }
     state->x[0] = 0u;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
@@ -410,18 +530,24 @@ static ApexGuestCpuCalloutAction callout_destroy_instance(
 static ApexGuestCpuCalloutAction callout_enumerate_physical_devices(
     ApexAndroidVulkanBridge *bridge, A64CpuState *state,
     ApexGuestAddressSpace *space) {
-    uint32_t guest_count, requested, host_count, written;
+    uint32_t guest_count, requested, host_count, written, i;
+    uint64_t host_instance_value = 0u;
     VkPhysicalDevice devices[APEX_ANDROID_VULKAN_MAX_NAME_LIST];
+    uint64_t guest_devices[APEX_ANDROID_VULKAN_MAX_NAME_LIST];
+    VkInstance host_instance;
     VkResult result;
-    PFN_vkEnumeratePhysicalDevices function =
-        (PFN_vkEnumeratePhysicalDevices)resolve_host_function(
-            bridge, bridge->instance, "vkEnumeratePhysicalDevices");
-    if (function == NULL || state->x[1] == 0u ||
+    PFN_vkEnumeratePhysicalDevices function;
+    if (!host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_INSTANCE,
+            state->x[0], &host_instance_value) || state->x[1] == 0u ||
         !read_guest_bytes(space, state->x[1], &guest_count, sizeof(guest_count)))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
+    host_instance = (VkInstance)(uintptr_t)host_instance_value;
+    function = (PFN_vkEnumeratePhysicalDevices)resolve_host_function(
+        bridge, host_instance, "vkEnumeratePhysicalDevices");
+    if (function == NULL) return APEX_GUEST_CPU_CALLOUT_ERROR;
     if (state->x[2] == 0u) {
         host_count = 0u;
-        result = function((VkInstance)(uintptr_t)state->x[0], &host_count, NULL);
+        result = function(host_instance, &host_count, NULL);
         if (!write_guest_bytes(space, state->x[1], &host_count, sizeof(host_count)))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
         state->x[0] = (uint64_t)(int64_t)result;
@@ -431,10 +557,18 @@ static ApexGuestCpuCalloutAction callout_enumerate_physical_devices(
         APEX_ANDROID_VULKAN_MAX_NAME_LIST : guest_count;
     host_count = requested;
     memset(devices, 0, sizeof(devices));
-    result = function((VkInstance)(uintptr_t)state->x[0], &host_count, devices);
+    memset(guest_devices, 0, sizeof(guest_devices));
+    result = function(host_instance, &host_count, devices);
     written = host_count > requested ? requested : host_count;
-    if ((written != 0u && !write_guest_bytes(space, state->x[2], devices,
-            (size_t)written * sizeof(devices[0]))) ||
+    for (i = 0u; i < written; ++i) {
+        if (!find_or_add_guest_handle(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE,
+                (uint64_t)(uintptr_t)devices[i], state->x[0],
+                &guest_devices[i]))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if ((written != 0u && !write_guest_bytes(space, state->x[2], guest_devices,
+            (size_t)written * sizeof(guest_devices[0]))) ||
         !write_guest_bytes(space, state->x[1], &written, sizeof(written)))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     state->x[0] = (uint64_t)(int64_t)result;
@@ -444,7 +578,12 @@ static ApexGuestCpuCalloutAction callout_enumerate_physical_devices(
 static ApexGuestCpuCalloutAction callout_get_physical_device_properties(
     ApexAndroidVulkanBridge *bridge, A64CpuState *state,
     ApexGuestAddressSpace *space, int features) {
-    VkPhysicalDevice physical = (VkPhysicalDevice)(uintptr_t)state->x[0];
+    uint64_t physical_value = 0u;
+    VkPhysicalDevice physical;
+    if (!host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE,
+                               state->x[0], &physical_value))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    physical = (VkPhysicalDevice)(uintptr_t)physical_value;
     if (features) {
         VkPhysicalDeviceFeatures output;
         PFN_vkGetPhysicalDeviceFeatures function =
@@ -478,12 +617,15 @@ static ApexGuestCpuCalloutAction callout_get_queue_family_properties(
     PFN_vkGetPhysicalDeviceQueueFamilyProperties function =
         (PFN_vkGetPhysicalDeviceQueueFamilyProperties)resolve_host_function(
             bridge, bridge->instance, "vkGetPhysicalDeviceQueueFamilyProperties");
+    uint64_t physical_value = 0u;
     if (function == NULL || state->x[1] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE,
+                               state->x[0], &physical_value) ||
         !read_guest_bytes(space, state->x[1], &guest_count, sizeof(guest_count)))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     if (state->x[2] == 0u) {
         host_count = 0u;
-        function((VkPhysicalDevice)(uintptr_t)state->x[0], &host_count, NULL);
+        function((VkPhysicalDevice)(uintptr_t)physical_value, &host_count, NULL);
         return write_guest_bytes(space, state->x[1], &host_count, sizeof(host_count)) ?
             APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
     }
@@ -491,7 +633,7 @@ static ApexGuestCpuCalloutAction callout_get_queue_family_properties(
         APEX_ANDROID_VULKAN_MAX_NAME_LIST : guest_count;
     host_count = requested;
     memset(properties, 0, sizeof(properties));
-    function((VkPhysicalDevice)(uintptr_t)state->x[0], &host_count, properties);
+    function((VkPhysicalDevice)(uintptr_t)physical_value, &host_count, properties);
     written = host_count > requested ? requested : host_count;
     if ((written != 0u && !write_guest_bytes(space, state->x[2], properties,
             (size_t)written * sizeof(properties[0]))) ||
@@ -504,13 +646,16 @@ static ApexGuestCpuCalloutAction callout_get_physical_device_memory_properties(
     ApexAndroidVulkanBridge *bridge, A64CpuState *state,
     ApexGuestAddressSpace *space) {
     VkPhysicalDeviceMemoryProperties output;
+    uint64_t physical_value = 0u;
     PFN_vkGetPhysicalDeviceMemoryProperties function =
         (PFN_vkGetPhysicalDeviceMemoryProperties)resolve_host_function(
             bridge, bridge->instance, "vkGetPhysicalDeviceMemoryProperties");
-    if (function == NULL || state->x[1] == 0u)
+    if (function == NULL || state->x[1] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE,
+                               state->x[0], &physical_value))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     memset(&output, 0, sizeof(output));
-    function((VkPhysicalDevice)(uintptr_t)state->x[0], &output);
+    function((VkPhysicalDevice)(uintptr_t)physical_value, &output);
     return write_guest_bytes(space, state->x[1], &output, sizeof(output)) ?
         APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
 }
@@ -523,10 +668,13 @@ static ApexGuestCpuCalloutAction callout_enumerate_device_extensions(
     uint32_t guest_count, requested, host_count, written;
     VkExtensionProperties properties[APEX_ANDROID_VULKAN_MAX_NAME_LIST];
     VkResult result;
+    uint64_t physical_value = 0u;
     PFN_vkEnumerateDeviceExtensionProperties function =
         (PFN_vkEnumerateDeviceExtensionProperties)resolve_host_function(
             bridge, bridge->instance, "vkEnumerateDeviceExtensionProperties");
     if (function == NULL || state->x[2] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE,
+                               state->x[0], &physical_value) ||
         !read_guest_bytes(space, state->x[2], &guest_count, sizeof(guest_count)))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     if (state->x[1] != 0u) {
@@ -537,7 +685,7 @@ static ApexGuestCpuCalloutAction callout_enumerate_device_extensions(
     }
     if (state->x[3] == 0u) {
         host_count = 0u;
-        result = function((VkPhysicalDevice)(uintptr_t)state->x[0],
+        result = function((VkPhysicalDevice)(uintptr_t)physical_value,
                           layer, &host_count, NULL);
         if (!write_guest_bytes(space, state->x[2], &host_count, sizeof(host_count)))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
@@ -548,7 +696,7 @@ static ApexGuestCpuCalloutAction callout_enumerate_device_extensions(
         APEX_ANDROID_VULKAN_MAX_NAME_LIST : guest_count;
     host_count = requested;
     memset(properties, 0, sizeof(properties));
-    result = function((VkPhysicalDevice)(uintptr_t)state->x[0],
+    result = function((VkPhysicalDevice)(uintptr_t)physical_value,
                       layer, &host_count, properties);
     written = host_count > requested ? requested : host_count;
     if ((written != 0u && !write_guest_bytes(space, state->x[3], properties,
@@ -574,6 +722,8 @@ static ApexGuestCpuCalloutAction callout_create_device(
     const char *extensions[APEX_ANDROID_VULKAN_MAX_NAME_LIST] = {0};
     VkDevice device = VK_NULL_HANDLE;
     VkResult result;
+    uint64_t physical_value = 0u;
+    uint64_t guest_device = 0u;
     uint32_t i;
     PFN_vkCreateDevice function =
         (PFN_vkCreateDevice)resolve_host_function(
@@ -581,6 +731,8 @@ static ApexGuestCpuCalloutAction callout_create_device(
 
     if (function == NULL || state->x[1] == 0u || state->x[2] != 0u ||
         state->x[3] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE,
+                               state->x[0], &physical_value) ||
         !read_guest_bytes(space, state->x[1], &guest_info, sizeof(guest_info)) ||
         guest_info.sType != VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO ||
         guest_info.pNext != NULL ||
@@ -635,10 +787,29 @@ static ApexGuestCpuCalloutAction callout_create_device(
         host_features = guest_features;
         host_info.pEnabledFeatures = &host_features;
     }
-    result = function((VkPhysicalDevice)(uintptr_t)state->x[0],
+    result = function((VkPhysicalDevice)(uintptr_t)physical_value,
                       &host_info, NULL, &device);
-    if (!write_guest_bytes(space, state->x[3], &device, sizeof(device)))
+    if (result == VK_SUCCESS) {
+        if (!find_or_add_guest_handle(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                (uint64_t)(uintptr_t)device, state->x[0], &guest_device)) {
+            PFN_vkDestroyDevice destroy_function =
+                (PFN_vkDestroyDevice)resolve_host_function(
+                    bridge, bridge->instance, "vkDestroyDevice");
+            if (destroy_function != NULL) destroy_function(device, NULL);
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        }
+    }
+    if (!write_guest_bytes(space, state->x[3], &guest_device, sizeof(guest_device))) {
+        if (result == VK_SUCCESS) {
+            PFN_vkDestroyDevice destroy_function =
+                (PFN_vkDestroyDevice)resolve_host_function(
+                    bridge, bridge->instance, "vkDestroyDevice");
+            if (destroy_function != NULL) destroy_function(device, NULL);
+            remove_guest_handle(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE, guest_device);
+        }
         return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
     state->x[0] = (uint64_t)(int64_t)result;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
@@ -648,10 +819,18 @@ static ApexGuestCpuCalloutAction callout_destroy_device(
     PFN_vkDestroyDevice function =
         (PFN_vkDestroyDevice)resolve_host_function(
             bridge, bridge->instance, "vkDestroyDevice");
-    VkDevice device = (VkDevice)(uintptr_t)state->x[0];
-    if (function == NULL || device == VK_NULL_HANDLE || state->x[1] != 0u)
+    uint64_t device_value = 0u;
+    uint64_t guest_device = state->x[0];
+    VkDevice device;
+    if (function == NULL || guest_device == 0u || state->x[1] != 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                               guest_device, &device_value))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
+    device = (VkDevice)(uintptr_t)device_value;
     function(device, NULL);
+    remove_owned_guest_handles(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_QUEUE, guest_device);
+    remove_guest_handle(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE, guest_device);
     state->x[0] = 0u;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
@@ -660,34 +839,49 @@ static ApexGuestCpuCalloutAction callout_get_device_queue(
     ApexAndroidVulkanBridge *bridge, A64CpuState *state,
     ApexGuestAddressSpace *space) {
     VkQueue queue = VK_NULL_HANDLE;
+    uint64_t device_value = 0u;
+    uint64_t guest_queue = 0u;
     PFN_vkGetDeviceQueue function =
         (PFN_vkGetDeviceQueue)resolve_host_function(
             bridge, bridge->instance, "vkGetDeviceQueue");
-    if (function == NULL || state->x[0] == 0u || state->x[3] == 0u)
+    if (function == NULL || state->x[3] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                               state->x[0], &device_value))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
-    function((VkDevice)(uintptr_t)state->x[0], (uint32_t)state->x[1],
+    function((VkDevice)(uintptr_t)device_value, (uint32_t)state->x[1],
              (uint32_t)state->x[2], &queue);
-    return write_guest_bytes(space, state->x[3], &queue, sizeof(queue)) ?
+    if (queue != VK_NULL_HANDLE &&
+        !find_or_add_guest_handle(
+            bridge, APEX_ANDROID_VULKAN_HANDLE_QUEUE,
+            (uint64_t)(uintptr_t)queue, state->x[0], &guest_queue))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    return write_guest_bytes(space, state->x[3], &guest_queue,
+                             sizeof(guest_queue)) ?
         APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
 }
 
 static ApexGuestCpuCalloutAction callout_wait_idle(
     ApexAndroidVulkanBridge *bridge, A64CpuState *state, int queue) {
     VkResult result;
+    uint64_t host_value = 0u;
     if (queue) {
         PFN_vkQueueWaitIdle function =
             (PFN_vkQueueWaitIdle)resolve_host_function(
                 bridge, bridge->instance, "vkQueueWaitIdle");
-        if (function == NULL || state->x[0] == 0u)
+        if (function == NULL ||
+            !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_QUEUE,
+                                   state->x[0], &host_value))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
-        result = function((VkQueue)(uintptr_t)state->x[0]);
+        result = function((VkQueue)(uintptr_t)host_value);
     } else {
         PFN_vkDeviceWaitIdle function =
             (PFN_vkDeviceWaitIdle)resolve_host_function(
                 bridge, bridge->instance, "vkDeviceWaitIdle");
-        if (function == NULL || state->x[0] == 0u)
+        if (function == NULL ||
+            !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                                   state->x[0], &host_value))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
-        result = function((VkDevice)(uintptr_t)state->x[0]);
+        result = function((VkDevice)(uintptr_t)host_value);
     }
     state->x[0] = (uint64_t)(int64_t)result;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
