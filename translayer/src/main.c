@@ -88,6 +88,9 @@ typedef struct {
     int package_count;
     int last_scan_ok;
     int scan_complete;
+    int scan_primary_errno;
+    int scan_candidate_count;
+    int scan_invalid_count;
     int jit_test_done;
     int jit_test_ok;
     int jit_test_result;
@@ -570,7 +573,10 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
     if (!app || !path || depth > 3u || app->package_count >= MAX_PACKAGES)
         return;
     dir = opendir(path);
-    if (!dir) return;
+    if (!dir) {
+        if (strcmp(path, "/data/apks") == 0) app->scan_primary_errno = errno ? errno : EIO;
+        return;
+    }
     while ((entry = readdir(dir)) != NULL) {
         char child[MAX_PATH_LEN];
         struct stat st;
@@ -581,7 +587,12 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
         /* lstat prevents a user-controlled symlink from escaping the import root. */
         if (lstat(child, &st) != 0) continue;
         if (S_ISREG(st.st_mode)) {
-            add_package(app, path, entry->d_name);
+            if (has_suffix_ci(entry->d_name, ".apk") || has_suffix_ci(entry->d_name, ".xapk")) {
+                int before = app->package_count;
+                app->scan_candidate_count++;
+                add_package(app, path, entry->d_name);
+                if (app->package_count == before) app->scan_invalid_count++;
+            }
         } else if (S_ISDIR(st.st_mode) && depth < 3u) {
             scan_directory(app, child, depth + 1u);
         }
@@ -605,6 +616,9 @@ static void scan_packages(AppState *app) {
     (void)mkdir("/data/TransLayer/imports", 0777);
 
     app->package_count = 0;
+    app->scan_primary_errno = 0;
+    app->scan_candidate_count = 0;
+    app->scan_invalid_count = 0;
     app->selected_package = 0;
     app->scroll = 0;
     scan_directory(app, "/data/apks", 0u);
@@ -625,9 +639,18 @@ static void scan_packages(AppState *app) {
     }
     refresh_selected_runtime(app);
     app->scan_complete = 1;
-    app->last_scan_ok = 1;
-    snprintf(app->scan_message, sizeof(app->scan_message),
-             "%d APK / XAPK FILES INDEXED", app->package_count);
+    app->last_scan_ok = (app->scan_primary_errno == 0);
+    if (app->scan_primary_errno != 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "CANNOT READ /DATA/APKS (ERR %d)", app->scan_primary_errno);
+    } else if (app->scan_candidate_count == 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "NO APK / XAPK FOUND IN /DATA/APKS");
+    } else {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "%d INDEXED / %d INVALID APK FILES",
+                 app->package_count, app->scan_invalid_count);
+    }
 }
 
 static uint64_t format_size_mb(uint64_t bytes) { return bytes / (1024u * 1024u); }
