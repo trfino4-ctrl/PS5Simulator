@@ -560,6 +560,7 @@ ApexPackageStatus apex_package_inspect_path(const char *path,
 
     if (!path || !out) return APEX_PACKAGE_ERR_ARGUMENT;
     memset(out, 0, sizeof(*out));
+    out->manifest_status = APEX_MANIFEST_ERR_REQUIRED;
     length = strlen(path);
     out->is_xapk = (uint8_t)(length >= 5 &&
         tolower((unsigned char)path[length - 5]) == '.' &&
