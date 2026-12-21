@@ -202,8 +202,8 @@ static void test_literal_load_and_indirect_branches(void){
  memset(bytes,0,sizeof(bytes));
  memory.data=bytes;memory.guest_base=UINT64_C(0x6000);memory.size=sizeof(bytes);
  put64(bytes+8,UINT64_C(0x1122334455667788));
- put32(bytes+12,UINT32_C(0x89abcdef));
- put32(bytes+36,UINT32_C(0x80000001));
+ put32(bytes+28,UINT32_C(0x89abcdef));
+ put32(bytes+44,UINT32_C(0x80000001));
 
  memset(&cpu,0,sizeof(cpu));
  CHECK(translate_words(ldr_x,1,UINT64_C(0x6000),&block)==A64_OK,
@@ -215,15 +215,15 @@ static void test_literal_load_and_indirect_branches(void){
  CHECK(cpu.x[0]==UINT64_C(0x1122334455667788),"LDR X literal loads 64-bit value");
 
  memset(&cpu,0,sizeof(cpu));
- CHECK(translate_words(ldr_w_back,1,UINT64_C(0x6010),&block)==A64_OK,
+ CHECK(translate_words(ldr_w_back,1,UINT64_C(0x6020),&block)==A64_OK,
        "LDR W backward literal translates");
- CHECK(block.ops[0].immediate==UINT64_C(0x600c),"LDR W sign-extends negative literal offset");
+ CHECK(block.ops[0].immediate==UINT64_C(0x601c),"LDR W sign-extends negative literal offset");
  CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,
        "LDR W backward literal executes");
  CHECK(cpu.x[1]==UINT64_C(0x89abcdef),"LDR W literal zero-extends loaded word");
 
  memset(&cpu,0,sizeof(cpu));
- CHECK(translate_words(ldrsw,1,UINT64_C(0x6020),&block)==A64_OK,
+ CHECK(translate_words(ldrsw,1,UINT64_C(0x6028),&block)==A64_OK,
        "LDRSW literal translates");
  CHECK(block.ops[0].width==4 && block.ops[0].shift_type==1,
        "LDRSW literal sign-extension mode is recorded");
