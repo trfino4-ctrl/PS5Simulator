@@ -9,12 +9,26 @@ static int valid_permissions(uint8_t permissions) {
                                   APEX_GUEST_MEM_EXEC)) == 0u;
 }
 
+static void bump_code_generation(ApexGuestAddressSpace *space) {
+    if (space == NULL) return;
+    ++space->code_generation;
+    if (space->code_generation == 0u) space->code_generation = 1u;
+}
+
 void apex_guest_address_space_init(ApexGuestAddressSpace *space) {
-    if (space != NULL) memset(space, 0, sizeof(*space));
+    if (space != NULL) {
+        memset(space, 0, sizeof(*space));
+        space->code_generation = 1u;
+    }
 }
 
 void apex_guest_address_space_reset(ApexGuestAddressSpace *space) {
-    apex_guest_address_space_init(space);
+    uint64_t generation;
+    if (space == NULL) return;
+    generation = space->code_generation;
+    memset(space, 0, sizeof(*space));
+    space->code_generation = generation == UINT64_MAX ? 1u : generation + 1u;
+    if (space->code_generation == 0u) space->code_generation = 1u;
 }
 
 ApexGuestMemoryStatus apex_guest_address_space_map(
@@ -47,6 +61,7 @@ ApexGuestMemoryStatus apex_guest_address_space_map(
         region->bytes = bytes;
         region->permissions = permissions;
     }
+    bump_code_generation(space);
     return APEX_GUEST_MEMORY_OK;
 }
 
@@ -67,6 +82,7 @@ ApexGuestMemoryStatus apex_guest_address_space_unmap(
             --space->region_count;
             memset(&space->regions[space->region_count], 0,
                    sizeof(space->regions[0]));
+            bump_code_generation(space);
             return APEX_GUEST_MEMORY_OK;
         }
     }
@@ -127,6 +143,30 @@ static const ApexGuestMemoryRegion *find_region_const(
     return NULL;
 }
 
+ApexGuestMemoryStatus apex_guest_address_space_fetch(
+    const ApexGuestAddressSpace *space, uint64_t guest_address,
+    void *destination, size_t capacity, size_t *out_read) {
+    const ApexGuestMemoryRegion *region;
+    uint64_t remaining;
+    size_t copy_size;
+    ApexGuestMemoryStatus status;
+    if (out_read != NULL) *out_read = 0u;
+    if (destination == NULL || out_read == NULL || capacity == 0u)
+        return APEX_GUEST_MEMORY_ERR_ARGUMENT;
+    status = apex_guest_address_space_check(space, guest_address, 1u,
+                                             APEX_GUEST_MEM_EXEC);
+    if (status != APEX_GUEST_MEMORY_OK) return status;
+    region = find_region_const(space, guest_address, 1u);
+    if (region == NULL) return APEX_GUEST_MEMORY_ERR_NOT_FOUND;
+    remaining = region->guest_end - guest_address;
+    copy_size = remaining < (uint64_t)capacity ?
+                (size_t)remaining : capacity;
+    memcpy(destination, region->bytes +
+           (size_t)(guest_address - region->guest_base), copy_size);
+    *out_read = copy_size;
+    return APEX_GUEST_MEMORY_OK;
+}
+
 ApexGuestMemoryStatus apex_guest_address_space_read(
     const ApexGuestAddressSpace *space, uint64_t guest_address,
     void *destination, size_t size) {
@@ -158,6 +198,8 @@ ApexGuestMemoryStatus apex_guest_address_space_write(
     if (region == NULL) return APEX_GUEST_MEMORY_ERR_NOT_FOUND;
     offset = (size_t)(guest_address - region->guest_base);
     memcpy(region->bytes + offset, source, size);
+    if ((region->permissions & APEX_GUEST_MEM_EXEC) != 0u)
+        bump_code_generation(space);
     return APEX_GUEST_MEMORY_OK;
 }
 
