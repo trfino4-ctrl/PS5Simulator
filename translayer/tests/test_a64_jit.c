@@ -339,6 +339,92 @@ static void test_single_load_store_indexed_jit(void) {
     CHECK(result == A64_OK && state.x[4] == UINT64_C(0xa1b2c3d4) &&
           state.x[4] == reference.x[4], "LDUR W JIT matches interpreter");
 }
+static void test_literal_load_and_indirect_branch_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    uint8_t bytes[64];
+    A64Memory memory;
+    int result = -99;
+
+    memset(bytes, 0, sizeof(bytes));
+    memory.data = bytes;
+    memory.guest_base = UINT64_C(0x6000);
+    memory.size = sizeof(bytes);
+    put_test_le(bytes + 8, UINT64_C(0x1122334455667788), 8);
+    put_test_le(bytes + 36, UINT32_C(0x80000001), 4);
+
+    /* LDR X0, literal at PC+8. */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDR_LITERAL, 0, 0, 0, 8,
+                           UINT64_C(0x6008), 0, 0, 0x6000);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "LDR literal interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "LDR literal JIT compiles");
+    CHECK(result == A64_OK && state.x[0] == UINT64_C(0x1122334455667788) &&
+          state.x[0] == reference.x[0], "LDR literal JIT matches interpreter");
+
+    /* LDRSW X2, literal at PC+4. */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDR_LITERAL, 2, 0, 0, 4,
+                           UINT64_C(0x6024), 1, 0, 0x6020);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "LDRSW literal interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "LDRSW literal JIT compiles");
+    CHECK(result == A64_OK && state.x[2] == UINT64_C(0xffffffff80000001) &&
+          state.x[2] == reference.x[2], "LDRSW literal JIT sign-extends and matches interpreter");
+
+    /* BR X3. */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[3] = UINT64_C(0x123456789abcdef0);
+    block.count = 1;
+    block.terminal = 1;
+    block.ops[0] = make_op(A64_OP_BR, 0, 3, 0, 64, 0, 0, 0, 0x7000);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == 1,
+          "BR reference interpreter exits");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "BR JIT compiles");
+    CHECK(result == 1 && state.pc == reference.pc,
+          "BR JIT matches indirect interpreter target");
+
+    /* BLR X4. */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[4] = UINT64_C(0xabcdef0123456789);
+    block.count = 1;
+    block.terminal = 1;
+    block.ops[0] = make_op(A64_OP_BLR, 0, 4, 0, 64, 0, 0, 0, 0x7100);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == 1,
+          "BLR reference interpreter exits");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "BLR JIT compiles");
+    CHECK(result == 1 && state.pc == reference.pc &&
+          state.x[30] == UINT64_C(0x7104) && state.x[30] == reference.x[30],
+          "BLR JIT branches and preserves link register parity");
+
+    /* An unmapped literal must fail in both engines rather than dereference a host pointer. */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDR_LITERAL, 0, 0, 0, 8,
+                           UINT64_C(0x7000), 0, 0, 0x7200);
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "unmapped literal JIT compiles");
+    CHECK(result == A64_ERR_MEMORY,
+          "unmapped literal JIT returns guest memory error safely");
+}
+
 static void test_control_flow(void) {
     A64Block block;
     A64CpuState state;
@@ -503,6 +589,7 @@ int main(void) {
     test_memory_load_store_and_bounds();
     test_ldp_stp_pair_jit();
     test_single_load_store_indexed_jit();
+    test_literal_load_and_indirect_branch_jit();
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
