@@ -1,5 +1,6 @@
 #include "android_package.h"
 #include "android_manifest.h"
+#include "android_boot.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -134,7 +135,16 @@ static void test_standalone_compressed_apk_manifest(void) {
     b=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u,0);
     assert(b!=0u); write_file("build/test_manifest.apk",apk,b);
     assert(apex_package_inspect_path("build/test_manifest.apk",&info)==APEX_PACKAGE_OK);
+    ApexAndroidBootSession boot;
     assert(info.inspected_apk_count==1u); assert_manifest(&info);
+    assert(apex_android_boot_prepare(&boot, "build/test_manifest.apk") ==
+           APEX_ANDROID_BOOT_BLOCKED_ART);
+    assert(boot.state == APEX_ANDROID_BOOT_STATE_BLOCKED_ART);
+    assert(boot.runtime.state == APEX_ANDROID_STATE_CONFIGURED);
+    assert(strcmp(boot.runtime.package_name, "com.apex.payback") == 0);
+    assert(boot.package.manifest_parsed && boot.package.zip_valid);
+    apex_android_boot_reset(&boot);
+    assert(boot.state == APEX_ANDROID_BOOT_STATE_IDLE);
     remove("build/test_manifest.apk");
 }
 static void test_compressed_xapk_split_manifest(void) {
@@ -145,8 +155,14 @@ static void test_compressed_xapk_split_manifest(void) {
     x=build_zip_one(xapk,sizeof(xapk),"base.apk",apk,a,8u,0);
     assert(x!=0u); write_file("build/test_manifest_split.xapk",xapk,x);
     assert(apex_package_inspect_path("build/test_manifest_split.xapk",&info)==APEX_PACKAGE_OK);
+    ApexAndroidBootSession boot;
     assert(info.nested_apk_count==1u && info.inspected_apk_count==1u);
     assert_manifest(&info);
+    assert(apex_android_boot_prepare(&boot, "build/test_manifest_split.xapk") ==
+           APEX_ANDROID_BOOT_BLOCKED_SPLITS);
+    assert(boot.state == APEX_ANDROID_BOOT_STATE_BLOCKED_SPLITS);
+    assert(boot.runtime.state == APEX_ANDROID_STATE_CONFIGURED);
+    apex_android_boot_reset(&boot);
     remove("build/test_manifest_split.xapk");
 }
 static void test_manifest_crc_failure_fails_closed(void) {
@@ -156,8 +172,13 @@ static void test_manifest_crc_failure_fails_closed(void) {
     assert(b!=0u); write_file("build/test_manifest_bad_crc.apk",apk,b);
     assert(apex_package_inspect_path("build/test_manifest_bad_crc.apk",&info)==APEX_PACKAGE_OK);
     assert(info.has_manifest && !info.manifest_parsed);
+    ApexAndroidBootSession boot;
     assert(info.manifest_status==APEX_MANIFEST_ERR_FORMAT);
     assert(info.manifest.package_name[0]=='\0');
+    assert(apex_android_boot_prepare(&boot, "build/test_manifest_bad_crc.apk") ==
+           APEX_ANDROID_BOOT_ERR_METADATA);
+    assert(boot.state == APEX_ANDROID_BOOT_STATE_FAILED);
+    apex_android_boot_reset(&boot);
     remove("build/test_manifest_bad_crc.apk");
 }
 
@@ -165,6 +186,6 @@ int main(void) {
     test_standalone_compressed_apk_manifest();
     test_compressed_xapk_split_manifest();
     test_manifest_crc_failure_fails_closed();
-    puts("APK/XAPK AndroidManifest extraction and AXML parse: PASS");
+    puts("APK/XAPK manifest parse and APK boot preflight: PASS");
     return 0;
 }

@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.18
+VERSION     := 0.7.19
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -55,7 +55,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_boot.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -73,8 +73,8 @@ $(HOST_CONTROL_TEST): src/apex_controls.c tests/test_apex_controls.c include/ape
 $(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android_package.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package.c -lz -o $@
 
-$(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package_manifest.c -lz -o $@
+$(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c src/android_boot.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h include/android_boot.h include/android_runtime.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c src/android_boot.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c -lz -o $@
 
 $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_jni.c tests/test_android_jni.c -o $@

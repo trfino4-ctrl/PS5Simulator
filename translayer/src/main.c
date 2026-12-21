@@ -29,6 +29,7 @@ typedef unsigned int u_int;
 #include "a64_jit.h"
 #include "android_elf.h"
 #include "android_package.h"
+#include "android_boot.h"
 #include "android_runtime.h"
 #include "graphics_gnm.h"
 
@@ -91,6 +92,8 @@ typedef struct {
     PackageInfo packages[MAX_PACKAGES];
     ApexAndroidRuntime selected_runtime;
     ApexAndroidStatus runtime_status;
+    ApexAndroidBootSession boot_session;
+    uint8_t boot_attempted;
     int runtime_configured;
 } AppState;
 
@@ -434,6 +437,8 @@ static void refresh_selected_runtime(AppState *app) {
 
     if (app == NULL) return;
     apex_android_runtime_reset(&app->selected_runtime);
+    apex_android_boot_reset(&app->boot_session);
+    app->boot_attempted = 0u;
     app->runtime_configured = 0;
     app->runtime_status = APEX_ANDROID_ERR_METADATA;
 
@@ -713,21 +718,30 @@ static void draw_analyzer(const AppState *app) {
     draw_text(value, 1680, 656, 2, C_WHITE);
 
     draw_card(376, 842, 1480, 138, C_PANEL, C_YELLOW);
-    draw_text("ANDROID MANIFEST", 410, 878, 2, C_MUTED);
-    draw_text(item->has_manifest ? "PRESENT IN ARCHIVE" : "NOT FOUND",
-              650, 878, 2, item->has_manifest ? C_GREEN : C_YELLOW);
-    draw_text("CLASSES DEX", 410, 926, 2, C_MUTED);
-    draw_text(item->has_dex ? "PRESENT" : "NOT FOUND", 650, 926, 2,
+    draw_text("APK BOOT PREFLIGHT", 410, 878, 2, C_WHITE);
+    draw_text("SQUARE: CHECK / PREPARE", 920, 878, 2, C_ACCENT);
+    draw_text("MANIFEST", 410, 926, 1, C_MUTED);
+    draw_text(item->manifest_parsed ? "VALID" : "NOT READY", 570, 926, 1,
+              item->manifest_parsed ? C_GREEN : C_YELLOW);
+    draw_text("DEX", 760, 926, 1, C_MUTED);
+    draw_text(item->has_dex ? "PRESENT" : "MISSING", 840, 926, 1,
               item->has_dex ? C_GREEN : C_YELLOW);
-    snprintf(value, sizeof(value), "%u/%u",
-             (unsigned)item->inspected_apks,
-             (unsigned)(item->is_xapk ? item->nested_apks : 1));
-    draw_text("SPLITS SCANNED", 1030, 926, 1, C_MUTED);
-    draw_text(value, 1240, 926, 1,
-              item->skipped_apks == 0 ? C_GREEN : C_YELLOW);
-    snprintf(value, sizeof(value), "%u", (unsigned)item->packed_asset_files);
-    draw_text("PACKED ASSETS", 1450, 926, 1, C_MUTED);
-    draw_text(value, 1690, 926, 1, C_WHITE);
+    draw_text("ARM64 SO", 1030, 926, 1, C_MUTED);
+    snprintf(value, sizeof(value), "%u", (unsigned)item->arm64_libs);
+    draw_text(value, 1180, 926, 1, C_WHITE);
+    draw_text("BOOT STATE", 1320, 926, 1, C_MUTED);
+    draw_text(app->boot_attempted ?
+              apex_android_boot_state_string(app->boot_session.state) :
+              "NOT RUN", 1510, 926, 1,
+              app->boot_attempted ? C_YELLOW : C_MUTED);
+    if (app->boot_attempted) {
+        draw_text_limited(apex_android_boot_status_string(app->boot_session.status),
+                          410, 960, 1,
+                          app->boot_session.status < 0 ? C_RED : C_YELLOW, 150);
+    } else {
+        draw_text("BOOT WILL STOP SAFELY WHEN AN EXECUTION COMPONENT IS MISSING.",
+                  410, 960, 1, C_MUTED);
+    }
     draw_text(app->runtime_configured ?
               "RUNTIME METADATA LOADED; NATIVE APP EXECUTION PENDING." :
               "VALID MANIFEST REQUIRED; NATIVE APP EXECUTION PENDING.",
@@ -745,7 +759,8 @@ static void draw_settings(int controller_connected) {
     draw_text("CROSS                OPEN / CONFIRM", 414, 456, 2, C_MUTED);
     draw_text("CIRCLE               BACK TO OVERVIEW", 414, 506, 2, C_MUTED);
     draw_text("TRIANGLE             RESCAN STORAGE", 414, 556, 2, C_MUTED);
-    draw_text("L1 / R1              SWITCH PAGE", 414, 606, 2, C_MUTED);
+    draw_text("SQUARE               APK BOOT PREFLIGHT", 414, 606, 2, C_MUTED);
+    draw_text("L1 / R1              SWITCH PAGE", 414, 654, 2, C_MUTED);
     draw_text(controller_connected ? "DUALSHOCK 4: CONNECTED" : "DUALSHOCK 4: WAITING",
               414, 716, 2, controller_connected ? C_GREEN : C_YELLOW);
 
@@ -1011,6 +1026,14 @@ int main(void) {
         if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) || (pressed & ORBIS_PAD_BUTTON_OPTIONS))
             scan_packages(&app);
         if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
+        if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2 &&
+            app.package_count > 0 &&
+            app.selected_package >= 0 &&
+            app.selected_package < app.package_count) {
+            const PackageInfo *selected = &app.packages[app.selected_package];
+            (void)apex_android_boot_prepare(&app.boot_session, selected->path);
+            app.boot_attempted = 1u;
+        }
 
         if (pressed & ORBIS_PAD_BUTTON_CROSS) {
             if (app.page == 0) app.page = 1;
@@ -1040,6 +1063,7 @@ int main(void) {
 
     apex_gnm_renderer_shutdown();
     apex_android_runtime_reset(&app.selected_runtime);
+    apex_android_boot_reset(&app.boot_session);
     shutdown_graphics();
     if (pad_handle >= 0) scePadClose(pad_handle);
     if (user_service_ready) sceUserServiceTerminate();
