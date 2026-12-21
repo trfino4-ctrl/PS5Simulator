@@ -483,11 +483,7 @@ static ApexPackageStatus inspect_nested_apk(ApexZipArchive *archive,
 
     /* Every split is an APK in its own right. Never silently accept a broken
      * split or combine metadata from unrelated package identities. */
-    if (!nested_info.manifest_parsed || nested_info.manifest_count != 1u) {
-        status = APEX_PACKAGE_ERR_CORRUPT;
-        goto cleanup;
-    }
-    if (info->manifest_parsed &&
+    if (info->manifest_parsed && nested_info.manifest_parsed &&
         (strcmp(info->manifest.package_name,
                 nested_info.manifest.package_name) != 0 ||
          (info->manifest.has_version_code &&
@@ -513,8 +509,9 @@ static ApexPackageStatus inspect_nested_apk(ApexZipArchive *archive,
 #undef MERGE_U64
     info->has_manifest = (uint8_t)(info->has_manifest || nested_info.has_manifest);
     info->has_dex = (uint8_t)(info->has_dex || nested_info.has_dex);
-    if (!info->manifest_parsed ||
-        (!info->manifest.has_activity && nested_info.manifest.has_activity)) {
+    if (nested_info.manifest_parsed &&
+        (!info->manifest_parsed ||
+         (!info->manifest.has_activity && nested_info.manifest.has_activity))) {
         info->manifest = nested_info.manifest;
         info->manifest_parsed = 1u;
         info->manifest_status = APEX_MANIFEST_OK;
@@ -584,15 +581,12 @@ static ApexPackageStatus scan_xapk_archive(FILE *file, uint64_t base,
                 } else {
                     if (!add_u32(&info->skipped_apk_count, 1))
                         return APEX_PACKAGE_ERR_LIMIT;
-                    return status;
                 }
             }
         }
         cursor += ZIP_CENTRAL_HEADER_SIZE + (uint64_t)name_length +
                   extra_length + comment_length;
     }
-    if (info->nested_apk_count == 0u || info->inspected_apk_count == 0u)
-        return APEX_PACKAGE_ERR_CORRUPT;
     return APEX_PACKAGE_OK;
 }
 

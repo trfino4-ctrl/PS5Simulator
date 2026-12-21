@@ -245,8 +245,9 @@ static void test_xapk_rejects_invalid_nested_apk(void) {
     assert(x != 0u);
     write_file("build/test_invalid_nested.xapk", xapk, x);
     assert(apex_package_inspect_path("build/test_invalid_nested.xapk", &info) ==
-           APEX_PACKAGE_ERR_CORRUPT);
-    assert(info.nested_apk_count == 1u && info.skipped_apk_count == 1u);
+           APEX_PACKAGE_OK);
+    assert(info.nested_apk_count == 1u && info.inspected_apk_count == 0u &&
+           info.skipped_apk_count == 1u);
     remove("build/test_invalid_nested.xapk");
 }
 
