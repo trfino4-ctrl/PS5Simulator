@@ -4,6 +4,16 @@
 
 > Current status: milestone 0.7.22 with APK-backed DEX image loading, full in-memory DEX map/checksum validation, class/method resolution and a bounded integer interpreter, plus APK boot preflight, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
+## Included in milestone 0.7.27 — library, controller and UI reliability
+
+- The library scanner records `/data/apks` access errors instead of reporting a false successful empty scan; it reports the number of APK/XAPK candidates and regular files inspected.
+- Automatic rescans are paced at approximately ten seconds to avoid repeatedly blocking the UI while large APK archives are being inspected. Triangle still triggers an immediate rescan.
+- DualShock 4 input uses the full pad read, retries the connection after disconnects, and supports left-stick navigation as a fallback.
+- The two-column game library has independent horizontal card navigation and vertical row navigation. Left/right no longer changes pages while the library is open.
+- The PS4 shell uses FreeType anti-aliased Gontserrat text and rounded cards. The font and its SIL Open Font License are included in the PKG; the bitmap renderer remains a fallback if FreeType cannot initialize.
+- OrbisWeb is still a separate companion PKG with title ID `WISP00001`; APEX configures its download folder and reports the exact launch result. The browser itself is not embedded or bundled into the APEX PKG.
+
+These changes improve the native shell and package discovery. They do **not** complete Android ART/Bionic/JNI or Android graphics compatibility: Red Ball 4 and other Android apps must still be treated as unsupported until a real application boot succeeds on hardware.
 ## Architecture
 
 An APK is not a PS4 executable. Android games may contain ARM64 machine code, expect Android's Bionic/ART/JNI services, and render through Android graphics APIs. A PS4 homebrew app runs as an x86-64 Orbis process and uses the console's own system and graphics interfaces. A useful compatibility system therefore needs independent layers:
