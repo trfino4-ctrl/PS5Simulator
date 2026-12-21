@@ -105,7 +105,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y glslc libvulkan-dev python3-mako
           mkdir -p translayer/graphics/SPIRV-Headers/include/spirv
-          ln -sfn "$GITHUB_WORKSPACE/translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml" "$GITHUB_WORKSPACE/translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml"
+          # Stage the vendored SPIR-V registry as a regular file. A symlink
+          # created on the host can become dangling in the OpenOrbis container.
+          rm -f translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml
+          test -s translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml
+          cp translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml
 
           cat > translayer/graphics/opengnm-psbc/config.mak <<'EOF'
           OPENGNM_INCLUDE=../opengnm/include
@@ -181,15 +185,9 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c '
-            # The vendored Mesa snapshot generates VTN IDs from this XML path.
-            # Recreate it inside the container: a host-absolute symlink is not
-            # resolvable from the OpenOrbis container mount namespace.
-            mkdir -p graphics/SPIRV-Headers/include/spirv
-            # The host shader-generation step may leave a dangling absolute
-            # symlink at this path. Remove it before staging the source file
-            # into the container's mount namespace.
-            rm -f graphics/SPIRV-Headers/include/spirv/spir-v.xml
-            cp graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml graphics/SPIRV-Headers/include/spirv/spir-v.xml
+            # The host job stages this registry as a regular file so the
+            # cross-build does not depend on host-only symlink resolution.
+            test -s graphics/SPIRV-Headers/include/spirv/spir-v.xml
             make -C graphics/opengnm-psbc -f Makefile.orbis -j2
             test -s graphics/opengnm-psbc/libpsbc.orbis.a
             make -C graphics/vulkan-ps4 -f Makefile.orbis -j2
