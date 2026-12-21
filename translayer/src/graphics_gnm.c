@@ -248,7 +248,9 @@ static ApexGnmStatus load_pixel_shader(void) {
     memcpy(g_renderer.pixel_metadata, common, metadata_size);
     memcpy(gpu_code, code, code_size);
     g_renderer.pixel_shader = (GnmPsShader *)g_renderer.pixel_metadata;
-    gnmPsRegsSetAddress(&g_renderer.pixel_shader->registers, gpu_code);\n    /* Match the upstream FreeGNM pixel-shader setup default. */\n    g_renderer.pixel_shader->registers.spibaryccntl = 0;
+    gnmPsRegsSetAddress(&g_renderer.pixel_shader->registers, gpu_code);
+    /* Match the upstream FreeGNM pixel-shader setup default. */
+    g_renderer.pixel_shader->registers.spibaryccntl = 0;
     free(file_data);
     return APEX_GNM_OK;
 }
