@@ -201,6 +201,21 @@ static void emit_add_sub_imm(CodeWriter *w, const A64IROp *op) {
     emit_guest_write_rax(w, op->rd, 1);
 }
 
+static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
+    emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+    emit_guest_read(w, op->rm, op->width, 0, X_RCX);
+    if (op->shift_amount != 0) {
+        if (op->width == 64) emit_u8(w, 0x48);
+        emit_u8(w, 0xc1);
+        emit_u8(w, (uint8_t)(op->shift_type == 0 ? 0xe1 : 0xe9));
+        emit_u8(w, op->shift_amount);
+    }
+    if (op->width == 64) emit_u8(w, 0x48);
+    emit_u8(w, op->opcode == A64_OP_ADD_REG ? 0x01 : 0x29);
+    emit_u8(w, 0xc8); /* RAX = RAX +/- RCX */
+    emit_guest_write_rax(w, op->rd, 0);
+}
+
 static void emit_logical(CodeWriter *w, const A64IROp *op) {
     emit_guest_read(w, op->rn, op->width, 0, X_RAX);
     emit_guest_read(w, op->rm, op->width, 0, X_RCX);
@@ -334,6 +349,13 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 if (op->immediate > UINT32_MAX)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_add_sub_imm(w, op);
+                break;
+            case A64_OP_ADD_REG:
+            case A64_OP_SUB_REG:
+                if ((op->width != 32 && op->width != 64) ||
+                    op->shift_type > 1 || op->shift_amount >= op->width)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_add_sub_reg(w, op);
                 break;
             case A64_OP_AND:
             case A64_OP_ORR:
