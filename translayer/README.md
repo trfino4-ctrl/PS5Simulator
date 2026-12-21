@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.5.8 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.5.9 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,15 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.5.9
+
+- Per-session Android asset-root configuration with file open/read/seek/tell/length/close operations.
+- Validates relative asset paths and rejects absolute paths, empty path components, dot segments, parent traversal, backslashes, drive separators and control characters.
+- Uses bounded paths and streaming file reads; no full asset is loaded into memory just to read a portion.
+- Host tests cover normal reads, seeking, EOF, invalid paths, missing files and handle state.
+- The first implementation reads an already-extracted asset directory. Reading compressed APK/XAPK ZIP members, safely extracting split assets and exporting the Android AAssetManager ABI are not yet implemented.
+- Asset roots must be populated by a trusted extraction step that rejects symlink entries; path-component checks alone are not a complete filesystem sandbox.
 
 ## Included in milestone 0.5.8
 
@@ -172,7 +181,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.5.8**
+Package version: **0.5.9**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -222,6 +231,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_log.c — bounded Android-compatible priority/filter/format logging.
 - translayer/include/android_log.h — logging records, sink and session API.
 - translayer/tests/test_android_log.c — priority, formatting, truncation and sink tests.
+- translayer/src/android_assets.c — streaming reads from a validated extracted asset directory.
+- translayer/include/android_assets.h — Android asset manager and file-handle API.
+- translayer/tests/test_android_assets.c — path validation, read, seek and handle tests.
 - translayer/src/android_manifest.c — bounded compiled Android XML manifest parser.
 - translayer/include/android_manifest.h — manifest metadata structures and parser API.
 - translayer/tests/test_android_manifest.c — AXML metadata, malformed-input and runtime integration tests.

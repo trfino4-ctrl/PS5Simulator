@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.5.8
+VERSION     := 0.5.9
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -26,6 +26,7 @@ HOST_RUNTIME_TEST   := $(INTDIR)/android_runtime_tests
 HOST_MANIFEST_TEST  := $(INTDIR)/android_manifest_tests
 HOST_PROPERTIES_TEST := $(INTDIR)/android_properties_tests
 HOST_LOG_TEST        := $(INTDIR)/android_log_tests
+HOST_ASSETS_TEST     := $(INTDIR)/android_assets_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -37,7 +38,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -70,7 +71,10 @@ $(HOST_PROPERTIES_TEST): src/android_properties.c tests/test_android_properties.
 $(HOST_LOG_TEST): src/android_log.c tests/test_android_log.c include/android_log.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_log.c tests/test_android_log.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST)
+$(HOST_ASSETS_TEST): src/android_assets.c tests/test_android_assets.c include/android_assets.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_assets.c tests/test_android_assets.c -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
@@ -81,6 +85,7 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_MANIFEST_TEST)
 	./$(HOST_PROPERTIES_TEST)
 	./$(HOST_LOG_TEST)
+	./$(HOST_ASSETS_TEST)
 
 eboot.bin: $(OBJS)
 	ld.lld $(OBJS) -o $(INTDIR)/app.elf $(LDFLAGS)

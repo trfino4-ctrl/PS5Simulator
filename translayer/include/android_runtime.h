@@ -5,6 +5,7 @@
 #include "android_manifest.h"
 #include "android_properties.h"
 #include "android_log.h"
+#include "android_assets.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -66,6 +67,7 @@ typedef struct {
     ApexManifestInfo manifest;
     ApexAndroidPropertyStore properties;
     ApexAndroidLogger logger;
+    ApexAndroidAssetManager assets;
 } ApexAndroidRuntime;
 
 ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,
