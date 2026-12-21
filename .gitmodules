@@ -1,3 +1,6 @@
 [submodule "translayer/graphics/opengnm"]
 	path = translayer/graphics/opengnm
 	url = https://github.com/PS4-OpenGNM/opengnm.git
+[submodule "translayer/graphics/opengnm-psbc"]
+	path = translayer/graphics/opengnm-psbc
+	url = https://github.com/PS4-OpenGNM/opengnm-psbc.git
