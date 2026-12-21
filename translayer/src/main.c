@@ -725,7 +725,6 @@ static void draw_analyzer(const AppState *app) {
               item->manifest_parsed ? C_GREEN : C_YELLOW);
     draw_text("DEX", 760, 926, 1, C_MUTED);
     if (app->boot_attempted &&
-        !app->boot_session.package.is_xapk &&
         app->boot_session.dex.status == APEX_ANDROID_DEX_OK) {
         snprintf(value, sizeof(value), "%u/%u",
                  (unsigned)app->boot_session.dex.validated_file_count,

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <zlib.h>
 
 #define NO_INDEX UINT32_C(0xffffffff)
@@ -116,6 +117,68 @@ static size_t build_zip_one(uint8_t *out,size_t cap,const char *name,
     put32(out+pos+12u,(uint32_t)(pos-cd)); put32(out+pos+16u,(uint32_t)cd);
     return pos+22u;
 }
+
+static size_t build_zip_two(uint8_t *out, size_t capacity,
+                            const char *name_a, const uint8_t *data_a, size_t size_a,
+                            const char *name_b, const uint8_t *data_b, size_t size_b) {
+    const char *names[2] = { name_a, name_b };
+    const uint8_t *payloads[2] = { data_a, data_b };
+    size_t sizes[2] = { size_a, size_b };
+    uint32_t offsets[2], crcs[2];
+    size_t position = 0u, central_offset;
+    uint32_t i;
+    uint8_t local[30], central[46], eocd[22];
+
+    for (i = 0u; i < 2u; ++i) {
+        size_t name_length = strlen(names[i]);
+        if (name_length > UINT16_MAX || sizes[i] > UINT32_MAX ||
+            position > capacity || 30u + name_length > capacity - position ||
+            sizes[i] > capacity - position - 30u - name_length)
+            return 0u;
+        offsets[i] = (uint32_t)position;
+        crcs[i] = (uint32_t)crc32(0L, payloads[i], (uInt)sizes[i]);
+        memset(local, 0, sizeof(local));
+        put32(local, UINT32_C(0x04034b50));
+        put16(local + 4u, 20u);
+        put32(local + 14u, crcs[i]);
+        put32(local + 18u, (uint32_t)sizes[i]);
+        put32(local + 22u, (uint32_t)sizes[i]);
+        put16(local + 26u, (uint16_t)name_length);
+        memcpy(out + position, local, sizeof(local)); position += sizeof(local);
+        memcpy(out + position, names[i], name_length); position += name_length;
+        memcpy(out + position, payloads[i], sizes[i]); position += sizes[i];
+    }
+
+    central_offset = position;
+    for (i = 0u; i < 2u; ++i) {
+        size_t name_length = strlen(names[i]);
+        if (position > capacity || 46u + name_length > capacity - position)
+            return 0u;
+        memset(central, 0, sizeof(central));
+        put32(central, UINT32_C(0x02014b50));
+        put16(central + 4u, 20u);
+        put16(central + 6u, 20u);
+        put32(central + 16u, crcs[i]);
+        put32(central + 20u, (uint32_t)sizes[i]);
+        put32(central + 24u, (uint32_t)sizes[i]);
+        put16(central + 28u, (uint16_t)name_length);
+        put32(central + 42u, offsets[i]);
+        memcpy(out + position, central, sizeof(central)); position += sizeof(central);
+        memcpy(out + position, names[i], name_length); position += name_length;
+    }
+
+    if (position > capacity || sizeof(eocd) > capacity - position)
+        return 0u;
+    memset(eocd, 0, sizeof(eocd));
+    put32(eocd, UINT32_C(0x06054b50));
+    put16(eocd + 8u, 2u);
+    put16(eocd + 10u, 2u);
+    put32(eocd + 12u, (uint32_t)(position - central_offset));
+    put32(eocd + 16u, (uint32_t)central_offset);
+    memcpy(out + position, eocd, sizeof(eocd));
+    return position + sizeof(eocd);
+}
+
 static void write_file(const char *path,const uint8_t *data,size_t size) {
     FILE *f=fopen(path,"wb"); assert(f); assert(fwrite(data,1u,size,f)==size); assert(fclose(f)==0);
 }
@@ -203,7 +266,7 @@ static void test_standalone_compressed_apk_manifest(void) {
     b=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u,0);
     assert(b!=0u); write_file("build/test_manifest.apk",apk,b);
     assert(apex_package_inspect_path("build/test_manifest.apk",&info)==APEX_PACKAGE_OK);
-    ApexAndroidBootSession boot;
+    ApexAndroidBootSession boot = {0};
     assert(info.inspected_apk_count==1u); assert_manifest(&info);
     assert(apex_android_boot_prepare(&boot, "build/test_manifest.apk") ==
            APEX_ANDROID_BOOT_BLOCKED_ART);
@@ -225,16 +288,82 @@ static void test_compressed_xapk_split_manifest(void) {
     x=build_zip_one(xapk,sizeof(xapk),"base.apk",apk,a,8u,0);
     assert(x!=0u); write_file("build/test_manifest_split.xapk",xapk,x);
     assert(apex_package_inspect_path("build/test_manifest_split.xapk",&info)==APEX_PACKAGE_OK);
-    ApexAndroidBootSession boot;
+    ApexAndroidBootSession boot = {0};
+    char staged_directory[APEX_ANDROID_BOOT_PATH_CAPACITY];
+    char staged_base[APEX_ANDROID_BOOT_PATH_CAPACITY];
     assert(info.nested_apk_count==1u && info.inspected_apk_count==1u);
     assert_manifest(&info);
     assert(apex_android_boot_prepare(&boot, "build/test_manifest_split.xapk") ==
-           APEX_ANDROID_BOOT_BLOCKED_SPLITS);
-    assert(boot.state == APEX_ANDROID_BOOT_STATE_BLOCKED_SPLITS);
+           APEX_ANDROID_BOOT_BLOCKED_ART);
+    assert(boot.state == APEX_ANDROID_BOOT_STATE_BLOCKED_ART);
     assert(boot.runtime.state == APEX_ANDROID_STATE_CONFIGURED);
+    assert(boot.xapk_stage.staged_split_count == 1u);
+    assert(boot.dex.dex_file_count == 0u &&
+           boot.dex.validated_file_count == 0u);
+    assert(snprintf(staged_directory, sizeof(staged_directory), "%s",
+                    boot.xapk_stage_directory) > 0);
+    assert(snprintf(staged_base, sizeof(staged_base), "%s/base.apk",
+                    boot.xapk_stage_directory) > 0);
+    assert(access(staged_base, F_OK) == 0);
     apex_android_boot_reset(&boot);
+    assert(access(staged_base, F_OK) != 0);
+    assert(access(staged_directory, F_OK) != 0);
     remove("build/test_manifest_split.xapk");
 }
+static void test_xapk_boot_preflights_dex_across_splits(void) {
+    Buffer manifest;
+    uint8_t dex[140], base_apk[16384], config_apk[16384], xapk[32768];
+    size_t manifest_size, base_size, config_size, xapk_size;
+    ApexPackageInfo package_info;
+    ApexAndroidBootSession boot = {0};
+    char staged_directory[APEX_ANDROID_BOOT_PATH_CAPACITY];
+    char staged_base[APEX_ANDROID_BOOT_PATH_CAPACITY];
+    char staged_config[APEX_ANDROID_BOOT_PATH_CAPACITY];
+
+    manifest_size = build_manifest(&manifest);
+    build_minimal_dex(dex);
+    base_size = build_zip_two(base_apk, sizeof(base_apk),
+        "AndroidManifest.xml", manifest.data, manifest_size,
+        "classes.dex", dex, sizeof(dex));
+    config_size = build_zip_two(config_apk, sizeof(config_apk),
+        "AndroidManifest.xml", manifest.data, manifest_size,
+        "classes2.dex", dex, sizeof(dex));
+    assert(base_size != 0u && config_size != 0u);
+    xapk_size = build_zip_two(xapk, sizeof(xapk),
+        "base.apk", base_apk, base_size,
+        "config.apk", config_apk, config_size);
+    assert(xapk_size != 0u);
+    write_file("build/test_xapk_two_dex_splits.xapk", xapk, xapk_size);
+
+    assert(apex_package_inspect_path("build/test_xapk_two_dex_splits.xapk",
+                                    &package_info) == APEX_PACKAGE_OK);
+    assert(package_info.nested_apk_count == 2u);
+    assert(package_info.inspected_apk_count == 2u);
+    assert(package_info.dex_file_count == 2u);
+    assert(apex_android_boot_prepare(&boot,
+        "build/test_xapk_two_dex_splits.xapk") ==
+        APEX_ANDROID_BOOT_BLOCKED_ART);
+    assert(boot.xapk_stage.staged_split_count == 2u);
+    assert(boot.dex.dex_file_count == 2u);
+    assert(boot.dex.validated_file_count == 2u);
+    assert(boot.dex.first_version == 39u);
+    assert(boot.dex.total_uncompressed_bytes == 280u);
+
+    assert(snprintf(staged_directory, sizeof(staged_directory), "%s",
+                    boot.xapk_stage_directory) > 0);
+    assert(snprintf(staged_base, sizeof(staged_base), "%s/base.apk",
+                    boot.xapk_stage_directory) > 0);
+    assert(snprintf(staged_config, sizeof(staged_config), "%s/config.apk",
+                    boot.xapk_stage_directory) > 0);
+    assert(access(staged_base, F_OK) == 0);
+    assert(access(staged_config, F_OK) == 0);
+    apex_android_boot_reset(&boot);
+    assert(access(staged_base, F_OK) != 0);
+    assert(access(staged_config, F_OK) != 0);
+    assert(access(staged_directory, F_OK) != 0);
+    remove("build/test_xapk_two_dex_splits.xapk");
+}
+
 static void test_manifest_crc_failure_fails_closed(void) {
     Buffer manifest; uint8_t apk[16384]; size_t m,b; ApexPackageInfo info;
     m=build_manifest(&manifest);
@@ -242,7 +371,7 @@ static void test_manifest_crc_failure_fails_closed(void) {
     assert(b!=0u); write_file("build/test_manifest_bad_crc.apk",apk,b);
     assert(apex_package_inspect_path("build/test_manifest_bad_crc.apk",&info)==APEX_PACKAGE_OK);
     assert(info.has_manifest && !info.manifest_parsed);
-    ApexAndroidBootSession boot;
+    ApexAndroidBootSession boot = {0};
     assert(info.manifest_status==APEX_MANIFEST_ERR_FORMAT);
     assert(info.manifest.package_name[0]=='\0');
     assert(apex_android_boot_prepare(&boot, "build/test_manifest_bad_crc.apk") ==
@@ -255,6 +384,7 @@ static void test_manifest_crc_failure_fails_closed(void) {
 int main(void) {
     test_standalone_compressed_apk_manifest();
     test_compressed_xapk_split_manifest();
+    test_xapk_boot_preflights_dex_across_splits();
     test_manifest_crc_failure_fails_closed();
     test_dex_header_and_archive_validation();
     puts("APK/XAPK manifest, DEX inspection and boot preflight: PASS");

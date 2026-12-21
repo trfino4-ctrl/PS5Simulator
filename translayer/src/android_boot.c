@@ -1,10 +1,72 @@
 #include "android_boot.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#ifndef APEX_ANDROID_BOOT_STAGE_ROOT
+#define APEX_ANDROID_BOOT_STAGE_ROOT "/data/TransLayer"
+#endif
+
+#define APEX_ANDROID_BOOT_STAGE_PREFIX APEX_ANDROID_BOOT_STAGE_ROOT "/.apex-xapk-"
+
+static int safe_staged_split_name(const char *name) {
+    size_t i, length;
+    if (name == NULL) return 0;
+    length = strlen(name);
+    if (length < 5u || length >= APEX_XAPK_SPLIT_NAME_CAPACITY ||
+        name[0] == '.' || strchr(name, '/') != NULL ||
+        strchr(name, '\\') != NULL || strstr(name, "..") != NULL)
+        return 0;
+    if (name[length - 4u] != '.' ||
+        (name[length - 3u] != 'a' && name[length - 3u] != 'A') ||
+        (name[length - 2u] != 'p' && name[length - 2u] != 'P') ||
+        (name[length - 1u] != 'k' && name[length - 1u] != 'K'))
+        return 0;
+    for (i = 0u; i < length; ++i) {
+        unsigned char ch = (unsigned char)name[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' ||
+              ch == '.' || ch == '+')) return 0;
+    }
+    return 1;
+}
+
+static void cleanup_xapk_stage(ApexAndroidBootSession *session) {
+    size_t prefix_length = sizeof(APEX_ANDROID_BOOT_STAGE_PREFIX) - 1u;
+    int directory_fd;
+    uint32_t i, count;
+
+    if (session == NULL || session->xapk_stage_directory[0] == '\0')
+        return;
+    if (strncmp(session->xapk_stage_directory,
+                APEX_ANDROID_BOOT_STAGE_PREFIX, prefix_length) != 0) {
+        session->xapk_stage_directory[0] = '\0';
+        return;
+    }
+
+    directory_fd = open(session->xapk_stage_directory,
+                        O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (directory_fd >= 0) {
+        count = session->xapk_stage.staged_split_count;
+        if (count > APEX_XAPK_MAX_SPLITS) count = APEX_XAPK_MAX_SPLITS;
+        for (i = 0u; i < count; ++i) {
+            const char *name = session->xapk_stage.splits[i].file_name;
+            if (safe_staged_split_name(name))
+                (void)unlinkat(directory_fd, name, 0);
+        }
+        (void)close(directory_fd);
+    }
+    (void)rmdir(session->xapk_stage_directory);
+    session->xapk_stage_directory[0] = '\0';
+}
 
 static ApexAndroidBootStatus fail_boot(ApexAndroidBootSession *session,
                                        ApexAndroidBootStatus status) {
     if (session != NULL) {
+        cleanup_xapk_stage(session);
         apex_android_runtime_reset(&session->runtime);
         session->state = APEX_ANDROID_BOOT_STATE_FAILED;
         session->status = status;
@@ -14,10 +76,99 @@ static ApexAndroidBootStatus fail_boot(ApexAndroidBootSession *session,
 
 void apex_android_boot_reset(ApexAndroidBootSession *session) {
     if (session == NULL) return;
+    cleanup_xapk_stage(session);
     apex_android_runtime_reset(&session->runtime);
     memset(session, 0, sizeof(*session));
     session->state = APEX_ANDROID_BOOT_STATE_IDLE;
     session->status = APEX_ANDROID_BOOT_OK;
+}
+
+static ApexAndroidBootStatus stage_xapk_splits(
+    ApexAndroidBootSession *session) {
+    int written;
+    ApexXapkStageStatus stage_status;
+
+    written = snprintf(session->xapk_stage_directory,
+        sizeof(session->xapk_stage_directory),
+        APEX_ANDROID_BOOT_STAGE_PREFIX "XXXXXX");
+    if (written < 0 ||
+        (size_t)written >= sizeof(session->xapk_stage_directory))
+        return APEX_ANDROID_BOOT_ERR_XAPK_STAGE;
+    if (mkdtemp(session->xapk_stage_directory) == NULL) {
+        session->xapk_stage_directory[0] = '\0';
+        return APEX_ANDROID_BOOT_ERR_XAPK_STAGE;
+    }
+
+    stage_status = apex_xapk_stage_splits(session->package_path,
+        session->xapk_stage_directory, &session->xapk_stage);
+    if (stage_status != APEX_XAPK_STAGE_OK)
+        return APEX_ANDROID_BOOT_ERR_XAPK_STAGE;
+    return APEX_ANDROID_BOOT_OK;
+}
+
+static ApexAndroidBootStatus inspect_xapk_splits(
+    ApexAndroidBootSession *session) {
+    ApexAndroidDexArchiveInfo aggregate;
+    uint32_t i;
+    memset(&aggregate, 0, sizeof(aggregate));
+    aggregate.status = APEX_ANDROID_DEX_OK;
+
+    for (i = 0u; i < session->xapk_stage.staged_split_count; ++i) {
+        const ApexXapkStagedSplit *staged = &session->xapk_stage.splits[i];
+        ApexPackageInfo split_package;
+        ApexAndroidDexArchiveInfo split_dex;
+        char split_path[APEX_ANDROID_BOOT_PATH_CAPACITY];
+        int written;
+
+        written = snprintf(split_path, sizeof(split_path), "%s/%s",
+            session->xapk_stage_directory, staged->file_name);
+        if (written < 0 || (size_t)written >= sizeof(split_path))
+            return APEX_ANDROID_BOOT_ERR_XAPK_STAGE;
+
+        if (apex_package_inspect_path(split_path, &split_package) !=
+                APEX_PACKAGE_OK ||
+            !split_package.zip_valid || !split_package.manifest_parsed ||
+            strcmp(split_package.manifest.package_name,
+                   session->package.manifest.package_name) != 0)
+            return APEX_ANDROID_BOOT_ERR_METADATA;
+
+        if (session->package.manifest.has_version_code &&
+            split_package.manifest.has_version_code &&
+            split_package.manifest.version_code !=
+                session->package.manifest.version_code)
+            return APEX_ANDROID_BOOT_ERR_METADATA;
+
+        if (apex_android_dex_inspect_apk(split_path, &split_dex) !=
+            APEX_ANDROID_DEX_OK)
+            return split_dex.status == APEX_ANDROID_DEX_ERR_ARCHIVE ?
+                APEX_ANDROID_BOOT_ERR_DEX_ARCHIVE :
+                APEX_ANDROID_BOOT_ERR_DEX;
+
+        if (split_dex.dex_file_count != split_dex.validated_file_count ||
+            split_dex.dex_file_count >
+                UINT32_MAX - aggregate.dex_file_count ||
+            split_dex.validated_file_count >
+                UINT32_MAX - aggregate.validated_file_count ||
+            split_dex.total_uncompressed_bytes >
+                UINT64_MAX - aggregate.total_uncompressed_bytes)
+            return APEX_ANDROID_BOOT_ERR_DEX;
+
+        if (aggregate.validated_file_count == 0u &&
+            split_dex.validated_file_count != 0u)
+            aggregate.first_version = split_dex.first_version;
+        aggregate.dex_file_count += split_dex.dex_file_count;
+        aggregate.validated_file_count += split_dex.validated_file_count;
+        aggregate.total_uncompressed_bytes +=
+            split_dex.total_uncompressed_bytes;
+    }
+
+    if (aggregate.dex_file_count != session->package.dex_file_count ||
+        aggregate.validated_file_count != aggregate.dex_file_count)
+        return APEX_ANDROID_BOOT_ERR_DEX;
+
+    aggregate.status = APEX_ANDROID_DEX_OK;
+    session->dex = aggregate;
+    return APEX_ANDROID_BOOT_OK;
 }
 
 ApexAndroidBootStatus apex_android_boot_prepare(
@@ -60,17 +211,14 @@ ApexAndroidBootStatus apex_android_boot_prepare(
     }
     session->state = APEX_ANDROID_BOOT_STATE_RUNTIME_CONFIGURED;
 
-    /*
-     * XAPK needs base/config split installation and one unified resource view.
-     * Inventory alone is not equivalent to installing a split package.
-     */
     if (session->package.is_xapk) {
-        session->state = APEX_ANDROID_BOOT_STATE_BLOCKED_SPLITS;
-        session->status = APEX_ANDROID_BOOT_BLOCKED_SPLITS;
-        return APEX_ANDROID_BOOT_BLOCKED_SPLITS;
-    }
-
-    {
+        ApexAndroidBootStatus status = stage_xapk_splits(session);
+        if (status != APEX_ANDROID_BOOT_OK)
+            return fail_boot(session, status);
+        status = inspect_xapk_splits(session);
+        if (status != APEX_ANDROID_BOOT_OK)
+            return fail_boot(session, status);
+    } else {
         ApexAndroidDexStatus dex_status = apex_android_dex_inspect_apk(
             session->package_path, &session->dex);
         if (dex_status != APEX_ANDROID_DEX_OK) {
@@ -87,10 +235,10 @@ ApexAndroidBootStatus apex_android_boot_prepare(
     }
 
     /*
-     * NativeActivity still depends on Android framework classes. Until the
-     * ART/DEX execution and framework bootstrap exist, the app cannot launch.
-     * Keep the validated DEX summary and configured metadata session for the
-     * next runtime milestone.
+     * Split APKs are staged and inspected independently, but Android resource
+     * tables, split dependencies and one unified asset namespace are not yet
+     * merged. NativeActivity still depends on ART, JNI and Android framework.
+     * Never label this preflight as an application launch.
      */
     session->state = APEX_ANDROID_BOOT_STATE_BLOCKED_ART;
     session->status = APEX_ANDROID_BOOT_BLOCKED_ART;
@@ -131,6 +279,8 @@ const char *apex_android_boot_status_string(ApexAndroidBootStatus status) {
             return "one or more classes*.dex files failed structural validation";
         case APEX_ANDROID_BOOT_ERR_DEX_ARCHIVE:
             return "DEX entry failed decompression or ZIP CRC verification";
+        case APEX_ANDROID_BOOT_ERR_XAPK_STAGE:
+            return "XAPK split extraction, identity or staging validation failed";
         default: return "unknown APK boot status";
     }
 }

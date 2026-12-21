@@ -19,10 +19,11 @@ A game should only be marked compatible after a reproducible test on real hardwa
 
 ## Included in milestone 0.7.21
 
-- Added a bounded XAPK split staging API that inventories nested APK entries and stages their basenames into a caller-created empty directory.
+- Added a bounded XAPK split staging API that inventories nested APK entries and stages their basenames into a caller-created empty directory. The APK boot preflight now invokes this API and validates each staged split before continuing.
 - Staging accepts stored and DEFLATE entries through the existing streaming ZIP reader, verifies the complete decompressed stream and CRC before publishing each file, refuses unsafe names and case-insensitive basename collisions, and never overwrites existing files.
 - The operation rejects non-empty or symlink destinations, applies per-split / total-size / split-count limits, and rolls back already-published files if a later split fails.
-- This is not a full Android split installer: split identity/package consistency, base/config relationship checks, manifest/resource-table merging, split asset namespace merging, OBB placement, DEX aggregation and native-library extraction from nested splits remain pending. The APK boot path still blocks on ART/DEX execution.
+- The APK boot preflight now stages every nested APK split into an isolated temporary directory, validates each split manifest package identity (and versionCode when both sides declare it), and streams/checks every `classes*.dex` entry in every staged split. Aggregate DEX inventory is checked against the outer XAPK scan. The temporary split files are removed when the boot session is reset or fails.
+- This is still not a full Android split installer: base/config split semantics, split dependency metadata, `resources.arsc` merge/lookup, unified split assets, OBB placement and native-library loading from nested splits remain pending. The boot path still blocks before bytecode execution on ART/DEX.
 
 ## Included in milestone 0.7.20
 
