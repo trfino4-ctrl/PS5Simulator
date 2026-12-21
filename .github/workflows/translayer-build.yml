@@ -19,6 +19,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: translayer-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Test engines and build PS4 package
