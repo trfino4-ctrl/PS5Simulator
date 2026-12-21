@@ -17,6 +17,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
+## Included in milestone 0.7.24 — browser handoff
+
+- Added a BROWSER page to the PS4 UI. Pressing X asks System Service to launch the OrbisWeb companion app (title ID `WISP00001`).
+- Before launch, APEX creates `/data/apks` and atomically sets OrbisWeb's `download_folder=/data/apks` in `/data/Wisp/settings.txt`, preserving other browser preferences.
+- OrbisWeb versions with its download-folder setting (v00.29 and later) therefore save browser downloads to the APK folder. After returning to APEX, the existing periodic scanner discovers completed APK/XAPK files.
+- This is a companion-app handoff, not an embedded WebKit view: OrbisWeb must be installed separately, and its WebKit/GLib/Mesa dependencies are not yet bundled into the APEX PKG.
+- The browser launch, HTTPS transfers, download routing and scanner handoff still require a real PS4 test, including firmware 11.50.
+
 ## Included in milestone 0.7.23
 
 - Added bounded DEX `invoke-virtual`, `invoke-super`, `invoke-direct`, `invoke-static` and `invoke-interface` dispatch in both 35c and range forms.
