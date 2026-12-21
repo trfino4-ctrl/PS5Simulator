@@ -80,15 +80,34 @@ static int starts_with(const char *value, const char *prefix) {
     return strncmp(value, prefix, length) == 0;
 }
 
+static int equals_ci(const char *left, const char *right) {
+    size_t i;
+    if (left == NULL || right == NULL) return 0;
+    for (i = 0; left[i] != '\0' && right[i] != '\0'; ++i) {
+        if (tolower((unsigned char)left[i]) !=
+            tolower((unsigned char)right[i])) return 0;
+    }
+    return left[i] == right[i];
+}
+
+static int starts_with_ci(const char *value, const char *prefix) {
+    size_t i;
+    if (value == NULL || prefix == NULL) return 0;
+    for (i = 0; prefix[i] != '\0'; ++i) {
+        if (value[i] == '\0' ||
+            tolower((unsigned char)value[i]) !=
+            tolower((unsigned char)prefix[i])) return 0;
+    }
+    return 1;
+}
+
 static int classify_xapk_member(const char *name) {
     const char *base;
     if (name == NULL) return 0;
     base = strrchr(name, '/');
     base = base != NULL ? base + 1 : name;
-    if (strlen(base) == sizeof("base.apk") - 1u &&
-        strncasecmp(base, "base.apk", sizeof("base.apk") - 1u) == 0)
-        return 1;
-    if (starts_with(base, "config.") && has_suffix_ci(base, ".apk"))
+    if (equals_ci(base, "base.apk")) return 1;
+    if (starts_with_ci(base, "config.") && has_suffix_ci(base, ".apk"))
         return 2;
     return 3;
 }
