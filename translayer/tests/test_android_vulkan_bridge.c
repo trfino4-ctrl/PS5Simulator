@@ -1054,7 +1054,7 @@ int main(void) {
         memset(attachments, 0, sizeof(attachments));
         for (uint32_t ai=0u; ai<5u; ++ai) {
             attachments[ai].format = VK_FORMAT_R8G8B8A8_UNORM;
-            attachments[ai].samples = VK_SAMPLE_COUNT_1_BIT;
+            attachments[ai].samples = VK_SAMPLE_COUNT_4_BIT;
             attachments[ai].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
             attachments[ai].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             attachments[ai].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
@@ -1068,6 +1068,7 @@ int main(void) {
         input_ref = color_ref; input_ref.attachment = 1u; input_ref.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         resolve_ref = color_ref; resolve_ref.attachment = 2u;
         depth_ref = color_ref; depth_ref.attachment = 3u; depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[3].format = VK_FORMAT_D32_SFLOAT;
         attachments[3].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         memset(&subpass, 0, sizeof(subpass));
@@ -1194,7 +1195,7 @@ int main(void) {
         memset(&pipeline_scissor,0,sizeof(pipeline_scissor)); pipeline_scissor.extent.width=640u; pipeline_scissor.extent.height=480u;
         memset(&multisample_state,0,sizeof(multisample_state));
         multisample_state.sType=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-        multisample_state.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
+        multisample_state.rasterizationSamples=VK_SAMPLE_COUNT_4_BIT;
         multisample_state.pSampleMask=(const VkSampleMask *)(uintptr_t)(TEST_GUEST_BASE+0x27C0u);
         memset(&blend_state,0,sizeof(blend_state));
         memset(&blend_attachment,0,sizeof(blend_attachment));
