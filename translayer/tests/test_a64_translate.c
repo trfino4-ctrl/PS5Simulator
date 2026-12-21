@@ -186,7 +186,7 @@ static void test_single_load_store_indexed(void){
  CHECK(get64(bytes+40)==UINT64_C(0xfeedfacecafebeef) &&
        cpu.x[3]==UINT64_C(0x4020),"STR post-index stores and updates base");
 
- put32(bytes+12,UINT32_C(0xa1b2c3d4));
+ put32(bytes+28,UINT32_C(0xa1b2c3d4));
  memset(&cpu,0,sizeof(cpu));cpu.x[5]=UINT64_C(0x4020);
  CHECK(translate_words(ldur_w,1,0x6420,&block)==A64_OK,"LDUR W signed offset translates");
  CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"LDUR W signed offset executes");
