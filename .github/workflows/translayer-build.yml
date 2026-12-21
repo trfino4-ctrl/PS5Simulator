@@ -50,17 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm \\
-            --user root \\
-            -w /workspace \\
-            -v "$GITHUB_WORKSPACE/translayer:/workspace" \\
-            openorbisofficial/toolchain:latest \\
-            bash -euo pipefail -c '
-              test -f graphics/opengnm/config.orbis.mak
-              cp graphics/opengnm/config.orbis.mak graphics/opengnm/config.mak
-              make -C graphics/opengnm -j2
-              test -s graphics/opengnm/libopengnm.a
-            '
+          docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c 'test -f graphics/opengnm/config.orbis.mak && cp graphics/opengnm/config.orbis.mak graphics/opengnm/config.mak && make -C graphics/opengnm -j2 && test -s graphics/opengnm/libopengnm.a'
 
       - name: Build Linux x86-64 packaging utilities
         shell: bash
