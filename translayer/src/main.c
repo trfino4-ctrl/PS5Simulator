@@ -246,7 +246,7 @@ static int init_graphics(void) {
     g_buffers[0] = (char *)g_video_mem;
     g_buffers[1] = (char *)g_video_mem + FRAME_BYTES;
 
-    sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0,
+    sceVideoOutSetBufferAttribute(&attr, ORBIS_VIDEO_OUT_PIXEL_FORMAT_A8B8G8R8_SRGB,\n                                  ORBIS_VIDEO_OUT_TILING_MODE_LINEAR,\n                                  ORBIS_VIDEO_OUT_ASPECT_RATIO_16_9,
                                   SCREEN_W, SCREEN_H, SCREEN_W);
     rc = sceVideoOutRegisterBuffers(g_video, 0, (void **)g_buffers,
                                     BUFFER_COUNT, &attr);
