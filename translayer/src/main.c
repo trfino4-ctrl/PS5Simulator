@@ -206,8 +206,7 @@ static void draw_text(const char *s, int x, int y, int scale, Color c) {
     if (!s) return;
     int origin_x = x;
     for (const char *p = s; *p; ++p) {
-        if (*p == '
-') { y += 11 * scale; x = origin_x; continue; }
+        if (*p == '\n') { y += 11 * scale; x = origin_x; continue; }
         draw_glyph(*p, x, y, scale, c);
         x += 7 * scale;
     }
@@ -1018,8 +1017,7 @@ int main(void) {
 
     int graphics_rc = init_graphics();
     if (graphics_rc != 0) {
-        printf("APEX TransLayer: video init failed (%d)
-", graphics_rc);
+        printf("APEX TransLayer: video init failed (%d)\n", graphics_rc);
         shutdown_graphics();
         if (pad_handle >= 0) scePadClose(pad_handle);
         if (user_service_ready) sceUserServiceTerminate();
@@ -1097,8 +1095,7 @@ int main(void) {
             if (app.gpu_test_ok) app.gpu_command_bytes = command_bytes;
         }
         if (flip_screen(frame_id) != 0) {
-            printf("APEX TransLayer: flip failed
-");
+            printf("APEX TransLayer: flip failed\n");
             running = 0;
         }
         frame_id++;
