@@ -123,6 +123,122 @@ ApexZipStatus apex_zip_archive_open(const char *path, ApexZipArchive **out) {
     return APEX_ZIP_OK;
 }
 void apex_zip_archive_close(ApexZipArchive *a) { free(a); }
+
+static int safe_listing_name(const uint8_t *raw, size_t length,
+                             int *is_directory) {
+    size_t i, component = 0u, checked = length;
+    int directory;
+    if (raw == NULL || is_directory == NULL || length == 0u ||
+        length >= APEX_ZIP_ENTRY_NAME_CAPACITY || raw[0] == '/') return 0;
+    directory = raw[length - 1u] == '/';
+    if (directory) {
+        if (length == 1u) return 0;
+        checked = length - 1u;
+    }
+    for (i = 0u; i <= checked; ++i) {
+        unsigned char ch = i < checked ? raw[i] : (unsigned char)'/';
+        if (i < checked &&
+            (ch == '\\\\' || ch == ':' || ch == 0u || ch < 0x20u))
+            return 0;
+        if (ch == '/') {
+            size_t part = i - component;
+            if (part == 0u ||
+                (part == 1u && raw[component] == '.') ||
+                (part == 2u && raw[component] == '.' &&
+                 raw[component + 1u] == '.')) return 0;
+            component = i + 1u;
+        }
+    }
+    *is_directory = directory;
+    return 1;
+}
+
+ApexZipStatus apex_zip_archive_entry_count(ApexZipArchive *a,
+    uint32_t *out_count) {
+    if (out_count != NULL) *out_count = 0u;
+    if (a == NULL || out_count == NULL) return APEX_ZIP_ERR_ARGUMENT;
+    *out_count = a->entries;
+    return APEX_ZIP_OK;
+}
+
+ApexZipStatus apex_zip_archive_entry_info(ApexZipArchive *a,
+    uint32_t index, ApexZipEntryInfo *out_info) {
+    FILE *f;
+    uint64_t cursor = 0u;
+    uint32_t i;
+    ApexZipStatus result = APEX_ZIP_ERR_NOT_FOUND;
+    if (out_info != NULL) memset(out_info, 0, sizeof(*out_info));
+    if (a == NULL || out_info == NULL) return APEX_ZIP_ERR_ARGUMENT;
+    if (index >= a->entries) return APEX_ZIP_ERR_NOT_FOUND;
+    f = fopen(a->path, "rb");
+    if (f == NULL) return APEX_ZIP_ERR_IO;
+    for (i = 0u; i <= index; ++i) {
+        uint8_t h[CENTRAL_FIXED];
+        uint8_t name[APEX_ZIP_ENTRY_NAME_CAPACITY];
+        uint16_t name_length, extra_length, comment_length;
+        uint64_t record_size;
+        if (!span_ok(a->central_size, cursor, sizeof(h)) ||
+            !read_at(f, a->size, a->central_offset + cursor, h, sizeof(h)) ||
+            u32(h) != CENTRAL_SIG) {
+            result = APEX_ZIP_ERR_CORRUPT;
+            break;
+        }
+        name_length = u16(h + 28);
+        extra_length = u16(h + 30);
+        comment_length = u16(h + 32);
+        record_size = CENTRAL_FIXED + (uint64_t)name_length +
+                      extra_length + comment_length;
+        if (!span_ok(a->central_size, cursor, record_size)) {
+            result = APEX_ZIP_ERR_CORRUPT;
+            break;
+        }
+        if (i == index) {
+            uint16_t flags = u16(h + 8);
+            uint16_t method = u16(h + 10);
+            uint16_t disk = u16(h + 34);
+            uint32_t compressed = u32(h + 20);
+            uint32_t uncompressed = u32(h + 24);
+            uint32_t local_offset = u32(h + 42);
+            int is_directory = 0;
+            if (name_length == 0u ||
+                name_length >= APEX_ZIP_ENTRY_NAME_CAPACITY ||
+                !read_at(f, a->size, a->central_offset + cursor +
+                         CENTRAL_FIXED, name, name_length) ||
+                !safe_listing_name(name, name_length, &is_directory)) {
+                result = APEX_ZIP_ERR_PATH;
+                break;
+            }
+            if ((flags & (FLAG_ENCRYPTED | FLAG_STRONG_ENCRYPTION |
+                          FLAG_MASKED_HEADER)) != 0u || disk != 0u ||
+                compressed == UINT32_MAX || uncompressed == UINT32_MAX ||
+                local_offset == UINT32_MAX) {
+                result = APEX_ZIP_ERR_UNSUPPORTED;
+                break;
+            }
+            if (method != 0u && method != 8u) {
+                result = APEX_ZIP_ERR_UNSUPPORTED;
+                break;
+            }
+            if (is_directory && (compressed != 0u || uncompressed != 0u)) {
+                result = APEX_ZIP_ERR_CORRUPT;
+                break;
+            }
+            memcpy(out_info->name, name, name_length);
+            out_info->name[name_length] = '\\0';
+            out_info->compression_method = method;
+            out_info->general_purpose_flags = flags;
+            out_info->crc32 = u32(h + 16);
+            out_info->compressed_size = compressed;
+            out_info->uncompressed_size = uncompressed;
+            out_info->is_directory = (uint8_t)is_directory;
+            result = APEX_ZIP_OK;
+            break;
+        }
+        cursor += record_size;
+    }
+    fclose(f);
+    return result;
+}
 static ApexZipStatus inspect(ApexZipArchive *a, FILE *f, const char *wanted,
     size_t wanted_len, uint64_t *data_off, ApexZipEntryInfo *info) {
     uint64_t cursor = 0;
