@@ -185,6 +185,10 @@ jobs:
             # Recreate it inside the container: a host-absolute symlink is not
             # resolvable from the OpenOrbis container mount namespace.
             mkdir -p graphics/SPIRV-Headers/include/spirv
+            # The host shader-generation step may leave a dangling absolute
+            # symlink at this path. Remove it before staging the source file
+            # into the container's mount namespace.
+            rm -f graphics/SPIRV-Headers/include/spirv/spir-v.xml
             cp graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml graphics/SPIRV-Headers/include/spirv/spir-v.xml
             make -C graphics/opengnm-psbc -f Makefile.orbis -j2
             test -s graphics/opengnm-psbc/libpsbc.orbis.a
