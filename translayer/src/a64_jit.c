@@ -136,6 +136,10 @@ static int32_t state_pc_offset(void) {
     return (int32_t)offsetof(A64CpuState, pc);
 }
 
+static int32_t state_nzcv_offset(void) {
+    return (int32_t)offsetof(A64CpuState, nzcv);
+}
+
 static void emit_guest_read(CodeWriter *w, uint8_t reg, uint8_t width,
                             int reg31_is_sp, unsigned host_reg) {
     if (reg == 31 && !reg31_is_sp) {
@@ -195,15 +199,56 @@ static void emit_mov_wide(CodeWriter *w, const A64IROp *op) {
     emit_guest_write_rax(w, op->rd, 0);
 }
 
+static void emit_store_nzcv_from_host_flags(CodeWriter *w, int subtract) {
+    /* Capture arithmetic flags before any flag-changing instruction executes. */
+    emit_u8(w, 0x9c); /* pushfq */
+    emit_u8(w, 0x59); /* pop rcx */
+    emit_u8(w, 0x31); emit_u8(w, 0xc0); /* xor eax,eax */
+
+    /* N = SF (RFLAGS bit 7) -> NZCV bit 31. */
+    emit_u8(w, 0x89); emit_u8(w, 0xca); /* mov edx,ecx */
+    emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 7);
+    emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+    emit_u8(w, 0xc1); emit_u8(w, 0xe2); emit_u8(w, 31);
+    emit_u8(w, 0x09); emit_u8(w, 0xd0); /* or eax,edx */
+
+    /* Z = ZF (RFLAGS bit 6) -> NZCV bit 30. */
+    emit_u8(w, 0x89); emit_u8(w, 0xca);
+    emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 6);
+    emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+    emit_u8(w, 0xc1); emit_u8(w, 0xe2); emit_u8(w, 30);
+    emit_u8(w, 0x09); emit_u8(w, 0xd0);
+
+    /* C = CF for addition, !CF for subtraction (no borrow). */
+    emit_u8(w, 0x89); emit_u8(w, 0xca);
+    emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+    if (subtract) { emit_u8(w, 0x83); emit_u8(w, 0xf2); emit_u8(w, 1); }
+    emit_u8(w, 0xc1); emit_u8(w, 0xe2); emit_u8(w, 29);
+    emit_u8(w, 0x09); emit_u8(w, 0xd0);
+
+    /* V = OF (RFLAGS bit 11) -> NZCV bit 28. */
+    emit_u8(w, 0x89); emit_u8(w, 0xca);
+    emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 11);
+    emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+    emit_u8(w, 0xc1); emit_u8(w, 0xe2); emit_u8(w, 28);
+    emit_u8(w, 0x09); emit_u8(w, 0xd0);
+    emit_mov_mem_reg(w, X_RDI, state_nzcv_offset(), X_RAX, 0);
+}
+
 static void emit_add_sub_imm(CodeWriter *w, const A64IROp *op) {
+    int set_flags = op->opcode == A64_OP_ADDS_IMM || op->opcode == A64_OP_SUBS_IMM;
+    int subtract = op->opcode == A64_OP_SUB_IMM || op->opcode == A64_OP_SUBS_IMM;
     emit_guest_read(w, op->rn, op->width, 1, X_RAX);
     if (op->width == 64) emit_u8(w, 0x48);
-    emit_u8(w, op->opcode == A64_OP_ADD_IMM ? 0x05 : 0x2d);
+    emit_u8(w, subtract ? 0x2d : 0x05);
     emit_u32(w, (uint32_t)op->immediate);
-    emit_guest_write_rax(w, op->rd, 1);
+    emit_guest_write_rax(w, op->rd, set_flags ? 0 : 1);
+    if (set_flags) emit_store_nzcv_from_host_flags(w, subtract);
 }
 
 static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
+    int set_flags = op->opcode == A64_OP_ADDS_REG || op->opcode == A64_OP_SUBS_REG;
+    int subtract = op->opcode == A64_OP_SUB_REG || op->opcode == A64_OP_SUBS_REG;
     emit_guest_read(w, op->rn, op->width, 0, X_RAX);
     emit_guest_read(w, op->rm, op->width, 0, X_RCX);
     if (op->shift_amount != 0) {
@@ -213,9 +258,10 @@ static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
         emit_u8(w, op->shift_amount);
     }
     if (op->width == 64) emit_u8(w, 0x48);
-    emit_u8(w, op->opcode == A64_OP_ADD_REG ? 0x01 : 0x29);
+    emit_u8(w, subtract ? 0x29 : 0x01);
     emit_u8(w, 0xc8); /* RAX = RAX +/- RCX */
     emit_guest_write_rax(w, op->rd, 0);
+    if (set_flags) emit_store_nzcv_from_host_flags(w, subtract);
 }
 
 static void emit_logical(CodeWriter *w, const A64IROp *op) {
@@ -309,6 +355,77 @@ static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     }
 }
 
+static void emit_condition_boolean(CodeWriter *w, uint8_t condition) {
+    switch (condition) {
+        case 0: case 1: case 2: case 3: case 4: case 5: case 6: case 7: {
+            uint8_t shift = condition <= 1 ? 2 :
+                            (condition <= 3 ? 1 : (condition <= 5 ? 3 : 0));
+            if (shift != 0) {
+                emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, shift);
+            }
+            emit_u8(w, 0x83); emit_u8(w, 0xe0); emit_u8(w, 1);
+            if ((condition & 1u) != 0) {
+                emit_u8(w, 0x83); emit_u8(w, 0xf0); emit_u8(w, 1);
+            }
+            break;
+        }
+        case 8: /* HI: C && !Z */
+            emit_u8(w, 0x89); emit_u8(w, 0xc2);
+            emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 1);
+            emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+            emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, 2);
+            emit_u8(w, 0x83); emit_u8(w, 0xe0); emit_u8(w, 1);
+            emit_u8(w, 0x83); emit_u8(w, 0xf0); emit_u8(w, 1);
+            emit_u8(w, 0x21); emit_u8(w, 0xd0);
+            break;
+        case 9: /* LS: !C || Z */
+            emit_u8(w, 0x89); emit_u8(w, 0xc2);
+            emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 1);
+            emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+            emit_u8(w, 0x83); emit_u8(w, 0xf2); emit_u8(w, 1);
+            emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, 2);
+            emit_u8(w, 0x83); emit_u8(w, 0xe0); emit_u8(w, 1);
+            emit_u8(w, 0x09); emit_u8(w, 0xd0);
+            break;
+        case 10: case 11: /* GE/LT: N ==/!= V */
+            emit_u8(w, 0x89); emit_u8(w, 0xc2);
+            emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 3);
+            emit_u8(w, 0x31); emit_u8(w, 0xc2);
+            emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+            if (condition == 10) {
+                emit_u8(w, 0x83); emit_u8(w, 0xf2); emit_u8(w, 1);
+            }
+            emit_u8(w, 0x89); emit_u8(w, 0xd0);
+            break;
+        case 12: /* GT: !Z && (N == V) */
+            emit_u8(w, 0x89); emit_u8(w, 0xc2);
+            emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 3);
+            emit_u8(w, 0x31); emit_u8(w, 0xc2);
+            emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+            emit_u8(w, 0x83); emit_u8(w, 0xf2); emit_u8(w, 1);
+            emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, 2);
+            emit_u8(w, 0x83); emit_u8(w, 0xe0); emit_u8(w, 1);
+            emit_u8(w, 0x83); emit_u8(w, 0xf0); emit_u8(w, 1);
+            emit_u8(w, 0x21); emit_u8(w, 0xd0);
+            break;
+        case 13: /* LE: Z || (N != V) */
+            emit_u8(w, 0x89); emit_u8(w, 0xc2);
+            emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 3);
+            emit_u8(w, 0x31); emit_u8(w, 0xc2);
+            emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);
+            emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, 2);
+            emit_u8(w, 0x83); emit_u8(w, 0xe0); emit_u8(w, 1);
+            emit_u8(w, 0x09); emit_u8(w, 0xd0);
+            break;
+        case 14:
+            emit_mov_eax_imm32(w, 1);
+            break;
+        default:
+            w->failed = 1;
+            break;
+    }
+}
+
 static void emit_branch(CodeWriter *w, const A64IROp *op) {
     if (op->opcode == A64_OP_B) {
         emit_movabs_rax(w, op->immediate);
@@ -330,6 +447,15 @@ static void emit_branch(CodeWriter *w, const A64IROp *op) {
         emit_u8(w, 0x48); emit_u8(w, 0x0f);
         emit_u8(w, op->opcode == A64_OP_CBZ ? 0x44 : 0x45);
         emit_u8(w, 0xc1); /* CMOVZ/CMOVNZ RAX, RCX */
+    } else if (op->opcode == A64_OP_B_COND) {
+        emit_mov_reg_mem(w, X_RAX, X_RDI, state_nzcv_offset(), 0);
+        emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, 28); /* shr eax,28 */
+        emit_condition_boolean(w, op->condition);
+        emit_u8(w, 0x85); emit_u8(w, 0xc0); /* test eax,eax */
+        emit_movabs_rax(w, op->pc + 4);
+        emit_movabs_rcx(w, op->immediate);
+        emit_u8(w, 0x48); emit_u8(w, 0x0f); emit_u8(w, 0x45);
+        emit_u8(w, 0xc1); /* cmovne rax,rcx */
     } else {
         w->failed = 1;
         return;
@@ -358,6 +484,8 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 break;
             case A64_OP_ADD_IMM:
             case A64_OP_SUB_IMM:
+            case A64_OP_ADDS_IMM:
+            case A64_OP_SUBS_IMM:
                 if (op->width != 32 && op->width != 64)
                     return A64_JIT_ERR_UNSUPPORTED;
                 if (op->immediate > UINT32_MAX)
@@ -366,6 +494,8 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 break;
             case A64_OP_ADD_REG:
             case A64_OP_SUB_REG:
+            case A64_OP_ADDS_REG:
+            case A64_OP_SUBS_REG:
                 if ((op->width != 32 && op->width != 64) ||
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
@@ -390,6 +520,14 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 break;
             case A64_OP_CBZ:
             case A64_OP_CBNZ:
+            case A64_OP_B_COND:
+                if (op->opcode == A64_OP_B_COND && op->condition > 14)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_branch(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
+                if (i + 1 != block->count)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                break;
             case A64_OP_B:
             case A64_OP_BL:
             case A64_OP_RET:
