@@ -23,3 +23,7 @@ OrbisWeb has a separate, heavyweight WPE WebKit / GLib / Mesa build. Its own `do
 ## Verification still required
 
 The APEX browser handoff and configuration must pass the PS4 package build, then be tested on a real console. In particular, OrbisWeb launch, HTTPS browsing, APK download completion, and automatic APEX library detection have not yet been verified on firmware 11.50.
+
+## APEX library artwork
+
+The native APEX home and library now use a card-based layout. They do not show stock game covers or invented game artwork. APEX looks inside each APK for a common launcher PNG name (for example `ic_launcher.png`, `app_icon.png`, or `launcher_icon.png`) and, when found, scales it into the game's tile. If the APK uses only adaptive-icon XML, vector XML, WebP, or an unusual resource name, the tile falls back to a neutral APK badge; full Android `resources.arsc` icon resolution is not implemented yet.
