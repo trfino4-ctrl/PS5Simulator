@@ -36,7 +36,14 @@ enum {
     APEX_VK_CALLOUT_CREATE_IMAGE = 27,
     APEX_VK_CALLOUT_DESTROY_IMAGE = 28,
     APEX_VK_CALLOUT_GET_IMAGE_MEMORY_REQUIREMENTS = 29,
-    APEX_VK_CALLOUT_BIND_IMAGE_MEMORY = 30
+    APEX_VK_CALLOUT_BIND_IMAGE_MEMORY = 30,
+    APEX_VK_CALLOUT_CREATE_COMMAND_POOL = 31,
+    APEX_VK_CALLOUT_DESTROY_COMMAND_POOL = 32,
+    APEX_VK_CALLOUT_ALLOCATE_COMMAND_BUFFERS = 33,
+    APEX_VK_CALLOUT_FREE_COMMAND_BUFFERS = 34,
+    APEX_VK_CALLOUT_BEGIN_COMMAND_BUFFER = 35,
+    APEX_VK_CALLOUT_END_COMMAND_BUFFER = 36,
+    APEX_VK_CALLOUT_RESET_COMMAND_BUFFER = 37
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -1420,6 +1427,168 @@ static ApexGuestCpuCalloutAction callout_bind_image_memory(
     st->x[0]=(uint64_t)(int64_t)r; return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
+
+static ApexGuestCpuCalloutAction callout_create_command_pool(
+    ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
+    VkCommandPoolCreateInfo info; VkCommandPool host=VK_NULL_HANDLE;
+    VkResult r; uint64_t dv=0,guest=0;
+    PFN_vkCreateCommandPool fn=(PFN_vkCreateCommandPool)resolve_host_function(b,b->instance,"vkCreateCommandPool");
+    if(!fn||!st->x[1]||st->x[2]||!st->x[3]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !read_guest_bytes(sp,st->x[1],&info,sizeof(info))||
+       info.sType!=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO||info.pNext)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    r=fn((VkDevice)(uintptr_t)dv,&info,NULL,&host);
+    if(r==VK_SUCCESS&&!find_or_add_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,
+        (uint64_t)(uintptr_t)host,st->x[0],&guest)){
+        PFN_vkDestroyCommandPool d=(PFN_vkDestroyCommandPool)resolve_host_function(b,b->instance,"vkDestroyCommandPool");
+        if(d)d((VkDevice)(uintptr_t)dv,host,NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if(!write_guest_bytes(sp,st->x[3],&guest,sizeof(guest))){
+        if(r==VK_SUCCESS){PFN_vkDestroyCommandPool d=(PFN_vkDestroyCommandPool)resolve_host_function(b,b->instance,"vkDestroyCommandPool");
+            if(d)d((VkDevice)(uintptr_t)dv,host,NULL);
+            remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,guest);}
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0]=(uint64_t)(int64_t)r; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_destroy_command_pool(
+    ApexAndroidVulkanBridge *b,A64CpuState *st) {
+    uint64_t dv=0,pv=0; ApexAndroidVulkanHandle *entry; uint32_t i;
+    PFN_vkDestroyCommandPool fn=(PFN_vkDestroyCommandPool)resolve_host_function(b,b->instance,"vkDestroyCommandPool");
+    if(!fn||st->x[2]||!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,st->x[1],&pv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    entry=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,st->x[1]);
+    if(!entry||entry->owner_guest_handle!=st->x[0])return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv,(VkCommandPool)(uintptr_t)pv,NULL);
+    for(i=0;i<APEX_ANDROID_VULKAN_MAX_HANDLES;++i){
+        ApexAndroidVulkanHandle *child=&b->handles[i];
+        if(child->active&&child->kind==APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER&&
+           child->owner_guest_handle==st->x[1])memset(child,0,sizeof(*child));
+    }
+    remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,st->x[1]);
+    st->x[0]=0; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_allocate_command_buffers(
+    ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
+    VkCommandBufferAllocateInfo gi,hi;
+    VkCommandBuffer host_buffers[64]; uint64_t guest_buffers[64];
+    uint64_t dv=0,pv=0; uint32_t i; VkResult r;
+    PFN_vkAllocateCommandBuffers fn=(PFN_vkAllocateCommandBuffers)
+        resolve_host_function(b,b->instance,"vkAllocateCommandBuffers");
+    if(!fn||!st->x[1]||!st->x[2]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !read_guest_bytes(sp,st->x[1],&gi,sizeof(gi))||
+       gi.sType!=VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO||gi.pNext||
+       gi.commandBufferCount==0u||gi.commandBufferCount>64u||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,
+                              (uint64_t)(uintptr_t)gi.commandPool,&pv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    {
+        ApexAndroidVulkanHandle *pool=find_guest_handle(
+            b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,(uint64_t)(uintptr_t)gi.commandPool);
+        if(!pool||pool->owner_guest_handle!=st->x[0])return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    hi=gi; hi.pNext=NULL; hi.commandPool=(VkCommandPool)(uintptr_t)pv;
+    memset(host_buffers,0,sizeof(host_buffers)); memset(guest_buffers,0,sizeof(guest_buffers));
+    r=fn((VkDevice)(uintptr_t)dv,&hi,host_buffers);
+    if(r==VK_SUCCESS){
+        for(i=0;i<gi.commandBufferCount;++i){
+            if(!find_or_add_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,
+                (uint64_t)(uintptr_t)host_buffers[i],
+                (uint64_t)(uintptr_t)gi.commandPool,&guest_buffers[i])){
+                PFN_vkFreeCommandBuffers free_fn=(PFN_vkFreeCommandBuffers)
+                    resolve_host_function(b,b->instance,"vkFreeCommandBuffers");
+                if(free_fn)free_fn((VkDevice)(uintptr_t)dv,
+                    (VkCommandPool)(uintptr_t)pv,gi.commandBufferCount,host_buffers);
+                for(uint32_t j=0;j<i;++j)remove_guest_handle(
+                    b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,guest_buffers[j]);
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            }
+        }
+        if(!write_guest_bytes(sp,st->x[2],guest_buffers,
+             (size_t)gi.commandBufferCount*sizeof(guest_buffers[0]))){
+            PFN_vkFreeCommandBuffers free_fn=(PFN_vkFreeCommandBuffers)
+                resolve_host_function(b,b->instance,"vkFreeCommandBuffers");
+            if(free_fn)free_fn((VkDevice)(uintptr_t)dv,
+                (VkCommandPool)(uintptr_t)pv,gi.commandBufferCount,host_buffers);
+            for(i=0;i<gi.commandBufferCount;++i)remove_guest_handle(
+                b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,guest_buffers[i]);
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        }
+    }
+    st->x[0]=(uint64_t)(int64_t)r; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_free_command_buffers(
+    ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
+    VkCommandBuffer host_buffers[64]; uint64_t guest_buffers[64];
+    uint64_t dv=0,pv=0; uint32_t i,count=(uint32_t)st->x[2];
+    PFN_vkFreeCommandBuffers fn=(PFN_vkFreeCommandBuffers)
+        resolve_host_function(b,b->instance,"vkFreeCommandBuffers");
+    if(!fn||count==0u||count>64u||!st->x[3]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,st->x[1],&pv)||
+       !read_guest_bytes(sp,st->x[3],guest_buffers,(size_t)count*sizeof(guest_buffers[0])))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    {
+        ApexAndroidVulkanHandle *pool=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,st->x[1]);
+        if(!pool||pool->owner_guest_handle!=st->x[0])return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    for(i=0;i<count;++i){
+        uint64_t hv=0; ApexAndroidVulkanHandle *e;
+        if(!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,guest_buffers[i],&hv))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        e=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,guest_buffers[i]);
+        if(!e||e->owner_guest_handle!=st->x[1])return APEX_GUEST_CPU_CALLOUT_ERROR;
+        host_buffers[i]=(VkCommandBuffer)(uintptr_t)hv;
+    }
+    fn((VkDevice)(uintptr_t)dv,(VkCommandPool)(uintptr_t)pv,count,host_buffers);
+    for(i=0;i<count;++i)remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,guest_buffers[i]);
+    st->x[0]=0; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_begin_command_buffer(
+    ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
+    uint64_t hv=0; VkCommandBufferBeginInfo gi,hi;
+    PFN_vkBeginCommandBuffer fn=(PFN_vkBeginCommandBuffer)
+        resolve_host_function(b,b->instance,"vkBeginCommandBuffer");
+    if(!fn||!st->x[1]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,st->x[0],&hv)||
+       !read_guest_bytes(sp,st->x[1],&gi,sizeof(gi))||
+       gi.sType!=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO||
+       gi.pNext||gi.pInheritanceInfo!=NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    hi=gi; hi.pNext=NULL; hi.pInheritanceInfo=NULL;
+    st->x[0]=(uint64_t)(int64_t)fn((VkCommandBuffer)(uintptr_t)hv,&hi);
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_end_command_buffer(
+    ApexAndroidVulkanBridge *b,A64CpuState *st) {
+    uint64_t hv=0; PFN_vkEndCommandBuffer fn=(PFN_vkEndCommandBuffer)
+        resolve_host_function(b,b->instance,"vkEndCommandBuffer");
+    if(!fn||!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,st->x[0],&hv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    st->x[0]=(uint64_t)(int64_t)fn((VkCommandBuffer)(uintptr_t)hv);
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_reset_command_buffer(
+    ApexAndroidVulkanBridge *b,A64CpuState *st) {
+    uint64_t hv=0; PFN_vkResetCommandBuffer fn=(PFN_vkResetCommandBuffer)
+        resolve_host_function(b,b->instance,"vkResetCommandBuffer");
+    if(!fn||!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,st->x[0],&hv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    st->x[0]=(uint64_t)(int64_t)fn((VkCommandBuffer)(uintptr_t)hv,
+                                  (VkCommandBufferResetFlags)st->x[1]);
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction vulkan_guest_callout(
     A64CpuState *state, ApexGuestAddressSpace *space, void *context) {
     ApexAndroidVulkanCalloutContext *callout =
@@ -1484,6 +1653,13 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
         case APEX_VK_CALLOUT_DESTROY_IMAGE: return callout_destroy_image(bridge,state);
         case APEX_VK_CALLOUT_GET_IMAGE_MEMORY_REQUIREMENTS: return callout_get_image_memory_requirements(bridge,state,space);
         case APEX_VK_CALLOUT_BIND_IMAGE_MEMORY: return callout_bind_image_memory(bridge,state);
+        case APEX_VK_CALLOUT_CREATE_COMMAND_POOL: return callout_create_command_pool(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_COMMAND_POOL: return callout_destroy_command_pool(bridge,state);
+        case APEX_VK_CALLOUT_ALLOCATE_COMMAND_BUFFERS: return callout_allocate_command_buffers(bridge,state,space);
+        case APEX_VK_CALLOUT_FREE_COMMAND_BUFFERS: return callout_free_command_buffers(bridge,state,space);
+        case APEX_VK_CALLOUT_BEGIN_COMMAND_BUFFER: return callout_begin_command_buffer(bridge,state,space);
+        case APEX_VK_CALLOUT_END_COMMAND_BUFFER: return callout_end_command_buffer(bridge,state);
+        case APEX_VK_CALLOUT_RESET_COMMAND_BUFFER: return callout_reset_command_buffer(bridge,state);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }

@@ -13,6 +13,13 @@ static int g_create_called;
 static int g_device_create_called;
 static int g_create_buffer_called;
 static int g_create_image_called;
+static int g_create_command_pool_called;
+static int g_allocate_command_buffers_called;
+static int g_begin_command_buffer_called;
+static const VkCommandPool TEST_COMMAND_POOL =
+    (VkCommandPool)(uintptr_t)UINT64_C(0xAAAA);
+static const VkCommandBuffer TEST_COMMAND_BUFFER =
+    (VkCommandBuffer)(uintptr_t)UINT64_C(0xBBBB);
 static const VkBuffer TEST_BUFFER = (VkBuffer)(uintptr_t)UINT64_C(0x8888);
 static const VkImage TEST_IMAGE = (VkImage)(uintptr_t)UINT64_C(0x9999);
 static int g_allocate_memory_called;
@@ -184,6 +191,33 @@ static void VKAPI_CALL fake_get_image_memory_requirements(VkDevice d,VkImage i,V
 static VkResult VKAPI_CALL fake_bind_image_memory(VkDevice d,VkImage i,VkDeviceMemory m,VkDeviceSize o){
  assert(d==TEST_DEVICE&&i==TEST_IMAGE&&m==TEST_DEVICE_MEMORY&&o==0u);return VK_SUCCESS;}
 
+
+static VkResult VKAPI_CALL fake_create_command_pool(
+    VkDevice d,const VkCommandPoolCreateInfo *i,const VkAllocationCallbacks *a,
+    VkCommandPool *p){
+    assert(d==TEST_DEVICE&&a==NULL&&i&&i->sType==VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
+    assert(i->queueFamilyIndex==0u&&(i->flags&VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT)!=0u);
+    ++g_create_command_pool_called;*p=TEST_COMMAND_POOL;return VK_SUCCESS;}
+static void VKAPI_CALL fake_destroy_command_pool(
+    VkDevice d,VkCommandPool p,const VkAllocationCallbacks *a){
+    assert(d==TEST_DEVICE&&p==TEST_COMMAND_POOL&&a==NULL);}
+static VkResult VKAPI_CALL fake_allocate_command_buffers(
+    VkDevice d,const VkCommandBufferAllocateInfo *i,VkCommandBuffer *out){
+    assert(d==TEST_DEVICE&&i&&i->sType==VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
+    assert(i->commandPool==TEST_COMMAND_POOL&&i->commandBufferCount==1u&&i->level==VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+    ++g_allocate_command_buffers_called;out[0]=TEST_COMMAND_BUFFER;return VK_SUCCESS;}
+static void VKAPI_CALL fake_free_command_buffers(
+    VkDevice d,VkCommandPool p,uint32_t n,const VkCommandBuffer *b){
+    assert(d==TEST_DEVICE&&p==TEST_COMMAND_POOL&&n==1u&&b[0]==TEST_COMMAND_BUFFER);}
+static VkResult VKAPI_CALL fake_begin_command_buffer(
+    VkCommandBuffer b,const VkCommandBufferBeginInfo *i){
+    assert(b==TEST_COMMAND_BUFFER&&i&&i->sType==VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+    assert(i->pNext==NULL&&i->pInheritanceInfo==NULL);++g_begin_command_buffer_called;return VK_SUCCESS;}
+static VkResult VKAPI_CALL fake_end_command_buffer(VkCommandBuffer b){
+    assert(b==TEST_COMMAND_BUFFER);return VK_SUCCESS;}
+static VkResult VKAPI_CALL fake_reset_command_buffer(VkCommandBuffer b,VkCommandBufferResetFlags f){
+    assert(b==TEST_COMMAND_BUFFER&&f==0u);return VK_SUCCESS;}
+
 static void run_callout6(
     ApexGuestCpuRunner *runner, uint64_t address, uint64_t x0,
     uint64_t x1, uint64_t x2, uint64_t x3, uint64_t x4, uint64_t x5) {
@@ -257,6 +291,13 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
     if (strcmp(name, "vkDestroyImage") == 0) return (PFN_vkVoidFunction)fake_destroy_image;
     if (strcmp(name, "vkGetImageMemoryRequirements") == 0) return (PFN_vkVoidFunction)fake_get_image_memory_requirements;
     if (strcmp(name, "vkBindImageMemory") == 0) return (PFN_vkVoidFunction)fake_bind_image_memory;
+    if (strcmp(name, "vkCreateCommandPool") == 0) return (PFN_vkVoidFunction)fake_create_command_pool;
+    if (strcmp(name, "vkDestroyCommandPool") == 0) return (PFN_vkVoidFunction)fake_destroy_command_pool;
+    if (strcmp(name, "vkAllocateCommandBuffers") == 0) return (PFN_vkVoidFunction)fake_allocate_command_buffers;
+    if (strcmp(name, "vkFreeCommandBuffers") == 0) return (PFN_vkVoidFunction)fake_free_command_buffers;
+    if (strcmp(name, "vkBeginCommandBuffer") == 0) return (PFN_vkVoidFunction)fake_begin_command_buffer;
+    if (strcmp(name, "vkEndCommandBuffer") == 0) return (PFN_vkVoidFunction)fake_end_command_buffer;
+    if (strcmp(name, "vkResetCommandBuffer") == 0) return (PFN_vkVoidFunction)fake_reset_command_buffer;
     return NULL;
 }
 
@@ -309,6 +350,16 @@ int main(void) {
     VkDeviceCreateInfo device_info;
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
+    const uint64_t command_pool_info_address = TEST_GUEST_BASE + 0xE00u;
+    const uint64_t command_pool_output_address = TEST_GUEST_BASE + 0xE40u;
+    const uint64_t command_allocate_info_address = TEST_GUEST_BASE + 0xE60u;
+    const uint64_t command_buffer_output_address = TEST_GUEST_BASE + 0xE80u;
+    const uint64_t command_begin_info_address = TEST_GUEST_BASE + 0xEA0u;
+    VkCommandPoolCreateInfo command_pool_info;
+    VkCommandPool command_pool = VK_NULL_HANDLE;
+    VkCommandBufferAllocateInfo command_allocate_info;
+    VkCommandBuffer command_buffer = VK_NULL_HANDLE;
+    VkCommandBufferBeginInfo command_begin_info;
     const uint64_t buffer_info_address = TEST_GUEST_BASE + 0xC00u;
     const uint64_t buffer_output_address = TEST_GUEST_BASE + 0xC40u;
     const uint64_t buffer_requirements_address = TEST_GUEST_BASE + 0xC60u;
@@ -561,6 +612,52 @@ int main(void) {
     assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
     run_callout4(&runner, bridge.guest_addresses[28],
         (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)image, 0u, 0u);
+
+
+    memset(&command_pool_info,0,sizeof(command_pool_info));
+    command_pool_info.sType=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    command_pool_info.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    command_pool_info.queueFamilyIndex=0u;
+    assert(apex_guest_address_space_write(&space,command_pool_info_address,&command_pool_info,sizeof(command_pool_info))==APEX_GUEST_MEMORY_OK);
+    g_create_command_pool_called=0;
+    run_callout4(&runner,bridge.guest_addresses[31],(uint64_t)(uintptr_t)device,command_pool_info_address,0u,command_pool_output_address);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS&&g_create_command_pool_called==1);
+    assert(apex_guest_address_space_read(&space,command_pool_output_address,&command_pool,sizeof(command_pool))==APEX_GUEST_MEMORY_OK);
+    assert((uint64_t)(uintptr_t)command_pool!=(uint64_t)(uintptr_t)TEST_COMMAND_POOL);
+
+    memset(&command_allocate_info,0,sizeof(command_allocate_info));
+    command_allocate_info.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    command_allocate_info.commandPool=command_pool;
+    command_allocate_info.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    command_allocate_info.commandBufferCount=1u;
+    assert(apex_guest_address_space_write(&space,command_allocate_info_address,&command_allocate_info,sizeof(command_allocate_info))==APEX_GUEST_MEMORY_OK);
+    g_allocate_command_buffers_called=0;
+    run_callout4(&runner,bridge.guest_addresses[33],(uint64_t)(uintptr_t)device,command_allocate_info_address,command_buffer_output_address,0u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS&&g_allocate_command_buffers_called==1);
+    assert(apex_guest_address_space_read(&space,command_buffer_output_address,&command_buffer,sizeof(command_buffer))==APEX_GUEST_MEMORY_OK);
+    assert((uint64_t)(uintptr_t)command_buffer!=(uint64_t)(uintptr_t)TEST_COMMAND_BUFFER);
+
+    memset(&command_begin_info,0,sizeof(command_begin_info));
+    command_begin_info.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    assert(apex_guest_address_space_write(&space,command_begin_info_address,&command_begin_info,sizeof(command_begin_info))==APEX_GUEST_MEMORY_OK);
+    g_begin_command_buffer_called=0;
+    run_callout4(&runner,bridge.guest_addresses[35],(uint64_t)(uintptr_t)command_buffer,command_begin_info_address,0u,0u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS&&g_begin_command_buffer_called==1);
+    run_callout4(&runner,bridge.guest_addresses[36],(uint64_t)(uintptr_t)command_buffer,0u,0u,0u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
+    run_callout4(&runner,bridge.guest_addresses[37],(uint64_t)(uintptr_t)command_buffer,0u,0u,0u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
+
+    {
+        uint64_t command_token=(uint64_t)(uintptr_t)command_buffer;
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0xEC0u,
+            &command_token,sizeof(command_token))==APEX_GUEST_MEMORY_OK);
+        run_callout4(&runner,bridge.guest_addresses[34],(uint64_t)(uintptr_t)device,
+            (uint64_t)(uintptr_t)command_pool,1u,TEST_GUEST_BASE+0xEC0u);
+        assert(runner.state.x[0]==0u);
+    }
+    run_callout4(&runner,bridge.guest_addresses[32],(uint64_t)(uintptr_t)device,
+        (uint64_t)(uintptr_t)command_pool,0u,0u);
 
     run_callout6(&runner, bridge.guest_addresses[19],
         (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)memory,
