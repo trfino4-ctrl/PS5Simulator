@@ -192,27 +192,39 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c '
-            # The host job stages this registry as a regular file so the
-            # cross-build does not depend on host-only symlink resolution.
-            test -s graphics/SPIRV-Headers/include/spirv/spir-v.xml
-            # This generated Mesa translation unit references the standard
-            # GL_INVALID_ENUM token without including a GL token header.
-            # Define the Khronos value only for this isolated PS4 cross-build.
-            sed -i "s/-DHAVE_SYSCONF=1/-DHAVE_SYSCONF=1 -DGL_INVALID_ENUM=0x0500/" graphics/opengnm-psbc/config.orbis.mak
-            # OpenOrbis' Ubuntu 20.04 image ships versioned llvm-ar-12, but
-            # the upstream PSBC and Vulkan makefiles request an unversioned
-            # llvm-ar executable. Resolve the real archiver once and pass it
-            # explicitly to both make invocations.
-            AR_BIN="$(command -v llvm-ar || command -v llvm-ar-12 || command -v ar)"
-            test -n "$AR_BIN"
-            echo "Using archiver: $AR_BIN"
-            make -C graphics/opengnm-psbc -f Makefile.orbis -j2 AR="$AR_BIN"
-            test -s graphics/opengnm-psbc/libpsbc.orbis.a
-            make -C graphics/vulkan-ps4 -f Makefile.orbis -j2 AR="$AR_BIN"
-            test -s graphics/vulkan-ps4/libvulkan_ps4.a
-            test -s graphics/vulkan-ps4/libvulkan_ps4.so
-          '
+          # Pin the container entrypoint to Bash and explicitly enter the mounted
+          # TransLayer root. This avoids inherited image entrypoints/workdirs
+          # changing the relative paths used by the upstream Makefiles.
+          docker run --rm \
+            --user root \
+            --entrypoint /bin/bash \
+            --workdir /workspace \
+            --volume "$GITHUB_WORKSPACE/translayer:/workspace" \
+            openorbisofficial/toolchain:latest \
+            -euo pipefail -c '
+              cd /workspace
+              echo "Vulkan build container directory: $(pwd)"
+              test -s /workspace/graphics/SPIRV-Headers/include/spirv/spir-v.xml
+              test -f /workspace/graphics/opengnm-psbc/Makefile.orbis
+              test -f /workspace/graphics/vulkan-ps4/Makefile.orbis
+
+              # This generated Mesa translation unit references the standard
+              # GL_INVALID_ENUM token without including a GL token header.
+              sed -i "s/-DHAVE_SYSCONF=1/-DHAVE_SYSCONF=1 -DGL_INVALID_ENUM=0x0500/" /workspace/graphics/opengnm-psbc/config.orbis.mak
+
+              # Prefer the LLVM archiver supplied by the toolchain. GNU ar is
+              # retained as a fallback because both write standard archives.
+              AR_BIN="$(command -v llvm-ar || command -v llvm-ar-12 || command -v ar)"
+              test -n "$AR_BIN"
+              echo "Using archiver: $AR_BIN"
+
+              make -C /workspace/graphics/opengnm-psbc -f Makefile.orbis -j2 AR="$AR_BIN"
+              test -s /workspace/graphics/opengnm-psbc/libpsbc.orbis.a
+
+              make -C /workspace/graphics/vulkan-ps4 -f Makefile.orbis -j2 AR="$AR_BIN"
+              test -s /workspace/graphics/vulkan-ps4/libvulkan_ps4.a
+              test -s /workspace/graphics/vulkan-ps4/libvulkan_ps4.so
+            '
 
       - name: Build Linux x86-64 packaging utilities
         shell: bash
