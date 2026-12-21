@@ -81,7 +81,6 @@ jobs:
           LDFLAGS=-lm -pthread -ldl
           EOF
 
-          ln -sfn src/compiler/spirv/spir-v.xml translayer/graphics/opengnm-psbc/../SPIRV-Headers/include/spirv/spir-v.xml
           make -C translayer/graphics/opengnm-psbc -j2
           test -x translayer/graphics/opengnm-psbc/opengnm-psbc
 
@@ -100,7 +99,7 @@ jobs:
               stage = data[0x24 + 8]
               assert magic == 0x72646853, f"{name}: GNM shader magic missing"
               assert stage == expected, f"{name}: wrong GNM shader stage {stage}"
-              assert data[0x24 + 0x10 + 0x08 + 4:0x24 + 0x10 + 0x08 + 8] == b"\\xff\\xff\\xff\\xff", f"{name}: shader code offset table is invalid"
+              assert struct.unpack_from("<I", data, 0x24 + 0x10 + 0x08 + 4)[0] == 0xffffffff, f"{name}: shader code offset table is invalid"
               print(f"{name}: {len(data)} bytes, GNM stage {stage}, header valid")
           PY
 
