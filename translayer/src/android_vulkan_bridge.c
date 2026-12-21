@@ -175,6 +175,9 @@ ApexAndroidVulkanStatus apex_android_vulkan_bridge_init(
     if (bridge == NULL || runner == NULL || linker == NULL ||
         !runner->initialized || runner->space == NULL ||
         guest_address_base == 0u || (guest_address_base & 3u) != 0u ||
+        guest_address_base > UINT64_MAX -
+            ((uint64_t)(APEX_ANDROID_VULKAN_CALLOUT_COUNT - 1u) *
+             APEX_ANDROID_VULKAN_CALLOUT_STRIDE) - 4u ||
         host_get_instance_proc_addr == NULL ||
         linker->callout_count > APEX_ANDROID_LINKER_MAX_CALLOUTS ||
         runner->callout_count > APEX_GUEST_CPU_MAX_CALLOUTS)
