@@ -673,6 +673,71 @@ static void test_logical_immediates_jit(void) {
     CHECK(state.nzcv == reference.nzcv && state.x[6] == reference.x[6],
           "ANDS X JIT flags and result match interpreter");
 }
+static void test_bitfield_immediates_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_C(0x8123456789abcdef);
+    state.x[3] = UINT64_C(0x80);
+    state.x[4] = UINT64_C(0x1122334455667788);
+    state.x[5] = UINT64_C(0xaa);
+    state.x[6] = UINT64_C(0x89abcdef);
+    state.x[8] = UINT64_C(0x80);
+    state.x[10] = UINT64_C(0x1b);
+    state.x[11] = UINT64_C(0xdeadbeef);
+    state.x[14] = UINT64_C(0x8123456789abcdef);
+
+    block.count = 8;
+    block.ops[0] = make_op(A64_OP_UBFM, 0, 1, 0, 64, UINT64_MAX,
+                           8, 63, 0xc000);
+    block.ops[0].immediate2 = UINT64_C(0x00ffffffffffffff);
+    block.ops[1] = make_op(A64_OP_SBFM, 2, 3, 0, 64, UINT64_C(0xff),
+                           0, 7, 0xc004);
+    block.ops[1].immediate2 = UINT64_C(0xff);
+    block.ops[2] = make_op(A64_OP_BFM, 4, 5, 0, 64, UINT64_C(0xff00),
+                           56, 7, 0xc008);
+    block.ops[2].immediate2 = UINT64_C(0xffff);
+    block.ops[3] = make_op(A64_OP_UBFM, 7, 6, 0, 32, UINT32_MAX,
+                           8, 31, 0xc00c);
+    block.ops[3].immediate2 = UINT64_C(0x00ffffff);
+    block.ops[4] = make_op(A64_OP_SBFM, 9, 8, 0, 32, UINT64_C(0xff),
+                           0, 7, 0xc010);
+    block.ops[4].immediate2 = UINT64_C(0xff);
+    block.ops[5] = make_op(A64_OP_BFM, 11, 10, 0, 32, UINT64_C(0xf8),
+                           29, 4, 0xc014);
+    block.ops[5].immediate2 = UINT64_C(0xff);
+    block.ops[6] = make_op(A64_OP_UBFM, 12, 14, 0, 64,
+                           UINT64_C(0xffffffffffffff00), 56, 55, 0xc018);
+    block.ops[6].immediate2 = UINT64_MAX;
+    block.ops[7] = make_op(A64_OP_SBFM, 13, 14, 0, 64, UINT64_MAX,
+                           8, 63, 0xc01c);
+    block.ops[7].immediate2 = UINT64_C(0x00ffffffffffffff);
+
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == A64_OK,
+          "bitfield interpreter executes");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "bitfield JIT compiles");
+    CHECK(result == A64_OK, "bitfield JIT returns normally");
+    CHECK(state.x[0] == UINT64_C(0x008123456789abcd) &&
+          state.x[2] == UINT64_C(0xffffffffffffff80) &&
+          state.x[4] == UINT64_C(0x112233445566aa88) &&
+          state.x[7] == UINT64_C(0x0089abcd) &&
+          state.x[9] == UINT64_C(0x00000000ffffff80) &&
+          state.x[11] == UINT64_C(0xdeadbedf) &&
+          state.x[12] == UINT64_C(0x23456789abcdef00) &&
+          state.x[13] == UINT64_C(0xff8123456789abcd),
+          "bitfield JIT computes LSR/SXTB/BFI/LSL/ASR results");
+    CHECK(state.x[0] == reference.x[0] && state.x[2] == reference.x[2] &&
+          state.x[4] == reference.x[4] && state.x[7] == reference.x[7] &&
+          state.x[9] == reference.x[9] && state.x[11] == reference.x[11] &&
+          state.x[12] == reference.x[12] && state.x[13] == reference.x[13],
+          "bitfield JIT matches interpreter state");
+}
 static void test_control_flow(void) {
     A64Block block;
     A64CpuState state;
@@ -841,6 +906,7 @@ int main(void) {
     test_register_offset_load_store_jit();
     test_signed_narrow_loads_jit();
     test_logical_immediates_jit();
+    test_bitfield_immediates_jit();
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
