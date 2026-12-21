@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -365,13 +366,83 @@ ApexGnmStatus apex_gnm_renderer_init(
     return APEX_GNM_OK;
 }
 
+static int min_int(int a, int b) {
+    return a < b ? a : b;
+}
+
+static float min_float(float a, float b) {
+    return a < b ? a : b;
+}
+
+static void set_gnm_viewport(
+    GnmCommandBuffer *command, uint32_t left, uint32_t top,
+    uint32_t right, uint32_t bottom
+) {
+    const int32_t width = (int32_t)(right - left);
+    const int32_t height = (int32_t)(bottom - top);
+    const GnmSetViewportInfo viewport = {
+        .dmin = 0.0f,
+        .dmax = 1.0f,
+        .scale = {
+            (float)width * 0.5f,
+            (float)height * -0.5f,
+            0.5f
+        },
+        .offset = {
+            (float)left + (float)width * 0.5f,
+            (float)top + (float)height * 0.5f,
+            0.5f
+        }
+    };
+    const GnmViewportTransformControl transform = {
+        .scalex = 1,
+        .offsetx = 1,
+        .scaley = 1,
+        .offsety = 1,
+        .scalez = 1,
+        .offsetz = 1,
+        .perspectivedividexy = 0,
+        .perspectivedividez = 0,
+        .invertw = 1
+    };
+
+    gnmDrawCmdSetViewport(command, 0, &viewport);
+    gnmDrawCmdSetViewportTransformControl(command, &transform);
+    gnmDrawCmdSetScreenScissor(
+        command, (int32_t)left, (int32_t)top,
+        (int32_t)right, (int32_t)bottom
+    );
+
+    const int offset_x =
+        min_int(508, (int)floorf(viewport.offset[0] / 16.0f + 0.5f)) & ~0x3;
+    const int offset_y =
+        min_int(508, (int)floorf(viewport.offset[1] / 16.0f + 0.5f)) & ~0x3;
+    const float hw_min = -(float)((1 << 23) - 0) / (float)(1 << 8);
+    const float hw_max = (float)((1 << 23) - 1) / (float)(1 << 8);
+    const float guard_max_x = min_float(
+        hw_max - fabsf(viewport.scale[0]) - viewport.offset[0] + offset_x * 16.0f,
+        -fabsf(viewport.scale[0]) + viewport.offset[0] - offset_x * 16.0f - hw_min
+    );
+    const float guard_max_y = min_float(
+        hw_max - fabsf(viewport.scale[1]) - viewport.offset[1] + offset_y * 16.0f,
+        -fabsf(viewport.scale[1]) + viewport.offset[1] - offset_y * 16.0f - hw_min
+    );
+
+    gnmDrawCmdSetHwScreenOffset(command, offset_x, offset_y);
+    gnmDrawCmdSetGuardBands(
+        command,
+        guard_max_x / fabsf(viewport.scale[0]),
+        guard_max_y / fabsf(viewport.scale[1]),
+        1.0f, 1.0f
+    );
+}
+
 ApexGnmStatus apex_gnm_renderer_draw_triangle(
     uint32_t buffer_index, uint32_t left, uint32_t top,
     uint32_t width, uint32_t height, uint32_t *out_command_bytes
 ) {
     GnmCommandBuffer command;
     GnmPrimitiveSetup primitive_setup;
-    GnmSetViewportInfo viewport;
     void *dcb_addresses[1];
     uint32_t dcb_sizes[1];
     uint32_t command_bytes;
@@ -407,20 +478,7 @@ ApexGnmStatus apex_gnm_renderer_draw_triangle(
     gnmDrawCmdSetPrimitiveSetup(&command, &primitive_setup);
     gnmDrawCmdSetRenderTarget(&command, 0, &g_renderer.targets[buffer_index]);
     gnmDrawCmdSetRenderTargetMask(&command, 0x0f);
-    gnmDrawCmdSetScreenScissor(
-        &command, (int32_t)left, (int32_t)top, (int32_t)right, (int32_t)bottom
-    );
-
-    memset(&viewport, 0, sizeof(viewport));
-    viewport.dmin = 0.0f;
-    viewport.dmax = 1.0f;
-    viewport.scale[0] = (float)width * 0.5f;
-    viewport.scale[1] = (float)height * -0.5f;
-    viewport.scale[2] = 0.5f;
-    viewport.offset[0] = (float)left + (float)width * 0.5f;
-    viewport.offset[1] = (float)top + (float)height * 0.5f;
-    viewport.offset[2] = 0.5f;
-    gnmDrawCmdSetViewport(&command, 0, &viewport);
+    set_gnm_viewport(&command, left, top, right, bottom);
 
     gnmDrawCmdSetVsShader(
         &command, &g_renderer.vertex_shader->registers, 0
