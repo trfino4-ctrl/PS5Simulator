@@ -417,12 +417,12 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     break;
    }
    case A64_OP_LDR:
+   case A64_OP_LDR_SIGNED:
    case A64_OP_STR: {
     size_t off;
     uint64_t base=read_gpr(state,op->rn,64,1), address, writeback=0;
     if (op->shift_type==3) {
      uint64_t index;
-     int signed_offset=(op->condition==6 || op->condition==7);
      if (op->condition==2 || op->condition==6)
       index=read_gpr(state,op->rm,32,0);
      else if (op->condition==3 || op->condition==7)
@@ -432,24 +432,30 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
      if (op->condition==6)
       index=(uint64_t)(int64_t)(int32_t)(uint32_t)index;
      index <<= op->shift_amount;
-     if (signed_offset) {
-      if (!add_signed_address(base,index,&address)) return A64_ERR_MEMORY;
-     } else {
-      if (base>UINT64_MAX-index) return A64_ERR_MEMORY;
-      address=base+index;
-     }
+     /* AArch64 effective-address addition wraps at 64 bits. */
+     address=base+index;
     } else {
      if (op->shift_type>2) return A64_ERR_INTERNAL;
      if (op->shift_type==2) {
-     address=base;
-     if (!add_signed_address(base,op->immediate,&writeback)) return A64_ERR_MEMORY;
-    } else {
-     if (!add_signed_address(base,op->immediate,&address)) return A64_ERR_MEMORY;
-     writeback=address;
+      address=base;
+      if (!add_signed_address(base,op->immediate,&writeback)) return A64_ERR_MEMORY;
+     } else {
+      if (!add_signed_address(base,op->immediate,&address)) return A64_ERR_MEMORY;
+      writeback=address;
      }
     }
     if (!memory_range(memory,address,op->width,&off)) return A64_ERR_MEMORY;
-    if (op->opcode==A64_OP_LDR) {
+    if (op->opcode==A64_OP_LDR_SIGNED) {
+     if ((op->width!=1 && op->width!=2 && op->width!=4) ||
+         (op->result_width!=32 && op->result_width!=64) ||
+         (op->width==4 && op->result_width==32))
+      return A64_ERR_INTERNAL;
+     result=read_memory_le(memory->data+off,op->width);
+     if (op->width==1) result=(uint64_t)(int64_t)(int8_t)result;
+     else if (op->width==2) result=(uint64_t)(int64_t)(int16_t)result;
+     else result=(uint64_t)(int64_t)(int32_t)result;
+     write_gpr(state,op->rd,op->result_width,0,result);
+    } else if (op->opcode==A64_OP_LDR) {
      result=read_memory_le(memory->data+off,op->width);
      write_gpr(state,op->rd,op->width==8?64:32,0,result);
     } else {
@@ -535,7 +541,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
-  "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR"
+  "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
