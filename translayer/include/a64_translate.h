@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 #define A64_MAX_BLOCK_OPS 64
-#define A64_SUPPORTED_OP_COUNT 30
+#define A64_SUPPORTED_OP_COUNT 31
 typedef enum {
  A64_OK=0, A64_ERR_ARGUMENT=-1, A64_ERR_SHORT_INSTRUCTION=-2,
  A64_ERR_UNSUPPORTED=-3, A64_ERR_BLOCK_FULL=-4, A64_ERR_MEMORY=-5,
@@ -19,7 +19,7 @@ typedef enum {
  A64_OP_CBZ, A64_OP_CBNZ, A64_OP_B, A64_OP_BL, A64_OP_RET,
  A64_OP_ADDS_IMM, A64_OP_SUBS_IMM, A64_OP_ADDS_REG, A64_OP_SUBS_REG, A64_OP_B_COND,
  A64_OP_ADR, A64_OP_ADRP, A64_OP_MOVN, A64_OP_LDP, A64_OP_STP,
- A64_OP_LDR_LITERAL, A64_OP_BR, A64_OP_BLR
+ A64_OP_LDR_LITERAL, A64_OP_BR, A64_OP_BLR, A64_OP_LDR_SIGNED
 } A64IROpcode;
 typedef struct { uint64_t x[31]; uint64_t sp; uint64_t pc; uint32_t nzcv; } A64CpuState;
 typedef struct { uint8_t *data; uint64_t guest_base; size_t size; } A64Memory;
@@ -30,6 +30,7 @@ typedef struct {
   * and shift_amount is the optional scale (0 to log2(access width)).
   */
  uint8_t opcode, rd, rn, rm, width, shift_type, shift_amount, condition;
+ uint8_t result_width; /* destination width for sign-extending loads: 32 or 64 */
  uint64_t immediate, pc;
  uint32_t raw_instruction;
 } A64IROp;
