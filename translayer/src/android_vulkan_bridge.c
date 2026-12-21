@@ -1364,7 +1364,8 @@ static ApexGuestCpuCalloutAction callout_create_image(
     if(r==VK_SUCCESS&&!find_or_add_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,
        (uint64_t)(uintptr_t)host,st->x[0],&guest)){
         PFN_vkDestroyImage d=(PFN_vkDestroyImage)resolve_host_function(b,b->instance,"vkDestroyImage");
-        if(d)d((VkDevice)(uintptr_t)dv,host,NULL); return APEX_GUEST_CPU_CALLOUT_ERROR;
+        if (d != NULL) d((VkDevice)(uintptr_t)dv, host, NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
     }
     if(!write_guest_bytes(sp,st->x[3],&guest,sizeof(guest))){
         if(r==VK_SUCCESS){PFN_vkDestroyImage d=(PFN_vkDestroyImage)resolve_host_function(b,b->instance,"vkDestroyImage");
