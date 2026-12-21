@@ -76,6 +76,35 @@ static void test_arithmetic_and_move_wide(void) {
           jit_state.x[2] == ir_state.x[2], "JIT agrees with IR interpreter");
 }
 
+static void test_add_sub_register_operations(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = 15;
+    state.x[2] = 7;
+    state.x[5] = 9;
+    state.x[6] = 3;
+    block.count = 3;
+    block.ops[0] = make_op(A64_OP_ADD_REG, 0, 1, 2, 64, 0, 0, 0, 0x1800);
+    block.ops[1] = make_op(A64_OP_SUB_REG, 3, 1, 2, 64, 0, 0, 0, 0x1804);
+    block.ops[2] = make_op(A64_OP_ADD_REG, 4, 5, 6, 32, 0, 0, 1, 0x1808);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == A64_OK,
+          "register arithmetic reference executes");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "register arithmetic JIT compiles");
+    CHECK(result == A64_OK, "register arithmetic JIT returns normally");
+    CHECK(state.x[0] == 22, "native ADD X result");
+    CHECK(state.x[3] == 8, "native SUB X result");
+    CHECK(state.x[4] == 15, "native shifted ADD W result");
+    CHECK(state.x[0] == reference.x[0] && state.x[3] == reference.x[3] &&
+          state.x[4] == reference.x[4], "register arithmetic JIT matches IR");
+}
+
 static void test_logical_register_operations(void) {
     A64Block block;
     A64CpuState state;
@@ -203,6 +232,7 @@ static void test_rejects_unsupported_and_invalid(void) {
 
 int main(void) {
     test_arithmetic_and_move_wide();
+    test_add_sub_register_operations();
     test_logical_register_operations();
     test_shifted_logical_and_zero_register();
     test_memory_load_store_and_bounds();
