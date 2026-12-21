@@ -742,10 +742,6 @@ static void draw_analyzer(const AppState *app) {
         draw_text("BOOT WILL STOP SAFELY WHEN AN EXECUTION COMPONENT IS MISSING.",
                   410, 960, 1, C_MUTED);
     }
-    draw_text(app->runtime_configured ?
-              "RUNTIME METADATA LOADED; NATIVE APP EXECUTION PENDING." :
-              "VALID MANIFEST REQUIRED; NATIVE APP EXECUTION PENDING.",
-              1030, 960, 1, C_YELLOW);
 }
 
 static void draw_settings(int controller_connected) {
