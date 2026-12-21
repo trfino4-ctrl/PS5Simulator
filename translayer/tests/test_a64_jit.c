@@ -503,6 +503,105 @@ static void test_register_offset_load_store_jit(void) {
     CHECK(result == A64_ERR_MEMORY,
           "out-of-range register-offset JIT fails through guest bounds check");
 }
+static void test_signed_narrow_loads_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    uint8_t bytes[256];
+    uint8_t reference_bytes[256];
+    A64Memory memory;
+    A64Memory reference_memory;
+    int result = -99;
+
+    memset(bytes, 0, sizeof(bytes));
+    memory.data = bytes;
+    memory.guest_base = UINT64_C(0x5000);
+    memory.size = sizeof(bytes);
+    bytes[8] = 0x80;
+    bytes[20] = 0xfe;
+    put_test_le(bytes + 38, UINT16_C(0x8001), 2);
+    put_test_le(bytes + 50, UINT16_C(0x8002), 2);
+    put_test_le(bytes + 76, UINT32_C(0x80000001), 4);
+    bytes[96] = 0x7f;
+    put_test_le(bytes + 114, UINT16_C(0xfffe), 2);
+    put_test_le(bytes + 128, UINT32_C(0x80000007), 4);
+    bytes[152] = 0x80;
+    put_test_le(bytes + 164, UINT16_C(0x8005), 2);
+    put_test_le(bytes + 184, UINT32_C(0x80000009), 4);
+    memcpy(reference_bytes, bytes, sizeof(bytes));
+    reference_memory.data = reference_bytes;
+    reference_memory.guest_base = memory.guest_base;
+    reference_memory.size = memory.size;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_C(0x5000);
+    state.x[3] = UINT64_C(0x5010);
+    state.x[5] = UINT64_C(0x5020);
+    state.x[7] = UINT64_C(0x5030);
+    state.x[9] = UINT64_C(0x5040);
+    state.x[11] = UINT64_C(0x5090); state.x[12] = 8;
+    state.x[14] = UINT64_C(0x50a0); state.x[15] = 4;
+    state.x[17] = UINT64_C(0x50b0); state.x[18] = 2;
+    state.x[20] = UINT64_C(0x5061);
+    state.x[22] = UINT64_C(0x5070);
+    state.x[24] = UINT64_C(0x5080);
+
+    block.count = 11;
+    block.ops[0] = make_op(A64_OP_LDR_SIGNED, 0, 1, 0, 1, 8, 0, 0, 0x9000);
+    block.ops[0].result_width = 64; /* LDRSB X */
+    block.ops[1] = make_op(A64_OP_LDR_SIGNED, 2, 3, 0, 1, 4, 0, 0, 0x9004);
+    block.ops[1].result_width = 32; /* LDRSB W */
+    block.ops[2] = make_op(A64_OP_LDR_SIGNED, 4, 5, 0, 2, 6, 0, 0, 0x9008);
+    block.ops[2].result_width = 64; /* LDRSH X */
+    block.ops[3] = make_op(A64_OP_LDR_SIGNED, 6, 7, 0, 2, 2, 0, 0, 0x900c);
+    block.ops[3].result_width = 32; /* LDRSH W */
+    block.ops[4] = make_op(A64_OP_LDR_SIGNED, 8, 9, 0, 4, 12, 0, 0, 0x9010);
+    block.ops[4].result_width = 64; /* LDRSW X */
+    block.ops[5] = make_op(A64_OP_LDR_SIGNED, 10, 11, 12, 1, 0, 3, 0, 0x9014);
+    block.ops[5].condition = 7; block.ops[5].result_width = 64; /* SXTX */
+    block.ops[6] = make_op(A64_OP_LDR_SIGNED, 13, 14, 15, 2, 0, 3, 0, 0x9018);
+    block.ops[6].condition = 3; block.ops[6].result_width = 32; /* UXTX */
+    block.ops[7] = make_op(A64_OP_LDR_SIGNED, 16, 17, 18, 4, 0, 3, 2, 0x901c);
+    block.ops[7].condition = 3; block.ops[7].result_width = 64; /* UXTX #2 */
+    block.ops[8] = make_op(A64_OP_LDR_SIGNED, 19, 20, 0, 1,
+                           (uint64_t)(int64_t)-1, 0, 0, 0x9020);
+    block.ops[8].result_width = 64; /* LDURSB */
+    block.ops[9] = make_op(A64_OP_LDR_SIGNED, 21, 22, 0, 2, 2, 1, 0, 0x9024);
+    block.ops[9].result_width = 64; /* pre-index LDRSH */
+    block.ops[10] = make_op(A64_OP_LDR_SIGNED, 23, 24, 0, 4, 4, 2, 0, 0x9028);
+    block.ops[10].result_width = 64; /* post-index LDRSW */
+
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &reference_memory) == A64_OK,
+          "signed narrow-load interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "signed narrow-load JIT compiles");
+    CHECK(result == A64_OK, "signed narrow-load JIT returns normally");
+    CHECK(state.x[0] == UINT64_C(0xffffffffffffff80) &&
+          state.x[2] == UINT64_C(0x00000000fffffffe) &&
+          state.x[4] == UINT64_C(0xffffffffffff8001) &&
+          state.x[6] == UINT64_C(0x00000000ffff8002) &&
+          state.x[8] == UINT64_C(0xffffffff80000001) &&
+          state.x[10] == UINT64_C(0xffffffffffffff80) &&
+          state.x[13] == UINT64_C(0x00000000ffff8005) &&
+          state.x[16] == UINT64_C(0xffffffff80000009) &&
+          state.x[19] == UINT64_C(0x7f) &&
+          state.x[21] == UINT64_C(0xfffffffffffffffe) &&
+          state.x[23] == UINT64_C(0xffffffff80000007),
+          "JIT sign-extends byte, halfword and word loads correctly");
+    CHECK(state.x[22] == UINT64_C(0x5072) &&
+          state.x[24] == UINT64_C(0x5084),
+          "signed pre/post-index loads update base registers");
+    CHECK(state.x[0] == reference.x[0] && state.x[2] == reference.x[2] &&
+          state.x[4] == reference.x[4] && state.x[6] == reference.x[6] &&
+          state.x[8] == reference.x[8] && state.x[10] == reference.x[10] &&
+          state.x[13] == reference.x[13] && state.x[16] == reference.x[16] &&
+          state.x[19] == reference.x[19] && state.x[21] == reference.x[21] &&
+          state.x[22] == reference.x[22] && state.x[23] == reference.x[23] &&
+          state.x[24] == reference.x[24],
+          "signed narrow-load JIT state matches interpreter");
+}
 static void test_control_flow(void) {
     A64Block block;
     A64CpuState state;
@@ -669,6 +768,7 @@ int main(void) {
     test_single_load_store_indexed_jit();
     test_literal_load_and_indirect_branch_jit();
     test_register_offset_load_store_jit();
+    test_signed_narrow_loads_jit();
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
