@@ -1,4 +1,5 @@
 #include "android_native_loader.h"
+#include "guest_memory.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -197,6 +198,67 @@ static void test_cross_module_symbol_relocations(void) {
     assert(map.module_count == 0u);
 }
 
+static void test_loaded_pt_load_segments_bind_to_a64_memory(void) {
+    ApexAndroidNativeLoadMap map;
+    ApexGuestAddressSpace address_space;
+    A64Memory memory;
+    A64CpuState cpu;
+    A64Block block;
+    const ApexAndroidLoadedNativeModule *root;
+    uint64_t address, stored = 0u;
+
+    clear_modules();
+    write_module("build/native_map/libroot.so", 1);
+    write_module("build/native_map/libprovider.so", 0);
+    memset(&map, 0, sizeof(map));
+    apex_guest_address_space_init(&address_space);
+    assert(apex_android_native_load_map_create(
+        "build/native_map", "libroot.so", UINT64_C(0x2000000000), &map) ==
+        APEX_NATIVE_LOAD_OK);
+    assert(apex_android_native_load_map_map_guest(&map, &address_space) ==
+           APEX_NATIVE_LOAD_OK);
+    assert(address_space.region_count == 2u);
+
+    root = &map.modules[map.root_module_index];
+    address = root->guest_start + UINT64_C(0x650);
+    assert(apex_guest_address_space_check(&address_space, root->guest_start,
+        4u, APEX_GUEST_MEM_EXEC) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_check(&address_space, address, 8u,
+        APEX_GUEST_MEM_READ | APEX_GUEST_MEM_WRITE) ==
+        APEX_GUEST_MEMORY_OK);
+
+    apex_guest_address_space_bind_a64(&address_space, &memory);
+    memset(&cpu, 0, sizeof(cpu));
+    cpu.sp = address;
+    cpu.x[0] = UINT64_C(0xa55aa55adeadbeef);
+    memset(&block, 0, sizeof(block));
+    block.count = 2u;
+    block.ops[0].opcode = A64_OP_STR;
+    block.ops[0].rd = 0u;
+    block.ops[0].rn = 31u;
+    block.ops[0].width = 8u;
+    block.ops[0].pc = UINT64_C(0x8000);
+    block.ops[1].opcode = A64_OP_LDR;
+    block.ops[1].rd = 1u;
+    block.ops[1].rn = 31u;
+    block.ops[1].width = 8u;
+    block.ops[1].pc = UINT64_C(0x8004);
+    assert(a64_execute_block(&block, &cpu, &memory) == 0);
+    assert(cpu.x[1] == cpu.x[0]);
+    assert(apex_guest_address_space_read(&address_space, address, &stored,
+        sizeof(stored)) == APEX_GUEST_MEMORY_OK);
+    assert(stored == cpu.x[0]);
+
+    assert(apex_android_native_load_map_unmap_guest(&map, &address_space) ==
+           APEX_NATIVE_LOAD_OK);
+    assert(address_space.region_count == 0u);
+    assert(apex_guest_address_space_check(&address_space, address, 8u,
+        APEX_GUEST_MEM_READ) == APEX_GUEST_MEMORY_ERR_NOT_FOUND);
+
+    apex_guest_address_space_reset(&address_space);
+    apex_android_native_load_map_destroy(&map);
+}
+
 static void test_missing_dependency_is_not_mapped(void) {
     ApexAndroidNativeLoadMap map;
     uint8_t file_bytes[FILE_SIZE];
@@ -249,6 +311,7 @@ int main(void) {
            access("build/native_map", F_OK) == 0);
 
     test_cross_module_symbol_relocations();
+    test_loaded_pt_load_segments_bind_to_a64_memory();
     clear_modules();
     test_missing_dependency_is_not_mapped();
     clear_modules();
