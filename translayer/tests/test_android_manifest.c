@@ -1,4 +1,5 @@
 #include "android_manifest.h"
+#include "android_runtime.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -158,8 +159,10 @@ static size_t build_manifest(Buffer *b, uint32_t min_sdk, uint32_t target_sdk,
                        (uint32_t)(sizeof(strings) / sizeof(strings[0])));
     append_start_element(b, 0u, manifest_names, manifest_types,
                          manifest_values, 2u);
-    append_start_element(b, 4u, sdk_names, sdk_types, sdk_values, 2u);
-    append_end_element(b, 4u);
+    if (min_sdk != 0u || target_sdk != 0u) {
+        append_start_element(b, 4u, sdk_names, sdk_types, sdk_values, 2u);
+        append_end_element(b, 4u);
+    }
     append_start_element(b, 7u, NULL, NULL, NULL, 0u);
     append_start_element(b, 8u, activity_name, activity_type,
                          activity_value, 1u);
@@ -213,10 +216,42 @@ static void test_sdk_version_values(void) {
     assert(!info.has_native_activity);
 }
 
+
+static void test_manifest_runtime_integration(void) {
+    Buffer b;
+    ApexAndroidRuntime runtime;
+    size_t size;
+
+    size = build_manifest(&b, 23u, 35u, 1);
+    assert(apex_android_runtime_init_from_manifest(&runtime, b.data, size) ==
+           APEX_ANDROID_OK);
+    assert(runtime.state == APEX_ANDROID_STATE_CONFIGURED);
+    assert(strcmp(runtime.package_name, "com.apex.payback") == 0);
+    assert(runtime.min_sdk == 23u && runtime.target_sdk == 35u);
+    assert(runtime.manifest.has_native_activity);
+    assert(strcmp(runtime.manifest.main_activity,
+                  "android.app.NativeActivity") == 0);
+
+    /* Match Android's documented defaults when <uses-sdk> is absent. */
+    size = build_manifest(&b, 0u, 0u, 0);
+    assert(apex_android_runtime_init_from_manifest(&runtime, b.data, size) ==
+           APEX_ANDROID_OK);
+    assert(runtime.min_sdk == 1u && runtime.target_sdk == 1u);
+    assert(!runtime.manifest.has_min_sdk);
+    assert(!runtime.manifest.has_target_sdk);
+
+    /* Invalid input clears the partially prepared session and fails closed. */
+    assert(apex_android_runtime_init_from_manifest(&runtime, b.data, 7u) ==
+           APEX_ANDROID_ERR_METADATA);
+    assert(runtime.state == APEX_ANDROID_STATE_UNINITIALIZED);
+    assert(runtime.package_name[0] == '\0');
+}
+
 int main(void) {
     test_utf8_manifest_metadata();
     test_missing_and_malformed_data();
     test_sdk_version_values();
+    test_manifest_runtime_integration();
     puts("APEX Android binary manifest parser tests: PASS");
     return 0;
 }

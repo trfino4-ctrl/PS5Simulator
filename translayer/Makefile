@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.5.5
+VERSION     := 0.5.6
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -59,8 +59,8 @@ $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni
 $(HOST_RUNTIME_TEST): src/android_runtime.c src/android_jni.c tests/test_android_runtime.c include/android_runtime.h include/android_jni.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_runtime.c src/android_jni.c tests/test_android_runtime.c -o $@
 
-$(HOST_MANIFEST_TEST): src/android_manifest.c tests/test_android_manifest.c include/android_manifest.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_manifest.c tests/test_android_manifest.c -o $@
+$(HOST_MANIFEST_TEST): src/android_manifest.c src/android_runtime.c src/android_jni.c tests/test_android_manifest.c include/android_manifest.h include/android_runtime.h include/android_jni.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_manifest.c src/android_runtime.c src/android_jni.c tests/test_android_manifest.c -o $@
 
 test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST)
 	./$(HOST_TRANSLATE_TEST)

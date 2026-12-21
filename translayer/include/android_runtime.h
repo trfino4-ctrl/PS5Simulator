@@ -2,6 +2,8 @@
 #define APEX_ANDROID_RUNTIME_H
 
 #include "android_jni.h"
+#include "android_manifest.h"
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -59,10 +61,14 @@ typedef struct {
     int32_t failure_code;
     char package_name[APEX_ANDROID_PACKAGE_NAME_CAPACITY];
     ApexJniRegistry jni_registry;
+    ApexManifestInfo manifest;
 } ApexAndroidRuntime;
 
 ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,
     const ApexAndroidRuntimeConfig *config);
+ApexAndroidStatus apex_android_runtime_init_from_manifest(
+    ApexAndroidRuntime *runtime, const uint8_t *manifest_data,
+    size_t manifest_size);
 ApexAndroidStatus apex_android_runtime_begin_native_load(
     ApexAndroidRuntime *runtime);
 ApexAndroidStatus apex_android_runtime_finish_native_load(

@@ -76,6 +76,35 @@ ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,
     return APEX_ANDROID_OK;
 }
 
+
+ApexAndroidStatus apex_android_runtime_init_from_manifest(
+    ApexAndroidRuntime *runtime, const uint8_t *manifest_data,
+    size_t manifest_size) {
+    ApexManifestInfo manifest;
+    ApexAndroidRuntimeConfig config;
+    ApexAndroidStatus status;
+    ApexManifestStatus manifest_status;
+
+    if (runtime == NULL || manifest_data == NULL)
+        return APEX_ANDROID_ERR_ARGUMENT;
+
+    apex_android_runtime_reset(runtime);
+    manifest_status = apex_manifest_parse(manifest_data, manifest_size,
+                                          &manifest);
+    if (manifest_status != APEX_MANIFEST_OK)
+        return APEX_ANDROID_ERR_METADATA;
+
+    config.package_name = manifest.package_name;
+    config.min_sdk = manifest.has_min_sdk ? manifest.min_sdk : 1u;
+    config.target_sdk = manifest.has_target_sdk ?
+                        manifest.target_sdk : config.min_sdk;
+
+    status = apex_android_runtime_init(runtime, &config);
+    if (status != APEX_ANDROID_OK) return status;
+    runtime->manifest = manifest;
+    return APEX_ANDROID_OK;
+}
+
 ApexAndroidStatus apex_android_runtime_begin_native_load(
     ApexAndroidRuntime *runtime) {
     if (runtime == NULL) return APEX_ANDROID_ERR_ARGUMENT;
