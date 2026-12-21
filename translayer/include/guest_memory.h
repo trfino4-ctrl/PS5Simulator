@@ -42,6 +42,7 @@ typedef struct {
  */
 typedef struct {
     uint32_t region_count;
+    uint64_t code_generation;
     ApexGuestMemoryRegion regions[APEX_GUEST_MEMORY_MAX_REGIONS];
 } ApexGuestAddressSpace;
 
@@ -55,6 +56,9 @@ ApexGuestMemoryStatus apex_guest_address_space_unmap(
 ApexGuestMemoryStatus apex_guest_address_space_check(
     const ApexGuestAddressSpace *space, uint64_t guest_address,
     size_t size, uint8_t required_permissions);
+ApexGuestMemoryStatus apex_guest_address_space_fetch(
+    const ApexGuestAddressSpace *space, uint64_t guest_address,
+    void *destination, size_t capacity, size_t *out_read);
 ApexGuestMemoryStatus apex_guest_address_space_read(
     const ApexGuestAddressSpace *space, uint64_t guest_address,
     void *destination, size_t size);
