@@ -100,6 +100,18 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   op->immediate=pc+(uint64_t)(signed_imm*4);
   return A64_OK;
  }
+ /* CBZ/CBNZ: signed imm19 scaled by four; Rt==31 is XZR/WZR. */
+ if ((insn & UINT32_C(0x7e000000)) == UINT32_C(0x34000000)) {
+  uint32_t imm19=(insn>>5)&UINT32_C(0x7ffff);
+  int64_t signed_imm=(imm19&UINT32_C(0x40000))
+      ? (int64_t)imm19-INT64_C(0x80000) : (int64_t)imm19;
+  op->opcode=((insn>>24)&1u)?A64_OP_CBNZ:A64_OP_CBZ;
+  op->width=(insn>>31)?64:32;
+  op->rn=(uint8_t)(insn&31u);
+  op->immediate=pc+(uint64_t)(signed_imm*4);
+  return A64_OK;
+ }
+
  if ((insn & UINT32_C(0xfffffc1f))==UINT32_C(0xd65f0000)) {
   op->opcode=A64_OP_RET; op->rn=(uint8_t)((insn>>5)&31u); op->width=64;
   return A64_OK;
@@ -123,7 +135,8 @@ A64Status a64_translate_block(const uint8_t *code, size_t code_size,
    out->error_pc=pc; out->error_instruction=load_u32_le(code+offset); return status;
   }
   out->ops[out->count++]=op; offset+=4; out->next_pc=guest_pc+offset;
-  if (op.opcode==A64_OP_B || op.opcode==A64_OP_BL || op.opcode==A64_OP_RET) {
+  if (op.opcode==A64_OP_B || op.opcode==A64_OP_BL || op.opcode==A64_OP_RET ||
+      op.opcode==A64_OP_CBZ || op.opcode==A64_OP_CBNZ) {
    out->terminal=1; break;
   }
  }
@@ -202,6 +215,13 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     }
     break;
    }
+   case A64_OP_CBZ:
+   case A64_OP_CBNZ:
+    left=read_gpr(state,op->rn,op->width,0);
+    if ((op->opcode==A64_OP_CBZ && left==0) ||
+        (op->opcode==A64_OP_CBNZ && left!=0))
+     state->pc=op->immediate;
+    return 1;
    case A64_OP_B: state->pc=op->immediate; return 1;
    case A64_OP_BL: state->x[30]=op->pc+4; state->pc=op->immediate; return 1;
    case A64_OP_RET: state->pc=read_gpr(state,op->rn,64,0); return 1;
@@ -214,7 +234,7 @@ unsigned a64_engine_supported_instruction_count(void) { return A64_SUPPORTED_OP_
 const char *a64_ir_opcode_name(A64IROpcode opcode) {
  static const char *names[A64_SUPPORTED_OP_COUNT]={
   "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
-  "AND","ORR","EOR","LDR","STR","B","BL","RET"
+  "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
