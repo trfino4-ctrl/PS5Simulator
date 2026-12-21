@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define FIXTURE_ROOT "build/apex_asset_fixture"
 #define FIXTURE_SUBDIR FIXTURE_ROOT "/textures"
