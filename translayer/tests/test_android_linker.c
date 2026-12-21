@@ -5,7 +5,7 @@
 
 #define FILE_SIZE 0x700u
 #define DYNAMIC_OFFSET 0x180u
-#define HASH_OFFSET 0x280u
+#define HASH_OFFSET 0x2c0u
 #define SYMBOL_OFFSET 0x300u
 #define STRING_OFFSET 0x360u
 #define VERSION_OFFSET 0x3a0u
