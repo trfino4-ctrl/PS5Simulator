@@ -22,8 +22,9 @@ typedef enum {
 /*
  * Bounded symbol scope for already staged AArch64 ELF modules.
  * File buffers are borrowed and must outlive the registration.
- * Only unversioned, global/default-or-protected exports are resolved.
- * Versioned imports fail closed until DT_VERDEF support is implemented.
+ * Global/default-or-protected exports are resolved by symbol and, when
+ * requested, by DT_VERNEED/DT_VERDEF version name and provider SONAME.
+ * This registry does not load DT_NEEDED dependencies or execute constructors.
  */
 typedef struct {
     const uint8_t *file;
