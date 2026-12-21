@@ -219,12 +219,10 @@ jobs:
               echo "Using archiver: $AR_BIN"
 
               # OpenOrbis' kernel headers use the BSD u_short/u_int aliases.
-              # Include sys/types.h before libkernel.h so the aliases are visible.
-              SYNC_SRC=/workspace/graphics/vulkan-ps4/src/vk_ps4_sync.c
-              if ! grep -Fq 'OpenOrbis BSD typedefs' "$SYNC_SRC"; then
-                sed -i '/#include <orbis\/libkernel.h>/i #include <sys/types.h> /* OpenOrbis BSD typedefs */' "$SYNC_SRC"
-              fi
-              grep -B1 -F '#include <orbis/libkernel.h>' "$SYNC_SRC" | grep -q 'OpenOrbis BSD typedefs'
+              # Force-include sys/types.h via the target flags instead of editing
+              # a source file path that differs across upstream revisions.
+              sed -i '/^ARCHFLAGS :=/s/$/ -include sys\/types.h/' /workspace/graphics/vulkan-ps4/Makefile.orbis
+              grep -Fq -- '-include sys/types.h' /workspace/graphics/vulkan-ps4/Makefile.orbis
 
               make -C /workspace/graphics/opengnm-psbc -f Makefile.orbis -j2 AR="$AR_BIN"
               test -s /workspace/graphics/opengnm-psbc/libpsbc.orbis.a
