@@ -3,6 +3,7 @@ TITLE       := APEX TransLayer
 VERSION     := 0.7.25
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
+RUNTIME_MODULE_DIR ?= $(TOOLCHAIN)/bin/data/modules
 
 TOOLCHAIN   := $(OO_PS4_TOOLCHAIN)
 PLATFORM    ?= linux
@@ -215,8 +216,18 @@ sce_sys/icon0.png: package-assets/icon0.png
 	mkdir -p sce_sys
 	cp $< $@
 
-pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb
-	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
+sce_module/libc.prx: $(RUNTIME_MODULE_DIR)/libc.prx
+	mkdir -p sce_module
+	test -s $<
+	cp $< $@
+
+sce_module/libSceFios2.prx: $(RUNTIME_MODULE_DIR)/libSceFios2.prx
+	mkdir -p sce_module
+	test -s $<
+	cp $< $@
+
+pkg.gp4: eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb
+	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BINDIR)/PkgTool.Core pkg_build $< .
@@ -224,4 +235,4 @@ $(CONTENT_ID).pkg: pkg.gp4
 pkg: $(CONTENT_ID).pkg
 
 clean:
-	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.spv assets/shaders/triangle.frag.spv assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(CONTENT_ID).pkg
+	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.spv assets/shaders/triangle.frag.spv assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(CONTENT_ID).pkg
