@@ -157,7 +157,7 @@ static ApexAndroidVulkanStatus register_bridge_callouts(
 
     for (i = 0u; i < APEX_ANDROID_VULKAN_CALLOUT_COUNT; ++i) {
         if (apex_android_linker_add_callout(
-                bridge->linker, "libvulkan.so", g_callout_names[i], NULL,
+                bridge->linker, "libvulkan.so", g_callout_names[i], "",
                 bridge->guest_addresses[i]) != APEX_LINKER_OK) {
             /* The linker is an owned staging object; fail closed. */
             return APEX_ANDROID_VULKAN_ERR_LINKER;
