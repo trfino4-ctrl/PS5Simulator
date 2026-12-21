@@ -425,6 +425,78 @@ static void test_literal_load_and_indirect_branch_jit(void) {
           "unmapped literal JIT returns guest memory error safely");
 }
 
+static void test_register_offset_load_store_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    uint8_t bytes[128];
+    uint8_t reference_bytes[128];
+    A64Memory memory;
+    A64Memory reference_memory;
+    int result = -99;
+
+    memset(bytes, 0, sizeof(bytes));
+    memory.data = bytes;
+    memory.guest_base = UINT64_C(0x4000);
+    memory.size = sizeof(bytes);
+    put_test_le(bytes + 8, UINT64_C(0x1111222233334444), 8);
+    put_test_le(bytes + 32, UINT64_C(0x2222333344445555), 8);
+    put_test_le(bytes + 60, UINT32_C(0xaabbccdd), 4);
+    put_test_le(bytes + 48, UINT64_C(0x3333444455556666), 8);
+    memcpy(reference_bytes, bytes, sizeof(bytes));
+    reference_memory.data = reference_bytes;
+    reference_memory.guest_base = memory.guest_base;
+    reference_memory.size = memory.size;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_C(0x4000); state.x[2] = 8;
+    state.x[4] = UINT64_C(0x4010); state.x[5] = 2;
+    state.x[7] = UINT64_C(0x4030); state.x[8] = 3;
+    state.x[10] = UINT64_C(0x4040); state.x[11] = UINT64_C(0xfffffffe);
+    state.x[12] = UINT64_C(0x4444555566667777);
+    state.x[13] = UINT64_C(0x4050); state.x[14] = 8;
+
+    block.count = 5;
+    block.ops[0] = make_op(A64_OP_LDR, 0, 1, 2, 8, 0, 3, 0, 0x8000);
+    block.ops[0].condition = 3; /* UXTX */
+    block.ops[1] = make_op(A64_OP_LDR, 3, 4, 5, 8, 0, 3, 3, 0x8004);
+    block.ops[1].condition = 3; /* UXTX / LSL #3 */
+    block.ops[2] = make_op(A64_OP_LDR, 6, 7, 8, 4, 0, 3, 2, 0x8008);
+    block.ops[2].condition = 2; /* UXTW #2 */
+    block.ops[3] = make_op(A64_OP_LDR, 9, 10, 11, 8, 0, 3, 3, 0x800c);
+    block.ops[3].condition = 6; /* SXTW #3 */
+    block.ops[4] = make_op(A64_OP_STR, 12, 13, 14, 8, 0, 3, 0, 0x8010);
+    block.ops[4].condition = 3; /* UXTX */
+
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &reference_memory) == A64_OK,
+          "register-offset interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "register-offset JIT compiles");
+    CHECK(result == A64_OK, "register-offset JIT returns normally");
+    CHECK(state.x[0] == UINT64_C(0x1111222233334444) &&
+          state.x[3] == UINT64_C(0x2222333344445555) &&
+          state.x[6] == UINT64_C(0xaabbccdd) &&
+          state.x[9] == UINT64_C(0x3333444455556666),
+          "register-offset JIT loads all expected values");
+    CHECK(state.x[0] == reference.x[0] && state.x[3] == reference.x[3] &&
+          state.x[6] == reference.x[6] && state.x[9] == reference.x[9],
+          "register-offset loads match interpreter");
+    CHECK(memcmp(bytes, reference_bytes, sizeof(bytes)) == 0,
+          "register-offset store matches interpreter memory");
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_C(0x4078); state.x[2] = 8;
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDR, 0, 1, 2, 8, 0, 3, 0, 0x8100);
+    block.ops[0].condition = 3;
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "out-of-range register-offset JIT compiles");
+    CHECK(result == A64_ERR_MEMORY,
+          "out-of-range register-offset JIT fails through guest bounds check");
+}
 static void test_control_flow(void) {
     A64Block block;
     A64CpuState state;
@@ -590,6 +662,7 @@ int main(void) {
     test_ldp_stp_pair_jit();
     test_single_load_store_indexed_jit();
     test_literal_load_and_indirect_branch_jit();
+    test_register_offset_load_store_jit();
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
