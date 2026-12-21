@@ -305,6 +305,95 @@ static void test_register_offset_load_store(void){
  CHECK(a64_execute_block(&block,&cpu,&memory)==A64_ERR_MEMORY,
        "register-offset out-of-range load is rejected");
 }
+static void test_signed_narrow_loads(void){
+ const uint32_t code[]={
+  UINT32_C(0x39802020), /* LDRSB X0,[X1,#8] */
+  UINT32_C(0x39c01062), /* LDRSB W2,[X3,#4] */
+  UINT32_C(0x79800ca4), /* LDRSH X4,[X5,#6] */
+  UINT32_C(0x79c004e6), /* LDRSH W6,[X7,#2] */
+  UINT32_C(0xb9800d28), /* LDRSW X8,[X9,#12] */
+  UINT32_C(0x38ace96a), /* LDRSB X10,[X11,X12,SXTX] */
+  UINT32_C(0x78ef69cd), /* LDRSH W13,[X14,X15] */
+  UINT32_C(0xb8b27a30), /* LDRSW X16,[X17,X18,LSL #2] */
+  UINT32_C(0x389ff293), /* LDURSB X19,[X20,#-1] */
+  UINT32_C(0x78802ed5), /* LDRSH X21,[X22,#2]! */
+  UINT32_C(0xb8804717)  /* LDRSW X23,[X24],#4 */
+ };
+ A64Block block;A64CpuState cpu;uint8_t bytes[256];A64Memory memory;
+ memset(bytes,0,sizeof(bytes));
+ memory.data=bytes;memory.guest_base=UINT64_C(0x5000);memory.size=sizeof(bytes);
+ bytes[8]=0x80;bytes[20]=0xfe;
+ put32(bytes+38,UINT32_C(0x00008001));
+ put32(bytes+50,UINT32_C(0x00008002));
+ put32(bytes+76,UINT32_C(0x80000001));
+ bytes[96]=0x7f;
+ put32(bytes+114,UINT32_C(0x0000fffe));
+ put32(bytes+128,UINT32_C(0x80000007));
+ bytes[152]=0x80;
+ put32(bytes+164,UINT32_C(0x00008005));
+ put32(bytes+184,UINT32_C(0x80000009));
+
+ memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=UINT64_C(0x5000);
+ cpu.x[3]=UINT64_C(0x5010);
+ cpu.x[5]=UINT64_C(0x5020);
+ cpu.x[7]=UINT64_C(0x5030);
+ cpu.x[9]=UINT64_C(0x5040);
+ cpu.x[11]=UINT64_C(0x5090);cpu.x[12]=8;
+ cpu.x[14]=UINT64_C(0x50a0);cpu.x[15]=4;
+ cpu.x[17]=UINT64_C(0x50b0);cpu.x[18]=2;
+ cpu.x[20]=UINT64_C(0x5061);
+ cpu.x[22]=UINT64_C(0x5070);
+ cpu.x[24]=UINT64_C(0x5080);
+
+ CHECK(translate_words(code,11,UINT64_C(0x9000),&block)==A64_OK,
+       "LDRSB/LDRSH/LDRSW instructions translate");
+ CHECK(block.count==11,"signed narrow-load block keeps all addressing forms");
+ CHECK(block.ops[0].opcode==A64_OP_LDR_SIGNED &&
+       block.ops[0].width==1 && block.ops[0].result_width==64,
+       "LDRSB X metadata records byte source and X destination");
+ CHECK(block.ops[1].result_width==32,
+       "LDRSB W metadata records W destination");
+ CHECK(block.ops[4].width==4 && block.ops[4].result_width==64,
+       "LDRSW metadata records signed 32-to-64-bit load");
+ CHECK(block.ops[8].shift_type==0 &&
+       (int64_t)block.ops[8].immediate==-1,
+       "LDURSB retains negative unscaled offset");
+ CHECK(block.ops[9].shift_type==1 && block.ops[10].shift_type==2,
+       "signed pre-index and post-index modes are decoded");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,
+       "signed narrow-load interpreter executes");
+ CHECK(cpu.x[0]==UINT64_C(0xffffffffffffff80),
+       "LDRSB X sign-extends byte to 64 bits");
+ CHECK(cpu.x[2]==UINT64_C(0x00000000fffffffe),
+       "LDRSB W sign-extends byte to 32 bits then zero-extends W");
+ CHECK(cpu.x[4]==UINT64_C(0xffffffffffff8001),
+       "LDRSH X sign-extends halfword to 64 bits");
+ CHECK(cpu.x[6]==UINT64_C(0x00000000ffff8002),
+       "LDRSH W sign-extends halfword to 32 bits");
+ CHECK(cpu.x[8]==UINT64_C(0xffffffff80000001),
+       "LDRSW X sign-extends word to 64 bits");
+ CHECK(cpu.x[10]==UINT64_C(0xffffffffffffff80),
+       "register-offset LDRSB sign-extends with SXTX index");
+ CHECK(cpu.x[13]==UINT64_C(0x00000000ffff8005),
+       "register-offset LDRSH W sign-extends to W width");
+ CHECK(cpu.x[16]==UINT64_C(0xffffffff80000009),
+       "register-offset LDRSW scales index and sign-extends");
+ CHECK(cpu.x[19]==UINT64_C(0x7f),
+       "LDURSB reads through negative unscaled displacement");
+ CHECK(cpu.x[21]==UINT64_C(0xfffffffffffffffe) &&
+       cpu.x[22]==UINT64_C(0x5072),
+       "pre-index LDRSH sign-extends and writes back base");
+ CHECK(cpu.x[23]==UINT64_C(0xffffffff80000007) &&
+       cpu.x[24]==UINT64_C(0x5084),
+       "post-index LDRSW sign-extends and writes back base");
+
+ {
+  const uint32_t invalid[]={UINT32_C(0xb9c00d28)}; /* reserved LDRSW W form */
+  CHECK(translate_words(invalid,1,UINT64_C(0xa000),&block)==A64_ERR_UNSUPPORTED,
+        "reserved signed-load destination width is rejected");
+ }
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -320,7 +409,7 @@ int main(void){
  test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();
  test_literal_load_and_indirect_branches();test_register_offset_load_store();
- test_error_reporting();
+ test_signed_narrow_loads();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
