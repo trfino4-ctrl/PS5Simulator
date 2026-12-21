@@ -21,6 +21,12 @@ static int g_cmd_draw_indexed_called;
 static int g_cmd_viewport_called;
 static int g_cmd_scissor_called;
 static int g_queue_submit_called;
+static int g_shader_module_created;
+static int g_descriptor_layout_created;
+static int g_pipeline_layout_created;
+static const VkShaderModule TEST_SHADER_MODULE = (VkShaderModule)(uintptr_t)UINT64_C(0xABCD);
+static const VkDescriptorSetLayout TEST_DESCRIPTOR_LAYOUT = (VkDescriptorSetLayout)(uintptr_t)UINT64_C(0xBCDE);
+static const VkPipelineLayout TEST_PIPELINE_LAYOUT = (VkPipelineLayout)(uintptr_t)UINT64_C(0xCDEF);
 static const VkCommandPool TEST_COMMAND_POOL =
     (VkCommandPool)(uintptr_t)UINT64_C(0xAAAA);
 static const VkCommandBuffer TEST_COMMAND_BUFFER =
@@ -172,6 +178,51 @@ static VkResult VKAPI_CALL fake_invalidate_mapped_memory_ranges(
     return VK_SUCCESS;
 }
 
+
+
+static VkResult VKAPI_CALL fake_create_shader_module(
+    VkDevice d, const VkShaderModuleCreateInfo *i,
+    const VkAllocationCallbacks *a, VkShaderModule *out) {
+    assert(d == TEST_DEVICE && a == NULL && i != NULL);
+    assert(i->sType == VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
+    assert(i->codeSize == 4u && i->pCode != NULL);
+    assert(((const uint32_t *)i->pCode)[0] == UINT32_C(0x07230203));
+    ++g_shader_module_created; *out = TEST_SHADER_MODULE; return VK_SUCCESS;
+}
+static void VKAPI_CALL fake_destroy_shader_module(
+    VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a) {
+    assert(d == TEST_DEVICE && m == TEST_SHADER_MODULE && a == NULL);
+}
+static VkResult VKAPI_CALL fake_create_descriptor_set_layout(
+    VkDevice d, const VkDescriptorSetLayoutCreateInfo *i,
+    const VkAllocationCallbacks *a, VkDescriptorSetLayout *out) {
+    assert(d == TEST_DEVICE && a == NULL && i != NULL);
+    assert(i->sType == VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
+    assert(i->bindingCount == 1u && i->pBindings != NULL);
+    assert(i->pBindings[0].binding == 0u &&
+           i->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
+           i->pBindings[0].descriptorCount == 1u &&
+           i->pBindings[0].pImmutableSamplers == NULL);
+    ++g_descriptor_layout_created; *out = TEST_DESCRIPTOR_LAYOUT; return VK_SUCCESS;
+}
+static void VKAPI_CALL fake_destroy_descriptor_set_layout(
+    VkDevice d, VkDescriptorSetLayout l, const VkAllocationCallbacks *a) {
+    assert(d == TEST_DEVICE && l == TEST_DESCRIPTOR_LAYOUT && a == NULL);
+}
+static VkResult VKAPI_CALL fake_create_pipeline_layout(
+    VkDevice d, const VkPipelineLayoutCreateInfo *i,
+    const VkAllocationCallbacks *a, VkPipelineLayout *out) {
+    assert(d == TEST_DEVICE && a == NULL && i != NULL);
+    assert(i->sType == VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+    assert(i->setLayoutCount == 1u && i->pSetLayouts != NULL);
+    assert(i->pSetLayouts[0] == TEST_DESCRIPTOR_LAYOUT);
+    assert(i->pushConstantRangeCount == 0u);
+    ++g_pipeline_layout_created; *out = TEST_PIPELINE_LAYOUT; return VK_SUCCESS;
+}
+static void VKAPI_CALL fake_destroy_pipeline_layout(
+    VkDevice d, VkPipelineLayout l, const VkAllocationCallbacks *a) {
+    assert(d == TEST_DEVICE && l == TEST_PIPELINE_LAYOUT && a == NULL);
+}
 
 static VkResult VKAPI_CALL fake_create_buffer(VkDevice d,const VkBufferCreateInfo *i,
  const VkAllocationCallbacks *a,VkBuffer *b){
@@ -339,6 +390,12 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
     if (strcmp(name, "vkCmdSetViewport") == 0) return (PFN_vkVoidFunction)fake_cmd_set_viewport;
     if (strcmp(name, "vkCmdSetScissor") == 0) return (PFN_vkVoidFunction)fake_cmd_set_scissor;
     if (strcmp(name, "vkQueueSubmit") == 0) return (PFN_vkVoidFunction)fake_queue_submit;
+    if (strcmp(name, "vkCreateShaderModule") == 0) return (PFN_vkVoidFunction)fake_create_shader_module;
+    if (strcmp(name, "vkDestroyShaderModule") == 0) return (PFN_vkVoidFunction)fake_destroy_shader_module;
+    if (strcmp(name, "vkCreateDescriptorSetLayout") == 0) return (PFN_vkVoidFunction)fake_create_descriptor_set_layout;
+    if (strcmp(name, "vkDestroyDescriptorSetLayout") == 0) return (PFN_vkVoidFunction)fake_destroy_descriptor_set_layout;
+    if (strcmp(name, "vkCreatePipelineLayout") == 0) return (PFN_vkVoidFunction)fake_create_pipeline_layout;
+    if (strcmp(name, "vkDestroyPipelineLayout") == 0) return (PFN_vkVoidFunction)fake_destroy_pipeline_layout;
     return NULL;
 }
 
@@ -356,7 +413,7 @@ static void run_callout(
 }
 
 int main(void) {
-    uint8_t guest_memory[4096];
+    uint8_t guest_memory[8192];
     ApexGuestAddressSpace space;
     ApexGuestCpuRunner runner;
     ApexAndroidLinker linker;
@@ -428,6 +485,24 @@ int main(void) {
     VkMappedMemoryRange mapped_range;
     uint64_t mapped_guest_pointer = 0u;
     const uint8_t changed_bytes[4] = {0xA1u, 0xB2u, 0xC3u, 0xD4u};
+    const uint64_t shader_info_addr = TEST_GUEST_BASE + 0x1100u;
+    const uint64_t shader_code_addr = TEST_GUEST_BASE + 0x1140u;
+    const uint64_t shader_out_addr = TEST_GUEST_BASE + 0x1180u;
+    const uint64_t descriptor_info_addr = TEST_GUEST_BASE + 0x1200u;
+    const uint64_t descriptor_binding_addr = TEST_GUEST_BASE + 0x1240u;
+    const uint64_t descriptor_out_addr = TEST_GUEST_BASE + 0x1280u;
+    const uint64_t pipeline_info_addr = TEST_GUEST_BASE + 0x1300u;
+    const uint64_t pipeline_layout_array_addr = TEST_GUEST_BASE + 0x1340u;
+    const uint64_t pipeline_out_addr = TEST_GUEST_BASE + 0x1380u;
+    const uint32_t shader_magic = UINT32_C(0x07230203);
+    VkShaderModuleCreateInfo shader_info;
+    VkShaderModule shader_module = VK_NULL_HANDLE;
+    VkDescriptorSetLayoutCreateInfo descriptor_info;
+    VkDescriptorSetLayoutBinding descriptor_binding;
+    VkDescriptorSetLayout descriptor_layout = VK_NULL_HANDLE;
+    VkPipelineLayoutCreateInfo pipeline_info;
+    VkDescriptorSetLayout guest_layout_array[1];
+    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
 
     memset(guest_memory, 0, sizeof(guest_memory));
     memset(&initial_state, 0, sizeof(initial_state));
@@ -785,6 +860,78 @@ int main(void) {
     assert(apex_guest_address_space_write(
         &space, device_wait_name_address, device_wait_name,
         sizeof(device_wait_name)) == APEX_GUEST_MEMORY_OK);
+
+    /* Shader code and nested descriptor/pipeline layout arrays are marshalled
+       from guest memory; returned handles remain opaque and device-owned. */
+    memset(&shader_info, 0, sizeof(shader_info));
+    shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    shader_info.codeSize = sizeof(shader_magic);
+    shader_info.pCode = (const uint32_t *)(uintptr_t)shader_code_addr;
+    assert(apex_guest_address_space_write(&space, shader_code_addr,
+        &shader_magic, sizeof(shader_magic)) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_write(&space, shader_info_addr,
+        &shader_info, sizeof(shader_info)) == APEX_GUEST_MEMORY_OK);
+    g_shader_module_created = 0;
+    run_callout4(&runner, bridge.guest_addresses[43],
+        (uint64_t)(uintptr_t)device, shader_info_addr, 0u, shader_out_addr);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+    assert(g_shader_module_created == 1);
+    assert(apex_guest_address_space_read(&space, shader_out_addr,
+        &shader_module, sizeof(shader_module)) == APEX_GUEST_MEMORY_OK);
+    assert((uint64_t)(uintptr_t)shader_module !=
+           (uint64_t)(uintptr_t)TEST_SHADER_MODULE);
+    run_callout4(&runner, bridge.guest_addresses[44],
+        (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)shader_module, 0u, 0u);
+    assert(runner.state.x[0] == 0u);
+
+    memset(&descriptor_binding, 0, sizeof(descriptor_binding));
+    descriptor_binding.binding = 0u;
+    descriptor_binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    descriptor_binding.descriptorCount = 1u;
+    descriptor_binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    assert(apex_guest_address_space_write(&space, descriptor_binding_addr,
+        &descriptor_binding, sizeof(descriptor_binding)) == APEX_GUEST_MEMORY_OK);
+    memset(&descriptor_info, 0, sizeof(descriptor_info));
+    descriptor_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    descriptor_info.bindingCount = 1u;
+    descriptor_info.pBindings = (const VkDescriptorSetLayoutBinding *)(uintptr_t)descriptor_binding_addr;
+    assert(apex_guest_address_space_write(&space, descriptor_info_addr,
+        &descriptor_info, sizeof(descriptor_info)) == APEX_GUEST_MEMORY_OK);
+    g_descriptor_layout_created = 0;
+    run_callout4(&runner, bridge.guest_addresses[45],
+        (uint64_t)(uintptr_t)device, descriptor_info_addr, 0u, descriptor_out_addr);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+    assert(g_descriptor_layout_created == 1);
+    assert(apex_guest_address_space_read(&space, descriptor_out_addr,
+        &descriptor_layout, sizeof(descriptor_layout)) == APEX_GUEST_MEMORY_OK);
+    assert((uint64_t)(uintptr_t)descriptor_layout !=
+           (uint64_t)(uintptr_t)TEST_DESCRIPTOR_LAYOUT);
+
+    guest_layout_array[0] = descriptor_layout;
+    assert(apex_guest_address_space_write(&space, pipeline_layout_array_addr,
+        guest_layout_array, sizeof(guest_layout_array)) == APEX_GUEST_MEMORY_OK);
+    memset(&pipeline_info, 0, sizeof(pipeline_info));
+    pipeline_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipeline_info.setLayoutCount = 1u;
+    pipeline_info.pSetLayouts = (const VkDescriptorSetLayout *)(uintptr_t)pipeline_layout_array_addr;
+    assert(apex_guest_address_space_write(&space, pipeline_info_addr,
+        &pipeline_info, sizeof(pipeline_info)) == APEX_GUEST_MEMORY_OK);
+    g_pipeline_layout_created = 0;
+    run_callout4(&runner, bridge.guest_addresses[47],
+        (uint64_t)(uintptr_t)device, pipeline_info_addr, 0u, pipeline_out_addr);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+    assert(g_pipeline_layout_created == 1);
+    assert(apex_guest_address_space_read(&space, pipeline_out_addr,
+        &pipeline_layout, sizeof(pipeline_layout)) == APEX_GUEST_MEMORY_OK);
+    assert((uint64_t)(uintptr_t)pipeline_layout !=
+           (uint64_t)(uintptr_t)TEST_PIPELINE_LAYOUT);
+    run_callout4(&runner, bridge.guest_addresses[48],
+        (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)pipeline_layout, 0u, 0u);
+    assert(runner.state.x[0] == 0u);
+    run_callout4(&runner, bridge.guest_addresses[46],
+        (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)descriptor_layout, 0u, 0u);
+    assert(runner.state.x[0] == 0u);
+
     run_callout(&runner, bridge.guest_addresses[16],
         (uint64_t)(uintptr_t)device, device_wait_name_address, 0u);
     assert(runner.state.x[0] == bridge.guest_addresses[14]);
