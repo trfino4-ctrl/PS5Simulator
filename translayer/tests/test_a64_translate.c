@@ -26,6 +26,19 @@ static void test_movz_movk(void){
  CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,"MOVZ/MOVK executes");
  CHECK(cpu.x[5]==UINT64_C(0x12345678),"MOVK replaces selected 16-bit lane");
 }
+static void test_add_sub_register(void){
+ const uint32_t code[]={UINT32_C(0x8b020020),UINT32_C(0xcb020023),
+                        UINT32_C(0x0b0604a4)};
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=15;cpu.x[2]=7;cpu.x[5]=9;cpu.x[6]=3;
+ CHECK(translate_words(code,3,0x2800,&block)==A64_OK,
+       "ADD/SUB shifted-register translates");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "ADD/SUB shifted-register executes");
+ CHECK(cpu.x[0]==22,"ADD X0, X1, X2");
+ CHECK(cpu.x[3]==8,"SUB X3, X1, X2");
+ CHECK(cpu.x[4]==15,"ADD W4, W5, W6, LSL #1 zero extends");
+}
 static void test_logical_ops(void){
  const uint32_t code[]={UINT32_C(0x8a020020),UINT32_C(0xaa010003),UINT32_C(0xca010004)};
  A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
@@ -70,7 +83,7 @@ static void test_error_reporting(void){
        "truncated instruction rejected");
 }
 int main(void){
- test_add_sub_and_w_zero_extension();test_movz_movk();test_logical_ops();
+ test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
