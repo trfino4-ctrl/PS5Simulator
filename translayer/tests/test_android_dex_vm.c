@@ -174,11 +174,11 @@ static void test_real_code_item_decode_and_execute(void) {
 }
 
 static void test_code_item_rejects_bad_ranges_and_handlers(void) {
-    uint8_t dex[64] = {0};
+    uint8_t dex[160] = {0};
     uint32_t registers[1] = {0u};
     ApexAndroidDexCodeItemInfo info;
     ApexAndroidDexVmResult result;
-    const uint32_t code_off = 16u;
+    const uint32_t code_off = 112u;
 
     put16(dex + code_off, 1u);
     put32(dex + code_off + 12u, 2u);
