@@ -300,6 +300,113 @@ failed:
     return status;
 }
 
+static ApexAndroidNativeLoadStatus guest_memory_status_to_loader(
+    ApexGuestMemoryStatus status) {
+    if (status == APEX_GUEST_MEMORY_ERR_LIMIT)
+        return APEX_NATIVE_LOAD_ERR_LIMIT;
+    if (status == APEX_GUEST_MEMORY_ERR_ARGUMENT ||
+        status == APEX_GUEST_MEMORY_ERR_RANGE)
+        return APEX_NATIVE_LOAD_ERR_ARGUMENT;
+    return APEX_NATIVE_LOAD_ERR_MEMORY;
+}
+
+ApexAndroidNativeLoadStatus apex_android_native_load_map_map_guest(
+    const ApexAndroidNativeLoadMap *map, ApexGuestAddressSpace *space) {
+    uint64_t mapped_base[APEX_GUEST_MEMORY_MAX_REGIONS];
+    size_t mapped_size[APEX_GUEST_MEMORY_MAX_REGIONS];
+    uint32_t mapped_count = 0u, i, j;
+    if (map == NULL || space == NULL || map->module_count == 0u ||
+        map->module_count > APEX_ANDROID_DEPS_MAX_MODULES)
+        return APEX_NATIVE_LOAD_ERR_ARGUMENT;
+
+    for (i = 0u; i < map->module_count; ++i) {
+        const ApexAndroidLoadedNativeModule *module = &map->modules[i];
+        if (module->image_bytes == NULL || module->image_size == 0u ||
+            module->elf.segment_count == 0u ||
+            module->elf.segment_count > APEX_ELF_MAX_SEGMENTS)
+            goto invalid_module;
+
+        for (j = 0u; j < module->elf.segment_count; ++j) {
+            const ApexElfSegment *segment = &module->elf.segments[j];
+            uint64_t image_offset = segment->virtual_address -
+                                    module->elf.min_vaddr;
+            uint64_t guest_address;
+            uint8_t permissions = 0u;
+            ApexGuestMemoryStatus memory_status;
+
+            if ((segment->flags & 4u) != 0u)
+                permissions |= APEX_GUEST_MEM_READ;
+            if ((segment->flags & 2u) != 0u)
+                permissions |= APEX_GUEST_MEM_WRITE;
+            if ((segment->flags & 1u) != 0u)
+                permissions |= APEX_GUEST_MEM_EXEC;
+            if (permissions == 0u || segment->memory_size == 0u ||
+                segment->memory_size > (uint64_t)SIZE_MAX ||
+                image_offset > module->image_size ||
+                segment->memory_size >
+                    (uint64_t)module->image_size - image_offset ||
+                segment->virtual_address > UINT64_MAX - module->load_bias ||
+                mapped_count >= APEX_GUEST_MEMORY_MAX_REGIONS)
+                goto invalid_module;
+
+            guest_address = module->load_bias + segment->virtual_address;
+            memory_status = apex_guest_address_space_map(
+                space, guest_address, (size_t)segment->memory_size,
+                module->image_bytes + (size_t)image_offset, permissions);
+            if (memory_status != APEX_GUEST_MEMORY_OK) {
+                while (mapped_count != 0u) {
+                    --mapped_count;
+                    (void)apex_guest_address_space_unmap(
+                        space, mapped_base[mapped_count],
+                        mapped_size[mapped_count]);
+                }
+                return guest_memory_status_to_loader(memory_status);
+            }
+            mapped_base[mapped_count] = guest_address;
+            mapped_size[mapped_count] = (size_t)segment->memory_size;
+            ++mapped_count;
+        }
+    }
+    return APEX_NATIVE_LOAD_OK;
+
+invalid_module:
+    while (mapped_count != 0u) {
+        --mapped_count;
+        (void)apex_guest_address_space_unmap(
+            space, mapped_base[mapped_count], mapped_size[mapped_count]);
+    }
+    return APEX_NATIVE_LOAD_ERR_ELF;
+}
+
+ApexAndroidNativeLoadStatus apex_android_native_load_map_unmap_guest(
+    const ApexAndroidNativeLoadMap *map, ApexGuestAddressSpace *space) {
+    uint32_t i, j, removed = 0u;
+    if (map == NULL || space == NULL || map->module_count == 0u ||
+        map->module_count > APEX_ANDROID_DEPS_MAX_MODULES)
+        return APEX_NATIVE_LOAD_ERR_ARGUMENT;
+    for (i = 0u; i < map->module_count; ++i) {
+        const ApexAndroidLoadedNativeModule *module = &map->modules[i];
+        for (j = 0u; j < module->elf.segment_count; ++j) {
+            const ApexElfSegment *segment = &module->elf.segments[j];
+            ApexGuestMemoryStatus memory_status;
+            uint64_t guest_address;
+            if (segment->virtual_address > UINT64_MAX - module->load_bias ||
+                segment->memory_size > (uint64_t)SIZE_MAX)
+                return APEX_NATIVE_LOAD_ERR_ELF;
+            guest_address = module->load_bias + segment->virtual_address;
+            memory_status = apex_guest_address_space_unmap(
+                space, guest_address, (size_t)segment->memory_size);
+            if (memory_status == APEX_GUEST_MEMORY_OK) {
+                ++removed;
+            } else if (memory_status != APEX_GUEST_MEMORY_ERR_NOT_FOUND) {
+                return guest_memory_status_to_loader(memory_status);
+            }
+        }
+    }
+    return removed != 0u ? APEX_NATIVE_LOAD_OK :
+                           APEX_NATIVE_LOAD_ERR_MEMORY;
+}
+
 const ApexAndroidLoadedNativeModule *apex_android_native_load_map_find(
     const ApexAndroidNativeLoadMap *map, const char *soname) {
     uint32_t i;
