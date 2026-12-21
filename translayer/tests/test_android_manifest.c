@@ -29,10 +29,6 @@ static void put_u32(uint8_t *p, uint32_t value) {
     p[3] = (uint8_t)(value >> 24);
 }
 
-static size_t align4(size_t value) {
-    return (value + 3u) & ~(size_t)3u;
-}
-
 static void append_u8(Buffer *b, uint8_t value) {
     assert(b->size < sizeof(b->data));
     b->data[b->size++] = value;

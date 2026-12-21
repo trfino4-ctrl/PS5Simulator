@@ -246,15 +246,6 @@ static ApexManifestStatus pool_string(const AxmlStringPool *pool,
     return APEX_MANIFEST_OK;
 }
 
-static ApexManifestStatus get_string_if_present(const AxmlStringPool *pool,
-    uint32_t index, char *out, size_t capacity) {
-    if (index == AXML_NO_INDEX) {
-        if (capacity > 0u) out[0] = '\0';
-        return APEX_MANIFEST_OK;
-    }
-    return pool_string(pool, index, out, capacity);
-}
-
 static int parse_decimal(const char *text, uint32_t *out_value) {
     uint64_t value = 0;
     size_t i = 0;
