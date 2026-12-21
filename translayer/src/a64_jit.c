@@ -299,6 +299,22 @@ static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     int post_index = op->opcode != A64_OP_LDR_LITERAL && op->shift_type == 2;
     if (op->opcode == A64_OP_LDR_LITERAL) {
         emit_movabs_rax(w, op->immediate);
+    } else if (op->shift_type == 3) {
+        int signed_offset = op->condition == 6 || op->condition == 7;
+        emit_guest_read(w, op->rn, 64, 1, X_RAX);
+        emit_guest_read(w, op->rm,
+                        (op->condition == 2 || op->condition == 6) ? 32 : 64,
+                        0, X_RCX);
+        if (op->condition == 6) {
+            emit_u8(w, 0x48); emit_u8(w, 0x63); emit_u8(w, 0xc9); /* movsxd rcx,ecx */
+        }
+        if (op->shift_amount != 0) {
+            emit_u8(w, 0x48); emit_u8(w, 0xc1); emit_u8(w, 0xe1);
+            emit_u8(w, op->shift_amount); /* shl rcx,scale */
+        }
+        emit_u8(w, 0x48); emit_u8(w, 0x01); emit_u8(w, 0xc8); /* add rax,rcx */
+        if (!signed_offset)
+            emit_jump_if(w, 0x2); /* unsigned effective-address overflow */
     } else {
         emit_guest_read(w, op->rn, 64, 1, X_RAX);
         if (post_index) {
@@ -372,7 +388,8 @@ static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     }
 
     /* Apply writeback only after successful memory access. */
-    if (op->opcode != A64_OP_LDR_LITERAL && op->shift_type != 0) {
+    if (op->opcode != A64_OP_LDR_LITERAL &&
+        (op->shift_type == 1 || op->shift_type == 2)) {
         emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xd0); /* rax = rdx */
         emit_guest_write_rax(w, op->rn, 1);
     }
@@ -639,11 +656,18 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 break;
             case A64_OP_LDR:
             case A64_OP_STR:
-                if ((op->width != 1 && op->width != 2 &&
-                     op->width != 4 && op->width != 8) ||
-                    op->shift_type > 2 ||
-                    (op->shift_type != 0 && op->rn != 31 && op->rn == op->rd))
+                if (op->width != 1 && op->width != 2 &&
+                    op->width != 4 && op->width != 8)
                     return A64_JIT_ERR_UNSUPPORTED;
+                if (op->shift_type == 3) {
+                    if ((op->condition != 2 && op->condition != 3 &&
+                         op->condition != 6 && op->condition != 7) ||
+                        op->shift_amount > 3)
+                        return A64_JIT_ERR_UNSUPPORTED;
+                } else if (op->shift_type > 2 ||
+                           (op->shift_type != 0 && op->rn != 31 && op->rn == op->rd)) {
+                    return A64_JIT_ERR_UNSUPPORTED;
+                }
                 emit_memory_access(w, op);
                 break;
             case A64_OP_CBZ:
