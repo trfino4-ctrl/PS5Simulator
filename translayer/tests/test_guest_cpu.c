@@ -133,6 +133,37 @@ static void test_budget_and_code_generation_invalidation(void) {
     apex_guest_address_space_reset(&space);
 }
 
+static void test_self_branch_is_bounded_by_instruction_budget(void) {
+    ApexGuestAddressSpace space;
+    ApexGuestCpuRunner runner;
+    ApexGuestCpuStats stats;
+    A64CpuState initial;
+    uint8_t code[16];
+    const uint64_t code_base = UINT64_C(0xa0000000);
+
+    memset(code, 0, sizeof(code));
+    put32(code, 0x14000000u); /* B . */
+    memset(&initial, 0, sizeof(initial));
+    initial.pc = code_base;
+
+    apex_guest_address_space_init(&space);
+    assert(apex_guest_address_space_map(&space, code_base, sizeof(code), code,
+        APEX_GUEST_MEM_READ | APEX_GUEST_MEM_EXEC) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_cpu_runner_init(&runner, &space, &initial, 0u) ==
+           APEX_GUEST_CPU_OK);
+
+    assert(apex_guest_cpu_run(&runner, 5u, &stats) ==
+           APEX_GUEST_CPU_BUDGET_EXHAUSTED);
+    assert(runner.state.pc == code_base);
+    assert(stats.instructions_executed == 5u);
+    assert(stats.blocks_executed == 5u);
+    assert(stats.cache_misses == 1u);
+    assert(stats.cache_hits == 4u);
+
+    apex_guest_cpu_runner_destroy(&runner);
+    apex_guest_address_space_reset(&space);
+}
+
 static void test_unsupported_instruction_fails_explicitly(void) {
     ApexGuestAddressSpace space;
     ApexGuestCpuRunner runner;
@@ -164,6 +195,7 @@ int main(void) {
     test_register_only_block_uses_jit();
     test_memory_block_runs_through_checked_interpreter();
     test_budget_and_code_generation_invalidation();
+    test_self_branch_is_bounded_by_instruction_budget();
     test_unsupported_instruction_fails_explicitly();
     puts("AArch64 guest CPU dispatcher: all tests passed");
     return 0;
