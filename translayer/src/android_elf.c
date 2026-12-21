@@ -648,6 +648,32 @@ static ApexElfStatus get_version(const uint8_t *f,size_t n,
     }
     return APEX_ELF_ERR_FORMAT;
 }
+static ApexElfStatus get_definition_version(const uint8_t *f,size_t n,
+ const ApexElfInfo *info,uint16_t wanted,char *version,size_t vcap) {
+    uint64_t cur=info->verdef_vaddr;uint32_t i;
+    if(wanted<=1u)return APEX_ELF_OK;
+    if(!info->has_verdef)return APEX_ELF_ERR_FORMAT;
+    for(i=0;i<info->verdef_count;i++) {
+        uint8_t vd[20];uint16_t ndx,cnt;uint32_t auxoff,next;uint64_t aux;
+        if(!read_virtual(f,n,info,cur,vd,20))return APEX_ELF_ERR_RANGE;
+        if(read_u16(vd)!=1u)return APEX_ELF_ERR_FORMAT;
+        ndx=(uint16_t)(read_u16(vd+4)&0x7fffu);
+        cnt=read_u16(vd+6);auxoff=read_u32(vd+12);next=read_u32(vd+16);
+        if(!cnt||cnt>ELF_MAX_VERNAUX||!auxoff||cur>UINT64_MAX-auxoff)
+            return APEX_ELF_ERR_FORMAT;
+        aux=cur+auxoff;
+        if(ndx==wanted) {
+            uint8_t va[8];
+            if(!read_virtual(f,n,info,aux,va,8))return APEX_ELF_ERR_RANGE;
+            return dynstr_sized(f,n,info,read_u32(va),version,vcap);
+        }
+        if(i+1u<info->verdef_count) {
+            if(!next||cur>UINT64_MAX-next)return APEX_ELF_ERR_FORMAT;
+            cur+=next;
+        }
+    }
+    return APEX_ELF_ERR_FORMAT;
+}
 ApexElfStatus apex_elf_get_symbol(const uint8_t *f,size_t n,
  const ApexElfInfo *info,uint32_t index,ApexElfSymbol *out) {
     uint8_t raw[24];uint64_t va;ApexElfStatus st;
@@ -671,6 +697,10 @@ ApexElfStatus apex_elf_get_symbol(const uint8_t *f,size_t n,
         if(out->section_index==ELF_SHN_UNDEF&&out->version_index>1u) {
             st=get_version(f,n,info,out->version_index,out->version_name,sizeof(out->version_name),
                            out->version_library,sizeof(out->version_library));
+            if(st!=APEX_ELF_OK)return st;
+        } else if(out->section_index!=ELF_SHN_UNDEF&&out->version_index>1u) {
+            st=get_definition_version(f,n,info,out->version_index,
+                                      out->version_name,sizeof(out->version_name));
             if(st!=APEX_ELF_OK)return st;
         }
     }
