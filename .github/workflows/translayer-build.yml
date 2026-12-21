@@ -85,7 +85,7 @@ jobs:
       - name: Generate package icon
         run: python3 translayer/tools/make_icon.py
 
-      - name: Test AArch64 decoder, IR, x86-64 JIT, Android ELF stager, control profiles, JNI registry, Android runtime lifecycle, AXML parser, manifest/runtime integration Android system properties Android logging Android asset file access and NDK AAsset and Bionic system-property, liblog compatibility and streaming APK ZIP/DEFLATE reader
+      - name: Test AArch64 decoder, Android ELF/JNI/runtime, APK/XAPK, Vulkan guest bootstrap bridge and compatibility suites
         run: make -C translayer test
 
       - name: Apply OpenGNM OpenOrbis API compatibility patch
