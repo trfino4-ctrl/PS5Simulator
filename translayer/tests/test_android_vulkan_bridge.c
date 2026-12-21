@@ -198,6 +198,17 @@ static VkResult VKAPI_CALL fake_create_graphics_pipelines(
     assert(strcmp(infos[0].pStages[0].pName,"main")==0);
     assert(infos[0].layout==TEST_PIPELINE_LAYOUT);
     assert(infos[0].renderPass==TEST_RENDER_PASS);
+    assert(infos[0].pVertexInputState && infos[0].pVertexInputState->vertexBindingDescriptionCount==1u);
+    assert(infos[0].pVertexInputState->pVertexBindingDescriptions[0].stride==16u);
+    assert(infos[0].pVertexInputState->vertexAttributeDescriptionCount==1u);
+    assert(infos[0].pViewportState && infos[0].pViewportState->viewportCount==1u);
+    assert(infos[0].pViewportState->pViewports[0].width==640.0f);
+    assert(infos[0].pViewportState->scissorCount==1u);
+    assert(infos[0].pMultisampleState && infos[0].pMultisampleState->pSampleMask[0]==1u);
+    assert(infos[0].pColorBlendState && infos[0].pColorBlendState->attachmentCount==1u);
+    assert(infos[0].pColorBlendState->pAttachments[0].blendEnable==VK_TRUE);
+    assert(infos[0].pDynamicState && infos[0].pDynamicState->dynamicStateCount==1u);
+    assert(infos[0].pDynamicState->pDynamicStates[0]==VK_DYNAMIC_STATE_VIEWPORT);
     *out=TEST_PIPELINE; return VK_SUCCESS;
 }
 static void VKAPI_CALL fake_destroy_pipeline(
@@ -471,7 +482,7 @@ static void run_callout(
 }
 
 int main(void) {
-    uint8_t guest_memory[8192];
+    uint8_t guest_memory[32768];
     ApexGuestAddressSpace space;
     ApexGuestCpuRunner runner;
     ApexAndroidLinker linker;
@@ -1073,6 +1084,18 @@ int main(void) {
     {
         VkGraphicsPipelineCreateInfo graphics_info;
         VkPipelineShaderStageCreateInfo stage_info;
+        VkPipelineVertexInputStateCreateInfo vertex_state;
+        VkVertexInputBindingDescription vertex_binding;
+        VkVertexInputAttributeDescription vertex_attribute;
+        VkPipelineViewportStateCreateInfo viewport_state;
+        VkViewport pipeline_viewport;
+        VkRect2D pipeline_scissor;
+        VkPipelineMultisampleStateCreateInfo multisample_state;
+        VkSampleMask pipeline_sample_mask = 1u;
+        VkPipelineColorBlendStateCreateInfo blend_state;
+        VkPipelineColorBlendAttachmentState blend_attachment;
+        VkPipelineDynamicStateCreateInfo dynamic_state;
+        VkDynamicState pipeline_dynamic = VK_DYNAMIC_STATE_VIEWPORT;
         VkPipeline graphics_pipeline = VK_NULL_HANDLE;
         uint64_t graphics_info_addr=TEST_GUEST_BASE+0x1C00u;
         uint64_t stage_info_addr=TEST_GUEST_BASE+0x1D00u;
@@ -1108,6 +1131,53 @@ int main(void) {
         graphics_info.layout=(VkPipelineLayout)(uintptr_t)layout_guest;
         graphics_info.renderPass=(VkRenderPass)(uintptr_t)render_guest;
         graphics_info.basePipelineIndex=-1;
+        memset(&vertex_state,0,sizeof(vertex_state));
+        memset(&vertex_binding,0,sizeof(vertex_binding));
+        memset(&vertex_attribute,0,sizeof(vertex_attribute));
+        vertex_state.sType=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+        vertex_state.vertexBindingDescriptionCount=1u;
+        vertex_state.pVertexBindingDescriptions=(const VkVertexInputBindingDescription *)(uintptr_t)(TEST_GUEST_BASE+0x2700u);
+        vertex_state.vertexAttributeDescriptionCount=1u;
+        vertex_state.pVertexAttributeDescriptions=(const VkVertexInputAttributeDescription *)(uintptr_t)(TEST_GUEST_BASE+0x2720u);
+        vertex_binding.binding=0u; vertex_binding.stride=16u; vertex_binding.inputRate=VK_VERTEX_INPUT_RATE_VERTEX;
+        vertex_attribute.location=0u; vertex_attribute.binding=0u; vertex_attribute.format=VK_FORMAT_R32G32_SFLOAT; vertex_attribute.offset=0u;
+        memset(&viewport_state,0,sizeof(viewport_state));
+        viewport_state.sType=VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+        viewport_state.viewportCount=1u; viewport_state.pViewports=(const VkViewport *)(uintptr_t)(TEST_GUEST_BASE+0x2740u);
+        viewport_state.scissorCount=1u; viewport_state.pScissors=(const VkRect2D *)(uintptr_t)(TEST_GUEST_BASE+0x2780u);
+        memset(&pipeline_viewport,0,sizeof(pipeline_viewport)); pipeline_viewport.width=640.0f; pipeline_viewport.height=480.0f; pipeline_viewport.maxDepth=1.0f;
+        memset(&pipeline_scissor,0,sizeof(pipeline_scissor)); pipeline_scissor.extent.width=640u; pipeline_scissor.extent.height=480u;
+        memset(&multisample_state,0,sizeof(multisample_state));
+        multisample_state.sType=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        multisample_state.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
+        multisample_state.pSampleMask=(const VkSampleMask *)(uintptr_t)(TEST_GUEST_BASE+0x27C0u);
+        memset(&blend_state,0,sizeof(blend_state));
+        memset(&blend_attachment,0,sizeof(blend_attachment));
+        blend_state.sType=VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        blend_state.attachmentCount=1u;
+        blend_state.pAttachments=(const VkPipelineColorBlendAttachmentState *)(uintptr_t)(TEST_GUEST_BASE+0x2800u);
+        blend_attachment.blendEnable=VK_TRUE;
+        memset(&dynamic_state,0,sizeof(dynamic_state));
+        dynamic_state.sType=VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        dynamic_state.dynamicStateCount=1u;
+        dynamic_state.pDynamicStates=(const VkDynamicState *)(uintptr_t)(TEST_GUEST_BASE+0x2840u);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2700u,&vertex_binding,sizeof(vertex_binding))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2720u,&vertex_attribute,sizeof(vertex_attribute))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2740u,&pipeline_viewport,sizeof(pipeline_viewport))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2780u,&pipeline_scissor,sizeof(pipeline_scissor))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x27C0u,&pipeline_sample_mask,sizeof(pipeline_sample_mask))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2800u,&blend_attachment,sizeof(blend_attachment))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2840u,&pipeline_dynamic,sizeof(pipeline_dynamic))==APEX_GUEST_MEMORY_OK);
+        graphics_info.pVertexInputState=(const VkPipelineVertexInputStateCreateInfo *)(uintptr_t)(TEST_GUEST_BASE+0x2880u);
+        graphics_info.pViewportState=(const VkPipelineViewportStateCreateInfo *)(uintptr_t)(TEST_GUEST_BASE+0x28C0u);
+        graphics_info.pMultisampleState=(const VkPipelineMultisampleStateCreateInfo *)(uintptr_t)(TEST_GUEST_BASE+0x2900u);
+        graphics_info.pColorBlendState=(const VkPipelineColorBlendStateCreateInfo *)(uintptr_t)(TEST_GUEST_BASE+0x2940u);
+        graphics_info.pDynamicState=(const VkPipelineDynamicStateCreateInfo *)(uintptr_t)(TEST_GUEST_BASE+0x2980u);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2880u,&vertex_state,sizeof(vertex_state))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x28C0u,&viewport_state,sizeof(viewport_state))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2900u,&multisample_state,sizeof(multisample_state))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2940u,&blend_state,sizeof(blend_state))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2980u,&dynamic_state,sizeof(dynamic_state))==APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space,stage_name_addr,"main",5u)==APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space,stage_info_addr,&stage_info,sizeof(stage_info))==APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space,graphics_info_addr,&graphics_info,sizeof(graphics_info))==APEX_GUEST_MEMORY_OK);
