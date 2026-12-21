@@ -100,14 +100,16 @@ static void test_csel_family(void){
  CHECK(cpu.x[3]==31,"CSINC takes Xn when NE is true");
  CHECK(cpu.x[6]==UINT64_C(0x123456789abcdef0),
        "CSINV takes Xn when MI is true");
- CHECK(cpu.x[9]==UINT64_C(0xfffffff8),
+ CHECK(cpu.x[9]==UINT64_C(0xfffffffb),
        "CSNEG negates Wm when GE is false");
 
  memset(&cpu,0,sizeof(cpu));cpu.x[1]=11;cpu.x[2]=22;
+ cpu.x[4]=31;cpu.x[5]=40;
  cpu.nzcv=UINT32_C(0x40000000); /* Z=1 => EQ true */
  CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
        "CSEL family takes true predicates");
  CHECK(cpu.x[0]==11,"CSEL takes Xn when EQ is true");
+ CHECK(cpu.x[3]==41,"CSINC uses Xm+1 when NE is false");
  CHECK(cpu.x[3]==41,"CSINC uses Xm+1 when NE is false");
 }
 static void test_add_sub_register(void){

@@ -293,6 +293,7 @@ static void emit_csel(CodeWriter *w, const A64IROp *op) {
     /* R10 carries the true-case operand across the NZCV predicate calculation. */
     emit_guest_read(w, op->rn, op->width, 0, X_R10);
     emit_mov_reg_mem(w, X_RAX, X_RDI, state_nzcv_offset(), 0);
+    emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, 28); /* NZCV -> low condition nibble */
     emit_condition_boolean(w, op->condition);
     emit_u8(w, 0x85); emit_u8(w, 0xc0); /* test eax,eax */
     emit_u8(w, 0x4c); emit_u8(w, 0x0f); emit_u8(w, 0x44);

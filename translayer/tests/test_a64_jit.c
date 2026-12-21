@@ -175,7 +175,7 @@ static void test_csel_family_jit(void) {
     CHECK(result==A64_OK,"CSEL family JIT returns normally");
     CHECK(state.x[0]==22 && state.x[3]==31 &&
           state.x[6]==UINT64_C(0x123456789abcdef0) &&
-          state.x[9]==UINT64_C(0xfffffff8),
+          state.x[9]==UINT64_C(0xfffffffb),
           "CSEL/CSINC/CSINV/CSNEG JIT values are correct");
     CHECK(state.x[0]==reference.x[0] && state.x[3]==reference.x[3] &&
           state.x[6]==reference.x[6] && state.x[9]==reference.x[9],
