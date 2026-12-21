@@ -2073,7 +2073,7 @@ static ApexGuestCpuCalloutAction callout_create_render_pass(
     uint32_t preserves[MAX_RP_ITEMS][MAX_RP_ITEMS];
     VkRenderPass host = VK_NULL_HANDLE;
     uint64_t dv = 0u, guest = 0u;
-    uint32_t i, j;
+    uint32_t i;
     VkResult result;
     PFN_vkCreateRenderPass fn = (PFN_vkCreateRenderPass)
         resolve_host_function(b, b->instance, "vkCreateRenderPass");
@@ -2105,14 +2105,12 @@ static ApexGuestCpuCalloutAction callout_create_render_pass(
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     for (i = 0u; i < gi.subpassCount; ++i) {
         VkSubpassDescription *sub = &subpasses[i];
-        if (sub->pNext != NULL || sub->inputAttachmentCount > MAX_RP_ITEMS ||
+        if (sub->inputAttachmentCount > MAX_RP_ITEMS ||
             sub->colorAttachmentCount > MAX_RP_ITEMS ||
             sub->preserveAttachmentCount > MAX_RP_ITEMS ||
             (sub->inputAttachmentCount && sub->pInputAttachments == NULL) ||
             (sub->colorAttachmentCount && sub->pColorAttachments == NULL) ||
-            (sub->preserveAttachmentCount && sub->pPreserveAttachments == NULL) ||
-            (sub->colorAttachmentCount && sub->pResolveAttachments == NULL &&
-             sub->pResolveAttachments != NULL))
+            (sub->preserveAttachmentCount && sub->pPreserveAttachments == NULL))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
         if (sub->inputAttachmentCount) {
             if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)sub->pInputAttachments,
@@ -2148,7 +2146,6 @@ static ApexGuestCpuCalloutAction callout_create_render_pass(
                 return APEX_GUEST_CPU_CALLOUT_ERROR;
             sub->pPreserveAttachments = preserves[i];
         } else sub->pPreserveAttachments = NULL;
-        (void)j;
     }
     hi.pSubpasses = subpasses;
     result = fn((VkDevice)(uintptr_t)dv, &hi, NULL, &host);
