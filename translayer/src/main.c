@@ -54,6 +54,9 @@ typedef unsigned int u_int;
 #define PAGE_COUNT 7
 
 typedef struct { uint8_t r, g, b; } Color;
+/* APK icon rendering appears before the shared drawing helper definitions. */
+static void fill_rect(int x, int y, int w, int h, Color c);
+static void draw_text(const char *s, int x, int y, int scale, Color c);
 typedef struct {
     char path[MAX_PATH_LEN];
     char name[MAX_NAME_LEN];
@@ -126,9 +129,13 @@ typedef struct ApexLncAppParam {
     int32_t launch_flags;
 } ApexLncAppParam;
 extern "C" int sceSysmoduleLoadModuleInternal(uint32_t id);
-extern "C" int sceSystemServiceLaunchApp(const char *title_id,
-                                           const char *argv[],
-                                           ApexLncAppParam *parameters);
+/* The SDK declares this symbol with an empty legacy prototype. Use a
+   separately named C-linkage alias so the real launch ABI can be called
+   without conflicting with that header declaration. */
+extern "C" int apex_sceSystemServiceLaunchApp(const char *title_id,
+                                               const char *argv[],
+                                               ApexLncAppParam *parameters)
+    __asm__("sceSystemServiceLaunchApp");
 
 static int g_video = -1;
 static void *g_video_mem = NULL;
@@ -1090,7 +1097,7 @@ static void launch_orbisweb(AppState *app, int user_id) {
     parameters.size = sizeof(parameters);
     parameters.user_id = (uint32_t)user_id;
     parameters.launch_flags = 0;
-    app->browser_launch_result = sceSystemServiceLaunchApp("WISP00001", NULL, &parameters);
+    app->browser_launch_result = apex_sceSystemServiceLaunchApp("WISP00001", NULL, &parameters);
 }
 
 static void draw_browser(const AppState *app) {
