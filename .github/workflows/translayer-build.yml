@@ -62,7 +62,8 @@ jobs:
           check_gitlink translayer/browser/orbisweb fe99bc0cc7aa9cd86466762413559357101c5888
           grep -Fq 'url = https://github.com/iHaiDeeZ/OrbisWeb.git' .gitmodules
           grep -Fq 'download_folder=/data/apks' translayer/src/main.c
-          grep -Fq 'sceSystemServiceLaunchApp("WISP00001"' translayer/src/main.c
+          grep -Fq '__asm__("sceSystemServiceLaunchApp")' translayer/src/main.c
+          grep -Fq 'apex_sceSystemServiceLaunchApp("WISP00001"' translayer/src/main.c
           grep -Fq 'url = https://github.com/iHaiDeeZ/ps4-kit.git' .gitmodules
           test -f translayer/graphics/vulkan-ps4/Makefile.orbis
           test -f translayer/graphics/Vulkan-Headers/include/vulkan/vulkan.h
