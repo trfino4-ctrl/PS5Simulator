@@ -12,7 +12,7 @@ ZLIB_SOURCE_DIR ?= $(INTDIR)/zlib-source/zlib_partial
 ZLIB_PARTIAL_SOURCES := $(notdir $(wildcard $(ZLIB_SOURCE_DIR)/source/*.c))
 ZLIB_PS4_DIR := $(INTDIR)/zlib-ps4
 ZLIB_PS4_OBJECTS := $(addprefix $(ZLIB_PS4_DIR)/,$(ZLIB_PARTIAL_SOURCES:.c=.o))
-ZLIB_PS4_LIBRARY := $(ZLIB_PS4_DIR)/libzlib.a
+ZLIB_PS4_OBJECT := $(ZLIB_PS4_DIR)/zlib_combined.o
 CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 
@@ -118,11 +118,11 @@ $(ZLIB_PS4_DIR):
 $(ZLIB_PS4_DIR)/%.o: $(ZLIB_SOURCE_DIR)/source/%.c | $(ZLIB_PS4_DIR)
 	clang -x c -std=c11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -I$(ZLIB_SOURCE_DIR)/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -O2 -Wall -Wextra -o $@ $<
 
-$(ZLIB_PS4_LIBRARY): $(ZLIB_PS4_OBJECTS)
-	llvm-ar rcs $@ $^
+$(ZLIB_PS4_OBJECT): $(ZLIB_PS4_OBJECTS)
+	ld.lld -r -o $@ $^
 
-eboot.bin: $(OBJS) $(ZLIB_PS4_LIBRARY)
-	ld.lld $(OBJS) $(ZLIB_PS4_LIBRARY) -o $(INTDIR)/app.elf $(LDFLAGS)
+eboot.bin: $(OBJS) $(ZLIB_PS4_OBJECT)
+	ld.lld $(OBJS) $(ZLIB_PS4_OBJECT) -o $(INTDIR)/app.elf $(LDFLAGS)
 	$(BINDIR)/create-fself -in=$(INTDIR)/app.elf -out=$(INTDIR)/app.oelf --eboot "$@" --paid 0x3800000000000011
 
 sce_sys/param.sfo: Makefile
