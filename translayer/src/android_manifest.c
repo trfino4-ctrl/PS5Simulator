@@ -20,6 +20,7 @@
 #define AXML_TYPE_STRING UINT8_C(0x03)
 #define AXML_TYPE_INT_DEC UINT8_C(0x10)
 #define AXML_TYPE_INT_HEX UINT8_C(0x11)
+#define AXML_TYPE_INT_BOOLEAN UINT8_C(0x12)
 
 typedef struct {
     const uint8_t *data;
@@ -284,7 +285,8 @@ static ApexManifestStatus attribute_value(const AxmlStringPool *pool,
         if (text == NULL) return APEX_MANIFEST_ERR_ARGUMENT;
         return pool_string(pool, value_data, text, text_capacity);
     }
-    if (value_type == AXML_TYPE_INT_DEC || value_type == AXML_TYPE_INT_HEX) {
+    if (value_type == AXML_TYPE_INT_DEC || value_type == AXML_TYPE_INT_HEX ||
+        value_type == AXML_TYPE_INT_BOOLEAN) {
         if (integer_value == NULL || is_integer == NULL)
             return APEX_MANIFEST_ERR_ARGUMENT;
         *integer_value = value_data;
@@ -312,6 +314,56 @@ static ApexManifestStatus read_numeric_attribute(const AxmlStringPool *pool,
     return APEX_MANIFEST_OK;
 }
 
+static ApexManifestStatus read_boolean_attribute(
+    const AxmlStringPool *pool, const uint8_t *attribute, uint8_t *out_value) {
+    uint32_t raw_index, value_data;
+    uint16_t value_size;
+    uint8_t value_type;
+    char text[32];
+
+    if (pool == NULL || attribute == NULL || out_value == NULL)
+        return APEX_MANIFEST_ERR_ARGUMENT;
+    *out_value = 0u;
+    raw_index = read_u32(attribute + 8u);
+    value_size = read_u16(attribute + 12u);
+    value_type = attribute[15u];
+    value_data = read_u32(attribute + 16u);
+    if (value_size != 8u) return APEX_MANIFEST_ERR_FORMAT;
+
+    if (raw_index != AXML_NO_INDEX || value_type == AXML_TYPE_STRING) {
+        ApexManifestStatus status;
+        if (raw_index != AXML_NO_INDEX)
+            status = pool_string(pool, raw_index, text, sizeof(text));
+        else
+            status = pool_string(pool, value_data, text, sizeof(text));
+        if (status != APEX_MANIFEST_OK) return status;
+        if (strcmp(text, "true") == 0 || strcmp(text, "1") == 0) {
+            *out_value = 1u;
+            return APEX_MANIFEST_OK;
+        }
+        if (strcmp(text, "false") == 0 || strcmp(text, "0") == 0) {
+            *out_value = 0u;
+            return APEX_MANIFEST_OK;
+        }
+        return APEX_MANIFEST_ERR_STRING;
+    }
+
+    if (value_type == AXML_TYPE_INT_BOOLEAN) {
+        if (value_data == 0u) *out_value = 0u;
+        else if (value_data == UINT32_MAX || value_data == 1u)
+            *out_value = 1u;
+        else
+            return APEX_MANIFEST_ERR_FORMAT;
+        return APEX_MANIFEST_OK;
+    }
+    if (value_type == AXML_TYPE_INT_DEC || value_type == AXML_TYPE_INT_HEX) {
+        if (value_data > 1u) return APEX_MANIFEST_ERR_FORMAT;
+        *out_value = (uint8_t)value_data;
+        return APEX_MANIFEST_OK;
+    }
+    return APEX_MANIFEST_ERR_STRING;
+}
+
 static ApexManifestStatus read_text_attribute(const AxmlStringPool *pool,
     const uint8_t *attribute, char *out, size_t capacity) {
     uint32_t ignored_integer;
@@ -328,6 +380,7 @@ static ApexManifestStatus parse_attributes(const AxmlStringPool *pool,
     size_t attributes_offset;
     size_t i;
     uint32_t element_name_index;
+    int uses_split_name_found = 0;
 
     if (meta->header_size < AXML_NODE_HEADER_SIZE ||
         meta->size < (uint32_t)meta->header_size + AXML_ATTR_EXT_SIZE)
@@ -391,10 +444,38 @@ static ApexManifestStatus parse_attributes(const AxmlStringPool *pool,
                 return APEX_MANIFEST_ERR_REQUIRED;
         } else if (strcmp(element_name, "manifest") == 0 &&
                    strcmp(attribute_name, "versionCode") == 0) {
+            if (info->has_version_code) return APEX_MANIFEST_ERR_DUPLICATE;
             status = read_numeric_attribute(pool, attribute,
                                              &info->version_code);
             if (status != APEX_MANIFEST_OK) return status;
             info->has_version_code = 1u;
+        } else if (strcmp(element_name, "manifest") == 0 &&
+                   strcmp(attribute_name, "split") == 0) {
+            if (info->has_split) return APEX_MANIFEST_ERR_DUPLICATE;
+            status = read_text_attribute(pool, attribute, info->split_name,
+                                         sizeof(info->split_name));
+            if (status != APEX_MANIFEST_OK) return status;
+            if (info->split_name[0] == '\0')
+                return APEX_MANIFEST_ERR_REQUIRED;
+            info->has_split = 1u;
+        } else if (strcmp(element_name, "manifest") == 0 &&
+                   strcmp(attribute_name, "configForSplit") == 0) {
+            if (info->has_config_for_split)
+                return APEX_MANIFEST_ERR_DUPLICATE;
+            status = read_text_attribute(pool, attribute,
+                                         info->config_for_split,
+                                         sizeof(info->config_for_split));
+            if (status != APEX_MANIFEST_OK) return status;
+            info->has_config_for_split = 1u;
+        } else if (strcmp(element_name, "manifest") == 0 &&
+                   strcmp(attribute_name, "isFeatureSplit") == 0) {
+            uint8_t feature_value;
+            if (info->has_is_feature_split)
+                return APEX_MANIFEST_ERR_DUPLICATE;
+            status = read_boolean_attribute(pool, attribute, &feature_value);
+            if (status != APEX_MANIFEST_OK) return status;
+            info->has_is_feature_split = 1u;
+            info->is_feature_split = feature_value;
         } else if (strcmp(element_name, "uses-sdk") == 0 &&
                    strcmp(attribute_name, "minSdkVersion") == 0) {
             status = read_numeric_attribute(pool, attribute, &info->min_sdk);
@@ -405,6 +486,37 @@ static ApexManifestStatus parse_attributes(const AxmlStringPool *pool,
             status = read_numeric_attribute(pool, attribute, &info->target_sdk);
             if (status != APEX_MANIFEST_OK) return status;
             info->has_target_sdk = 1u;
+        } else if (strcmp(element_name, "application") == 0 &&
+                   strcmp(attribute_name, "hasCode") == 0) {
+            uint8_t has_code;
+            if (info->has_application_has_code)
+                return APEX_MANIFEST_ERR_DUPLICATE;
+            status = read_boolean_attribute(pool, attribute, &has_code);
+            if (status != APEX_MANIFEST_OK) return status;
+            info->has_application_has_code = 1u;
+            info->application_has_code = has_code;
+        } else if (strcmp(element_name, "uses-split") == 0 &&
+                   strcmp(attribute_name, "name") == 0) {
+            char split_dependency[APEX_MANIFEST_SPLIT_CAPACITY];
+            uint32_t dependency_index;
+            status = read_text_attribute(pool, attribute, split_dependency,
+                                         sizeof(split_dependency));
+            if (status != APEX_MANIFEST_OK) return status;
+            if (split_dependency[0] == '\0')
+                return APEX_MANIFEST_ERR_REQUIRED;
+            if (info->uses_split_count >= APEX_MANIFEST_MAX_USES_SPLITS)
+                return APEX_MANIFEST_ERR_LIMIT;
+            for (dependency_index = 0u;
+                 dependency_index < info->uses_split_count;
+                 ++dependency_index) {
+                if (strcmp(info->uses_splits[dependency_index],
+                           split_dependency) == 0)
+                    return APEX_MANIFEST_ERR_DUPLICATE;
+            }
+            memcpy(info->uses_splits[info->uses_split_count],
+                   split_dependency, strlen(split_dependency) + 1u);
+            ++info->uses_split_count;
+            uses_split_name_found = 1;
         } else if ((strcmp(element_name, "activity") == 0 ||
                     strcmp(element_name, "activity-alias") == 0) &&
                    strcmp(attribute_name, "name") == 0) {
@@ -423,6 +535,8 @@ static ApexManifestStatus parse_attributes(const AxmlStringPool *pool,
 
     if (strcmp(element_name, "manifest") == 0 &&
         info->package_name[0] == '\0') return APEX_MANIFEST_ERR_REQUIRED;
+    if (strcmp(element_name, "uses-split") == 0 &&
+        !uses_split_name_found) return APEX_MANIFEST_ERR_REQUIRED;
     return APEX_MANIFEST_OK;
 }
 

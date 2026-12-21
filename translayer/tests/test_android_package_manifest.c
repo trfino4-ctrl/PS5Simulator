@@ -17,6 +17,7 @@
 #define END_ELEMENT 0x0103u
 #define VALUE_STRING 0x03u
 #define VALUE_INT 0x10u
+#define VALUE_BOOL 0x12u
 
 typedef struct { uint8_t data[8192]; size_t size; } Buffer;
 
@@ -90,6 +91,28 @@ static size_t build_manifest(Buffer *b) {
 }
 static size_t build_manifest_without_activity(Buffer *b) {
     return build_manifest_variant(b, 0);
+}
+static size_t build_xapk_config_manifest(Buffer *b, int target_feature_split) {
+    static const char *strings[]={"manifest","package","com.apex.payback",
+      "versionCode","split","configForSplit","isFeatureSplit","application",
+      "hasCode","config.arm64_v8a","","feature.video"};
+    const uint32_t root_names[]={1u,3u,4u,5u,6u};
+    const uint8_t root_types[]={VALUE_STRING,VALUE_INT,VALUE_STRING,
+                                VALUE_STRING,VALUE_BOOL};
+    const uint32_t root_values[]={2u,304u,9u,target_feature_split?11u:10u,0u};
+    const uint32_t app_names[]={8u};
+    const uint8_t app_types[]={VALUE_BOOL};
+    const uint32_t app_values[]={0u};
+    size_t root_size_pos;
+    memset(b,0,sizeof(*b));
+    append16(b,ROOT_CHUNK); append16(b,8u);
+    root_size_pos=b->size; append32(b,0u);
+    append_pool(b,strings,(uint32_t)(sizeof(strings)/sizeof(strings[0])));
+    append_start(b,0u,root_names,root_types,root_values,5u);
+    append_start(b,7u,app_names,app_types,app_values,1u);
+    append_end(b,7u); append_end(b,0u);
+    put32(b->data+root_size_pos,(uint32_t)b->size);
+    return b->size;
 }
 static size_t build_zip_one(uint8_t *out,size_t cap,const char *name,
                             const uint8_t *payload,size_t payload_size,uint16_t method,
@@ -332,7 +355,7 @@ static void test_xapk_boot_preflights_dex_across_splits(void) {
 
     apex_android_boot_init(&boot);
     manifest_size = build_manifest(&manifest);
-    config_manifest_size = build_manifest_without_activity(&config_manifest);
+    config_manifest_size = build_xapk_config_manifest(&config_manifest, 0);
     build_minimal_dex(dex);
     base_size = build_zip_two(base_apk, sizeof(base_apk),
         "AndroidManifest.xml", manifest.data, manifest_size,
@@ -356,6 +379,17 @@ static void test_xapk_boot_preflights_dex_across_splits(void) {
     assert(package_info.dex_file_count == 2u);
     assert(package_info.manifest_parsed);
     assert(!package_info.manifest.has_activity);
+    {
+        ApexManifestInfo config_info;
+        assert(apex_manifest_parse(config_manifest.data, config_manifest_size,
+                                   &config_info) == APEX_MANIFEST_OK);
+        assert(config_info.has_split);
+        assert(strcmp(config_info.split_name, "config.arm64_v8a") == 0);
+        assert(config_info.has_config_for_split);
+        assert(config_info.config_for_split[0] == '\0');
+        assert(config_info.has_is_feature_split && !config_info.is_feature_split);
+        assert(config_info.has_application_has_code && !config_info.application_has_code);
+    }
 
     assert(apex_android_boot_prepare(&boot,
         "build/test_xapk_two_dex_splits.xapk") ==
@@ -386,6 +420,38 @@ static void test_xapk_boot_preflights_dex_across_splits(void) {
     remove("build/test_xapk_two_dex_splits.xapk");
 }
 
+static void test_xapk_boot_rejects_missing_config_target(void) {
+    Buffer manifest, config_manifest;
+    uint8_t dex[140], base_apk[16384], config_apk[16384], xapk[32768];
+    size_t manifest_size, config_manifest_size, base_size, config_size, xapk_size;
+    ApexAndroidBootSession boot;
+
+    apex_android_boot_init(&boot);
+    manifest_size = build_manifest(&manifest);
+    config_manifest_size = build_xapk_config_manifest(&config_manifest, 1);
+    build_minimal_dex(dex);
+    base_size = build_zip_two(base_apk, sizeof(base_apk),
+        "AndroidManifest.xml", manifest.data, manifest_size,
+        "classes.dex", dex, sizeof(dex));
+    config_size = build_zip_two(config_apk, sizeof(config_apk),
+        "AndroidManifest.xml", config_manifest.data, config_manifest_size,
+        "classes2.dex", dex, sizeof(dex));
+    assert(base_size != 0u && config_size != 0u);
+    xapk_size = build_zip_two(xapk, sizeof(xapk),
+        "config.apk", config_apk, config_size,
+        "base.apk", base_apk, base_size);
+    assert(xapk_size != 0u);
+    write_file("build/test_xapk_missing_config_target.xapk", xapk, xapk_size);
+
+    assert(apex_android_boot_prepare(&boot,
+        "build/test_xapk_missing_config_target.xapk") ==
+        APEX_ANDROID_BOOT_ERR_METADATA);
+    assert(boot.state == APEX_ANDROID_BOOT_STATE_FAILED);
+    assert(boot.xapk_stage_directory[0] == '\0');
+    apex_android_boot_reset(&boot);
+    remove("build/test_xapk_missing_config_target.xapk");
+}
+
 static void test_manifest_crc_failure_fails_closed(void) {
     Buffer manifest; uint8_t apk[16384]; size_t m,b; ApexPackageInfo info;
     m=build_manifest(&manifest);
@@ -408,6 +474,7 @@ int main(void) {
     test_standalone_compressed_apk_manifest();
     test_compressed_xapk_split_manifest();
     test_xapk_boot_preflights_dex_across_splits();
+    test_xapk_boot_rejects_missing_config_target();
     test_manifest_crc_failure_fails_closed();
     test_dex_header_and_archive_validation();
     puts("APK/XAPK manifest, DEX inspection and boot preflight: PASS");

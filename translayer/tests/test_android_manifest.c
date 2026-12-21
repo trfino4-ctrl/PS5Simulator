@@ -12,6 +12,7 @@
 #define END_ELEMENT 0x0103u
 #define VALUE_STRING 0x03u
 #define VALUE_INT 0x10u
+#define VALUE_BOOL 0x12u
 
 typedef struct {
     uint8_t data[8192];
@@ -174,6 +175,56 @@ static size_t build_manifest(Buffer *b, uint32_t min_sdk, uint32_t target_sdk,
     return b->size;
 }
 
+static size_t build_split_manifest(Buffer *b) {
+    static const char *strings[] = {
+        "manifest", "package", "com.apex.payback", "versionCode",
+        "split", "configForSplit", "isFeatureSplit", "uses-split", "name",
+        "", "config.arm64_v8a", "feature.video", "application", "hasCode"
+    };
+    const uint32_t root_names[] = {1u,3u,4u,5u,6u};
+    const uint8_t root_types[] = {
+        VALUE_STRING,VALUE_INT,VALUE_STRING,VALUE_STRING,VALUE_BOOL
+    };
+    const uint32_t root_values[] = {2u,304u,10u,9u,UINT32_MAX};
+    const uint32_t dependency_name[] = {8u};
+    const uint8_t dependency_type[] = {VALUE_STRING};
+    const uint32_t dependency_value[] = {11u};
+    const uint32_t app_name[] = {13u};
+    const uint8_t app_type[] = {VALUE_BOOL};
+    const uint32_t app_value[] = {UINT32_MAX};
+    size_t root_size_pos;
+
+    memset(b,0,sizeof(*b));
+    append_u16(b,ROOT_CHUNK); append_u16(b,8u);
+    root_size_pos=b->size; append_u32(b,0u);
+    append_string_pool(b,strings,
+        (uint32_t)(sizeof(strings)/sizeof(strings[0])));
+    append_start_element(b,0u,root_names,root_types,root_values,5u);
+    append_start_element(b,7u,dependency_name,dependency_type,
+                         dependency_value,1u);
+    append_end_element(b,7u);
+    append_start_element(b,12u,app_name,app_type,app_value,1u);
+    append_end_element(b,12u);
+    append_end_element(b,0u);
+    put_u32(b->data+root_size_pos,(uint32_t)b->size);
+    return b->size;
+}
+
+static void test_split_manifest_metadata(void) {
+    Buffer b;
+    ApexManifestInfo info;
+    size_t size=build_split_manifest(&b);
+    assert(apex_manifest_parse(b.data,size,&info)==APEX_MANIFEST_OK);
+    assert(strcmp(info.package_name,"com.apex.payback")==0);
+    assert(info.has_split && strcmp(info.split_name,"config.arm64_v8a")==0);
+    assert(info.has_config_for_split && info.config_for_split[0]=='\0');
+    assert(info.has_is_feature_split && info.is_feature_split);
+    assert(info.has_application && info.has_application_has_code);
+    assert(info.application_has_code);
+    assert(info.uses_split_count==1u);
+    assert(strcmp(info.uses_splits[0],"feature.video")==0);
+}
+
 static void test_utf8_manifest_metadata(void) {
     Buffer b;
     ApexManifestInfo info;
@@ -251,6 +302,7 @@ int main(void) {
     test_utf8_manifest_metadata();
     test_missing_and_malformed_data();
     test_sdk_version_values();
+    test_split_manifest_metadata();
     test_manifest_runtime_integration();
     puts("APEX Android binary manifest parser tests: PASS");
     return 0;
