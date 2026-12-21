@@ -260,6 +260,84 @@ int main(void) {
         APEX_GUEST_MEMORY_OK);
     assert(instance == (VkInstance)(uintptr_t)UINT64_C(0x12345678));
 
+
+    /* Physical-device discovery writes handles through bounded guest memory. */
+    assert(apex_guest_address_space_write(
+        &space, physical_count_address, &physical_count,
+        sizeof(physical_count)) == APEX_GUEST_MEMORY_OK);
+    run_callout4(&runner, bridge.guest_addresses[5],
+        (uint64_t)(uintptr_t)instance, physical_count_address,
+        physical_array_address, 0u);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+    assert(apex_guest_address_space_read(
+        &space, physical_array_address, &physical, sizeof(physical)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(physical == TEST_PHYSICAL_DEVICE);
+
+    memset(&physical_properties, 0, sizeof(physical_properties));
+    run_callout4(&runner, bridge.guest_addresses[6],
+        (uint64_t)(uintptr_t)physical, physical_properties_address, 0u, 0u);
+    assert(apex_guest_address_space_read(
+        &space, physical_properties_address, &physical_properties,
+        sizeof(physical_properties)) == APEX_GUEST_MEMORY_OK);
+    assert(physical_properties.apiVersion == VK_API_VERSION_1_3);
+    assert(physical_properties.deviceName[0] == 'A');
+
+    /* Device creation deep-copies queue structures and their priorities. */
+    memset(&queue_info, 0, sizeof(queue_info));
+    queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    queue_info.queueFamilyIndex = 0u;
+    queue_info.queueCount = 1u;
+    queue_info.pQueuePriorities =
+        (const float *)(uintptr_t)queue_priority_address;
+    memset(&device_info, 0, sizeof(device_info));
+    device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    device_info.queueCreateInfoCount = 1u;
+    device_info.pQueueCreateInfos =
+        (const VkDeviceQueueCreateInfo *)(uintptr_t)queue_info_address;
+    assert(apex_guest_address_space_write(
+        &space, queue_priority_address, &queue_priority,
+        sizeof(queue_priority)) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_write(
+        &space, queue_info_address, &queue_info, sizeof(queue_info)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_write(
+        &space, device_info_address, &device_info, sizeof(device_info)) ==
+        APEX_GUEST_MEMORY_OK);
+    g_device_create_called = 0;
+    run_callout4(&runner, bridge.guest_addresses[11],
+        (uint64_t)(uintptr_t)physical, device_info_address,
+        0u, device_output_address);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+    assert(g_device_create_called == 1);
+    assert(apex_guest_address_space_read(
+        &space, device_output_address, &device, sizeof(device)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(device == TEST_DEVICE);
+
+    run_callout4(&runner, bridge.guest_addresses[13],
+        (uint64_t)(uintptr_t)device, 0u, 0u, queue_output_address);
+    assert(apex_guest_address_space_read(
+        &space, queue_output_address, &queue, sizeof(queue)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(queue == TEST_QUEUE);
+    run_callout(&runner, bridge.guest_addresses[14],
+        (uint64_t)(uintptr_t)device, 0u, 0u);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+    run_callout(&runner, bridge.guest_addresses[15],
+        (uint64_t)(uintptr_t)queue, 0u, 0u);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+
+    assert(apex_guest_address_space_write(
+        &space, device_wait_name_address, device_wait_name,
+        sizeof(device_wait_name)) == APEX_GUEST_MEMORY_OK);
+    run_callout(&runner, bridge.guest_addresses[16],
+        (uint64_t)(uintptr_t)device, device_wait_name_address, 0u);
+    assert(runner.state.x[0] == bridge.guest_addresses[14]);
+
+    run_callout(&runner, bridge.guest_addresses[12],
+        (uint64_t)(uintptr_t)device, 0u, 0u);
+
     run_callout(&runner, bridge.guest_addresses[4],
                 (uint64_t)(uintptr_t)instance, 0u, 0u);
 
