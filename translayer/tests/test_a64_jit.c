@@ -241,6 +241,56 @@ static void test_cbz_cbnz_jit(void) {
     CHECK(state.pc == reference.pc, "CBNZ JIT matches reference");
 }
 
+static void test_nzcv_and_conditional_branch_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+    unsigned condition;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_C(0x7fffffffffffffff);
+    state.x[2] = 1;
+    block.count = 2;
+    block.terminal = 1;
+    block.ops[0] = make_op(A64_OP_ADDS_REG, 0, 1, 2, 64, 0, 0, 0, 0x8800);
+    block.ops[1] = make_op(A64_OP_B_COND, 0, 0, 0, 0, UINT64_C(0x9900), 0, 0, 0x8804);
+    block.ops[1].condition = 6; /* VS: signed overflow */
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == 1,
+          "ADDS/B.VS reference exits");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "ADDS/B.VS JIT compiles");
+    CHECK(result == 1 && state.pc == UINT64_C(0x9900),
+          "ADDS sets overflow and B.VS takes the branch");
+    CHECK(state.x[0] == UINT64_C(0x8000000000000000),
+          "ADDS JIT computes signed-overflow result");
+    CHECK(state.nzcv == UINT32_C(0x90000000),
+          "ADDS JIT stores N and V in guest NZCV");
+    CHECK(state.nzcv == reference.nzcv && state.pc == reference.pc,
+          "ADDS/B.VS JIT matches the interpreter");
+
+    /* Exercise every defined B.cond predicate against the reference interpreter. */
+    for (condition = 0; condition <= 14; ++condition) {
+        memset(&block, 0, sizeof(block));
+        memset(&state, 0, sizeof(state));
+        state.nzcv = UINT32_C(0x60000000); /* Z=1, C=1, N=V=0 */
+        block.count = 1;
+        block.terminal = 1;
+        block.ops[0] = make_op(A64_OP_B_COND, 0, 0, 0, 0,
+                               UINT64_C(0xaa00), 0, 0, 0x8900);
+        block.ops[0].condition = (uint8_t)condition;
+        reference = state;
+        CHECK(a64_execute_block(&block, &reference, NULL) == 1,
+              "B.cond interpreter exits");
+        CHECK(compile_and_run(&block, &state, NULL, &result),
+              "B.cond JIT compiles for every condition code");
+        CHECK(result == 1 && state.pc == reference.pc,
+              "B.cond JIT agrees with interpreter for condition code");
+    }
+}
+
 static void test_rejects_unsupported_and_invalid(void) {
     A64Block block;
     A64CpuState state;
@@ -271,6 +321,7 @@ int main(void) {
     test_memory_load_store_and_bounds();
     test_control_flow();
     test_cbz_cbnz_jit();
+    test_nzcv_and_conditional_branch_jit();
     test_rejects_unsupported_and_invalid();
 
     if (failures != 0) {
