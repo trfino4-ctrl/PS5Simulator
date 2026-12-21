@@ -10,6 +10,7 @@
 #define STRING_OFFSET 0x360u
 #define VERSION_OFFSET 0x3a0u
 #define VERSION_NEED_OFFSET 0x3a8u
+#define VERSION_DEF_OFFSET 0x4a0u
 #define RELA_OFFSET 0x440u
 #define JMP_OFFSET 0x470u
 
@@ -38,16 +39,17 @@ static void make_module(uint8_t f[FILE_SIZE]) {
     ph=f+64;put32(ph,1);put32(ph+4,7);put64(ph+32,FILE_SIZE);
     put64(ph+40,0x800);put64(ph+48,0x1000);
     ph+=56;put32(ph,2);put32(ph+4,6);put64(ph+8,DYNAMIC_OFFSET);
-    put64(ph+16,DYNAMIC_OFFSET);put64(ph+32,256);put64(ph+40,256);put64(ph+48,8);
+    put64(ph+16,DYNAMIC_OFFSET);put64(ph+32,288);put64(ph+40,288);put64(ph+48,8);
     dyn=f+DYNAMIC_OFFSET;
     {
-        const uint64_t tags[16][2]={{5,STRING_OFFSET},{10,sizeof(strings)},
+        const uint64_t tags[18][2]={{5,STRING_OFFSET},{10,sizeof(strings)},
           {6,SYMBOL_OFFSET},{11,24},{UINT64_C(0x6ffffef5),HASH_OFFSET},
           {UINT64_C(0x6ffffff0),VERSION_OFFSET},
           {UINT64_C(0x6ffffffe),VERSION_NEED_OFFSET},
-          {UINT64_C(0x6fffffff),1},{7,RELA_OFFSET},{8,48},{9,24},
+          {UINT64_C(0x6fffffff),1},{UINT64_C(0x6ffffffc),VERSION_DEF_OFFSET},
+          {UINT64_C(0x6ffffffd),1},{7,RELA_OFFSET},{8,48},{9,24},
           {23,JMP_OFFSET},{2,24},{20,7},{14,32},{0,0}};
-        for(i=0;i<16;i++){put64(dyn+i*16,tags[i][0]);put64(dyn+i*16+8,tags[i][1]);}
+        for(i=0;i<18;i++){put64(dyn+i*16,tags[i][0]);put64(dyn+i*16+8,tags[i][1]);}
     }
     put32(f+HASH_OFFSET,1);put32(f+HASH_OFFSET+4,1);
     put32(f+HASH_OFFSET+8,1);put32(f+HASH_OFFSET+12,5);
@@ -63,6 +65,9 @@ static void make_module(uint8_t f[FILE_SIZE]) {
     put32(f+VERSION_NEED_OFFSET+4,32);put32(f+VERSION_NEED_OFFSET+8,16);
     put32(f+VERSION_NEED_OFFSET+16,0);put16(f+VERSION_NEED_OFFSET+22,2);
     put32(f+VERSION_NEED_OFFSET+24,27);
+    put16(f+VERSION_DEF_OFFSET,1);put16(f+VERSION_DEF_OFFSET+4,2);
+    put16(f+VERSION_DEF_OFFSET+6,1);put32(f+VERSION_DEF_OFFSET+12,20);
+    put32(f+VERSION_DEF_OFFSET+20,27);
     put64(f+RELA_OFFSET,0x600);put64(f+RELA_OFFSET+8,(UINT64_C(2)<<32)|257u);
     put64(f+RELA_OFFSET+16,4);
     put64(f+RELA_OFFSET+24,0x608);put64(f+RELA_OFFSET+32,(UINT64_C(1)<<32)|1025u);
@@ -93,10 +98,25 @@ static void test_loaded_module_registry_and_resolution(void) {
     CHECK(apex_android_linker_add_loaded(&linker,provider,sizeof(provider),&info)
           ==APEX_LINKER_ERR_DUPLICATE,"duplicate SONAME is rejected");
 
+    /* Register a provider exporting the requested LIBC version. */
+    put16(provider+VERSION_OFFSET+2,2);
+    CHECK(apex_elf_inspect(provider,sizeof(provider),&info)==APEX_ELF_OK,
+          "versioned provider metadata inspected");
+    info.loaded=1;info.load_bias=UINT64_C(0x200000);
+    apex_android_linker_reset(&linker);
+    CHECK(apex_android_linker_add_loaded(&linker,provider,sizeof(provider),&info)
+          ==APEX_LINKER_OK,"versioned provider is registered");
     strcpy(imported.version_name,"LIBC");strcpy(imported.version_library,"libc.so");
+    address=0;
+    CHECK(apex_android_linker_resolve(&linker,&imported,&address)==1,
+          "versioned import resolves against provider DT_VERDEF");
+    CHECK(address==UINT64_C(0x200000),"versioned export resolves to load-bias address");
+
+    /* Unknown versions must not bind to a similarly named symbol. */
+    strcpy(imported.version_name,"LIBC_999");
     address=99;
     CHECK(apex_android_linker_resolve(&linker,&imported,&address)==0,
-          "versioned import fails closed without DT_VERDEF support");
+          "unknown provider version is rejected");
     CHECK(address==0,"failed lookup clears output address");
 
     info.loaded=0;
