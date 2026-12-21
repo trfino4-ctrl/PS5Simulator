@@ -124,6 +124,20 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
         return (PFN_vkVoidFunction)fake_create_instance;
     if (strcmp(name, "vkDestroyInstance") == 0)
         return (PFN_vkVoidFunction)fake_destroy_instance;
+    if (strcmp(name, "vkEnumeratePhysicalDevices") == 0)
+        return (PFN_vkVoidFunction)fake_enumerate_physical_devices;
+    if (strcmp(name, "vkGetPhysicalDeviceProperties") == 0)
+        return (PFN_vkVoidFunction)fake_get_physical_device_properties;
+    if (strcmp(name, "vkCreateDevice") == 0)
+        return (PFN_vkVoidFunction)fake_create_device;
+    if (strcmp(name, "vkDestroyDevice") == 0)
+        return (PFN_vkVoidFunction)fake_destroy_device;
+    if (strcmp(name, "vkGetDeviceQueue") == 0)
+        return (PFN_vkVoidFunction)fake_get_device_queue;
+    if (strcmp(name, "vkDeviceWaitIdle") == 0)
+        return (PFN_vkVoidFunction)fake_device_wait_idle;
+    if (strcmp(name, "vkQueueWaitIdle") == 0)
+        return (PFN_vkVoidFunction)fake_queue_wait_idle;
     return NULL;
 }
 
@@ -158,6 +172,24 @@ int main(void) {
     VkInstanceCreateInfo create_info;
     VkInstance instance = VK_NULL_HANDLE;
     uint32_t version = 0u;
+    uint32_t physical_count = 1u;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    VkPhysicalDeviceProperties physical_properties;
+    const uint64_t physical_count_address = TEST_GUEST_BASE + 0x600u;
+    const uint64_t physical_array_address = TEST_GUEST_BASE + 0x620u;
+    const uint64_t physical_properties_address = TEST_GUEST_BASE + 0x700u;
+    const uint64_t queue_priority_address = TEST_GUEST_BASE + 0x800u;
+    const uint64_t queue_info_address = TEST_GUEST_BASE + 0x820u;
+    const uint64_t device_info_address = TEST_GUEST_BASE + 0x900u;
+    const uint64_t device_output_address = TEST_GUEST_BASE + 0xA00u;
+    const uint64_t queue_output_address = TEST_GUEST_BASE + 0xA20u;
+    const uint64_t device_wait_name_address = TEST_GUEST_BASE + 0xA40u;
+    const char device_wait_name[] = "vkDeviceWaitIdle";
+    float queue_priority = 1.0f;
+    VkDeviceQueueCreateInfo queue_info;
+    VkDeviceCreateInfo device_info;
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
 
     memset(guest_memory, 0, sizeof(guest_memory));
     memset(&initial_state, 0, sizeof(initial_state));
