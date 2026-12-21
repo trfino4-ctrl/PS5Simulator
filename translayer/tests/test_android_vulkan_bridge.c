@@ -16,7 +16,7 @@ static int g_create_image_called;
 static const VkBuffer TEST_BUFFER = (VkBuffer)(uintptr_t)UINT64_C(0x8888);
 static const VkImage TEST_IMAGE = (VkImage)(uintptr_t)UINT64_C(0x9999);
 static int g_allocate_memory_called;
-static uint8_t g_vk_memory_bytes[1024];
+static uint8_t g_vk_memory_bytes[32768];
 static const VkDeviceMemory TEST_DEVICE_MEMORY =
     (VkDeviceMemory)(uintptr_t)UINT64_C(0x7777);
 static const VkPhysicalDevice TEST_PHYSICAL_DEVICE = (VkPhysicalDevice)(uintptr_t)UINT64_C(0x4444);
