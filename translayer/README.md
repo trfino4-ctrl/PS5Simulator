@@ -17,6 +17,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
+## Included in milestone 0.6.0
+
+- Namespaced host-side AAsset compatibility facade over the symlink-safe extracted asset reader.
+- Supports Android NDK access-mode values (UNKNOWN, RANDOM, STREAMING and BUFFER), read/EOF/error semantics, 64-bit seek, total and remaining length, lazy whole-buffer access and close.
+- `getBuffer` preserves the caller's current file position; reads remain streaming unless whole-buffer access is explicitly requested.
+- Host tests cover sequential/random-style access, mode validation, buffer access, cursor preservation, EOF and invalid arguments.
+- This is not yet the exported `libandroid.so` ABI: guest AArch64 symbol stubs/trampolines, directory enumeration, file-descriptor APIs and compressed APK/XAPK member access remain pending.
+
 ## Included in milestone 0.5.11
 
 - Asset I/O now uses POSIX file descriptors throughout, avoiding stdio `fdopen` support differences in the OpenOrbis libc.
@@ -241,6 +249,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_assets.c — streaming reads from a validated extracted asset directory.
 - translayer/include/android_assets.h — Android asset manager and file-handle API.
 - translayer/tests/test_android_assets.c — path validation, read, seek and handle tests.
+- translayer/src/android_aasset_compat.c — namespaced NDK AAsset behavior facade.
+- translayer/include/android_aasset_compat.h — asset access modes and read/seek/buffer interface.
+- translayer/tests/test_android_aasset_compat.c — NDK-style AAsset compatibility tests.
 - translayer/src/android_manifest.c — bounded compiled Android XML manifest parser.
 - translayer/include/android_manifest.h — manifest metadata structures and parser API.
 - translayer/tests/test_android_manifest.c — AXML metadata, malformed-input and runtime integration tests.
