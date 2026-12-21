@@ -46,7 +46,7 @@ static void make_module(uint8_t f[FILE_SIZE]) {
           {UINT64_C(0x6ffffff0),VERSION_OFFSET},
           {UINT64_C(0x6ffffffe),VERSION_NEED_OFFSET},
           {UINT64_C(0x6fffffff),1},{7,RELA_OFFSET},{8,48},{9,24},
-          {23,JMP_OFFSET},{2,24},{20,7},{14,31},{0,0}};
+          {23,JMP_OFFSET},{2,24},{20,7},{14,32},{0,0}};
         for(i=0;i<16;i++){put64(dyn+i*16,tags[i][0]);put64(dyn+i*16+8,tags[i][1]);}
     }
     put32(f+HASH_OFFSET,1);put32(f+HASH_OFFSET+4,1);
