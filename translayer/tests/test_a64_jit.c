@@ -326,7 +326,7 @@ static void test_single_load_store_indexed_jit(void) {
     /* LDUR W4,[X5,#-4] */
     memset(&block, 0, sizeof(block));
     memset(&state, 0, sizeof(state));
-    put_test_le(bytes + 12, UINT32_C(0xa1b2c3d4), 4);
+    put_test_le(bytes + 28, UINT32_C(0xa1b2c3d4), 4);
     state.x[5] = UINT64_C(0x4020);
     block.count = 1;
     block.ops[0] = make_op(A64_OP_LDR, 4, 5, 0, 4,
