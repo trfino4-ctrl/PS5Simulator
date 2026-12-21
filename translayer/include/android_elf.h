@@ -53,8 +53,8 @@ typedef struct {
     uint64_t jmprel_vaddr, jmprel_size;
     uint64_t relr_vaddr, relr_size, relr_entry_size;
     uint64_t symtab_vaddr, strtab_vaddr, strtab_size;
-    uint64_t versym_vaddr, verneed_vaddr;
-    uint32_t verneed_count, symbol_count, undefined_symbol_count;
+    uint64_t versym_vaddr, verneed_vaddr, verdef_vaddr;
+    uint32_t verneed_count, verdef_count, symbol_count, undefined_symbol_count;
     uint32_t relr_entry_count, relr_relocation_count, symbol_relocation_count;
     uint32_t relocation_count;
     uint32_t relative_relocation_count;
@@ -67,7 +67,7 @@ typedef struct {
     uint16_t elf_type;
     uint16_t machine;
     uint8_t has_dynamic, loaded;
-    uint8_t has_symtab, has_versym, has_verneed, has_relr;
+    uint8_t has_symtab, has_versym, has_verneed, has_verdef, has_relr;
     char soname[APEX_ELF_NAME_CAPACITY];
     char needed[APEX_ELF_MAX_NEEDED][APEX_ELF_NAME_CAPACITY];
     ApexElfSegment segments[APEX_ELF_MAX_SEGMENTS];
