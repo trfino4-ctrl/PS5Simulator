@@ -19,6 +19,8 @@ typedef unsigned int u_int;
 #include <orbis/UserService.h>
 #include <orbis/SystemService.h>
 #include <orbis/Pad.h>
+#include <orbis/Sysmodule.h>
+#include <proto-include.h>
 
 /* Keep launch ABI compatibility local; older OpenOrbis SDK headers omit these VideoOut enum names. */
 #ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
@@ -88,6 +90,11 @@ typedef struct {
     int package_count;
     int last_scan_ok;
     int scan_complete;
+    int scan_root_error;
+    int scan_root_opened;
+    int scan_dirs_failed;
+    int scan_regular_files_seen;
+    int scan_apk_candidates;
     int jit_test_done;
     int jit_test_ok;
     int jit_test_result;
@@ -155,6 +162,10 @@ static int g_direct_allocated = 0;
 static char *g_buffers[BUFFER_COUNT] = {NULL, NULL};
 static int g_active_buffer = 0;
 static OrbisKernelEqueue g_flip_queue = 0;
+static FT_Library g_font_library = NULL;
+static FT_Face g_font_face = NULL;
+static int g_font_ready = 0;
+static unsigned int g_font_pixel_size = 0;
 
 /* Small icon cache: only APK-provided launcher PNGs are drawn as game artwork. */
 static uint32_t g_package_icons[MAX_PACKAGES][APEX_APK_ICON_SIZE * APEX_APK_ICON_SIZE];
@@ -283,6 +294,60 @@ static void draw_glyph(char ch, int x, int y, int scale, Color c) {
 
 static void draw_text(const char *s, int x, int y, int scale, Color c) {
     if (!s) return;
+    if (g_font_ready && g_font_face && scale > 0) {
+        unsigned int pixel_size = (unsigned int)(8 * scale);
+        if (pixel_size != g_font_pixel_size) {
+            if (FT_Set_Pixel_Sizes(g_font_face, 0, pixel_size) != 0)
+                g_font_ready = 0;
+            else
+                g_font_pixel_size = pixel_size;
+        }
+        if (g_font_ready) {
+            int origin_x = x;
+            int baseline = y + (int)(g_font_face->size->metrics.ascender >> 6);
+            for (const unsigned char *p = (const unsigned char *)s; *p; ++p) {
+                if (*p == '\n') {
+                    y += 11 * scale;
+                    baseline = y + (int)(g_font_face->size->metrics.ascender >> 6);
+                    x = origin_x;
+                    continue;
+                }
+                if (FT_Load_Char(g_font_face, (FT_ULong)*p, FT_LOAD_DEFAULT) == 0 &&
+                    FT_Render_Glyph(g_font_face->glyph, FT_RENDER_MODE_NORMAL) == 0) {
+                    FT_GlyphSlot slot = g_font_face->glyph;
+                    FT_Bitmap *bitmap = &slot->bitmap;
+                    int pitch = bitmap->pitch;
+                    int stride = pitch >= 0 ? pitch : -pitch;
+                    for (unsigned int by = 0; by < bitmap->rows; ++by) {
+                        unsigned int source_y = pitch >= 0 ? by : bitmap->rows - 1u - by;
+                        const unsigned char *source = bitmap->buffer + source_y * (unsigned int)stride;
+                        for (unsigned int bx = 0; bx < bitmap->width; ++bx) {
+                            unsigned int alpha = source[bx];
+                            int px = x + slot->bitmap_left + (int)bx;
+                            int py = baseline - slot->bitmap_top + (int)by;
+                            if (!alpha || px < 0 || py < 0 || px >= SCREEN_W || py >= SCREEN_H)
+                                continue;
+                            uint32_t *frame = (uint32_t *)g_buffers[g_active_buffer];
+                            uint32_t destination = frame[py * SCREEN_W + px];
+                            unsigned int dr = destination & 0xffu;
+                            unsigned int dg = (destination >> 8) & 0xffu;
+                            unsigned int db = (destination >> 16) & 0xffu;
+                            Color blended = {
+                                (uint8_t)(((unsigned int)c.r * alpha + dr * (255u - alpha)) / 255u),
+                                (uint8_t)(((unsigned int)c.g * alpha + dg * (255u - alpha)) / 255u),
+                                (uint8_t)(((unsigned int)c.b * alpha + db * (255u - alpha)) / 255u)
+                            };
+                            frame[py * SCREEN_W + px] = rgba(blended);
+                        }
+                    }
+                    x += (int)(slot->advance.x >> 6);
+                } else {
+                    x += 8 * scale;
+                }
+            }
+            return;
+        }
+    }
     int origin_x = x;
     for (const char *p = s; *p; ++p) {
         if (*p == '\n') { y += 11 * scale; x = origin_x; continue; }
@@ -310,10 +375,35 @@ static void draw_text_limited(const char *s, int x, int y, int scale,
     draw_text(text, x, y, scale, c);
 }
 
+static void fill_rounded_rect(int x, int y, int w, int h, int radius, Color fill) {
+    if (radius < 1 || w < 2 || h < 2) {
+        fill_rect(x, y, w, h, fill);
+        return;
+    }
+    if (radius > w / 2) radius = w / 2;
+    if (radius > h / 2) radius = h / 2;
+    for (int row = 0; row < h; ++row) {
+        int edge_y = 0;
+        if (row < radius) edge_y = radius - 1 - row;
+        else if (row >= h - radius) edge_y = row - (h - radius);
+        int inset = 0;
+        for (int candidate = 0; candidate < radius; ++candidate) {
+            int dx = radius - candidate - 1;
+            if (dx * dx + edge_y * edge_y <= radius * radius) {
+                inset = candidate;
+                break;
+            }
+        }
+        fill_rect(x + inset, y + row, w - inset * 2, 1, fill);
+    }
+}
+
 static void draw_card(int x, int y, int w, int h, Color fill, Color accent) {
-    fill_rect(x, y, w, h, fill);
-    fill_rect(x, y, w, 3, accent);
-    fill_rect(x, y + h - 2, w, 2, C_BORDER);
+    Color shadow = { 4, 7, 13 };
+    fill_rounded_rect(x + 3, y + 4, w, h, 14, shadow);
+    fill_rounded_rect(x, y, w, h, 14, fill);
+    fill_rect(x + 18, y, w - 36, 2, accent);
+    fill_rect(x + 14, y + h - 1, w - 28, 1, C_BORDER);
 }
 
 static void boot_log(const char *stage, int result) {
@@ -570,7 +660,14 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
     if (!app || !path || depth > 3u || app->package_count >= MAX_PACKAGES)
         return;
     dir = opendir(path);
-    if (!dir) return;
+    if (!dir) {
+        if (app->scan_dirs_failed < 0x7fff) app->scan_dirs_failed++;
+        if (strcmp(path, "/data/apks") == 0 && app->scan_root_error == 0)
+            app->scan_root_error = errno ? errno : EIO;
+        return;
+    }
+    if (depth == 0 && app->scan_root_opened < 0x7fff)
+        app->scan_root_opened++;
     while ((entry = readdir(dir)) != NULL) {
         char child[MAX_PATH_LEN];
         struct stat st;
@@ -581,7 +678,14 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
         /* lstat prevents a user-controlled symlink from escaping the import root. */
         if (lstat(child, &st) != 0) continue;
         if (S_ISREG(st.st_mode)) {
-            add_package(app, path, entry->d_name);
+            if (app->scan_regular_files_seen < 0x7fff)
+                app->scan_regular_files_seen++;
+            if (has_suffix_ci(entry->d_name, ".apk") ||
+                has_suffix_ci(entry->d_name, ".xapk")) {
+                if (app->scan_apk_candidates < 0x7fff)
+                    app->scan_apk_candidates++;
+                add_package(app, path, entry->d_name);
+            }
         } else if (S_ISDIR(st.st_mode) && depth < 3u) {
             scan_directory(app, child, depth + 1u);
         }
@@ -598,8 +702,15 @@ static void scan_packages(AppState *app) {
         snprintf(previous_path, sizeof(previous_path), "%s",
                  app->packages[previous_selection].path);
 
-    /* /data/apks is the user-facing drop folder on the PS4. */
-    (void)mkdir("/data/apks", 0777);
+    app->scan_root_error = 0;
+    app->scan_root_opened = 0;
+    app->scan_dirs_failed = 0;
+    app->scan_regular_files_seen = 0;
+    app->scan_apk_candidates = 0;
+
+    /* /data/apks is the user-facing drop folder on the PS4. Preserve access errors. */
+    if (mkdir("/data/apks", 0777) != 0 && errno != EEXIST)
+        app->scan_root_error = errno ? errno : EIO;
     (void)mkdir("/data/TransLayer", 0777);
     (void)mkdir("/data/TransLayer/APKs", 0777);
     (void)mkdir("/data/TransLayer/imports", 0777);
@@ -625,9 +736,21 @@ static void scan_packages(AppState *app) {
     }
     refresh_selected_runtime(app);
     app->scan_complete = 1;
-    app->last_scan_ok = 1;
-    snprintf(app->scan_message, sizeof(app->scan_message),
-             "%d APK / XAPK FILES INDEXED", app->package_count);
+    app->last_scan_ok = (app->scan_root_error == 0) ? 1 : 0;
+    if (app->package_count > 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "%d APK / XAPK FILES INDEXED", app->package_count);
+    } else if (app->scan_root_error != 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "APKS FOLDER ERROR %d - CHECK FTP PATH", app->scan_root_error);
+    } else if (app->scan_apk_candidates > 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "%d APK FILES FOUND BUT COULD NOT BE READ", app->scan_apk_candidates);
+    } else {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "NO APK / XAPK FOUND - %d FILES SCANNED",
+                 app->scan_regular_files_seen);
+    }
 }
 
 static uint64_t format_size_mb(uint64_t bytes) { return bytes / (1024u * 1024u); }
@@ -672,12 +795,12 @@ static void draw_sidebar(const AppState *app) {
 
 static void draw_footer(void) {
     fill_rect(36, 1040, 1848, 2, C_BORDER);
-    draw_text("D-PAD LEFT / RIGHT  PAGE", 52, 1054, 2, C_MUTED);
-    draw_text("X  SELECT", 420, 1054, 2, C_ACCENT);
-    draw_text("O  BACK", 610, 1054, 2, C_MUTED);
-    draw_text("TRIANGLE  RESCAN", 780, 1054, 2, C_MUTED);
-    draw_text("L1 / R1  SWITCH PAGE", 1080, 1054, 2, C_MUTED);
-    draw_text("L3  FPS COUNTER", 1450, 1054, 2, C_ACCENT);
+    draw_text("D-PAD / LEFT STICK  NAVIGATE", 52, 1054, 2, C_MUTED);
+    draw_text("X  SELECT", 520, 1054, 2, C_ACCENT);
+    draw_text("O  BACK", 710, 1054, 2, C_MUTED);
+    draw_text("TRIANGLE  RESCAN", 900, 1054, 2, C_MUTED);
+    draw_text("L1 / R1  PAGE / TAB", 1190, 1054, 2, C_MUTED);
+    draw_text("L3  FPS", 1580, 1054, 2, C_ACCENT);
 }
 
 static void draw_overview(const AppState *app, int controller_connected) {
@@ -734,7 +857,8 @@ static void draw_library(const AppState *app) {
     draw_text("YOUR INSTALLED AND IMPORTED APK / XAPK FILES", 378, 200, 2, C_MUTED);
 
     draw_card(376, 236, 1480, 68, C_PANEL2, C_ACCENT);
-    draw_text(app->scan_message, 402, 266, 2, C_ACCENT);
+    draw_text(app->scan_message, 402, 266, 2,
+              app->last_scan_ok ? C_ACCENT : C_RED);
     draw_text("TRIANGLE  RESCAN", 1530, 266, 2, C_MUTED);
 
     draw_text("GAME COLLECTION", 376, 344, 2, C_WHITE);
@@ -803,7 +927,8 @@ static void draw_library(const AppState *app) {
     }
 
     draw_card(1310, 932, 546, 46, C_PANEL2, C_ACCENT);
-    draw_text("UP / DOWN  SELECT     X  DETAILS", 1330, 950, 1, C_WHITE);
+    draw_text("D-PAD / STICK: MOVE GRID", 1330, 950, 1, C_WHITE);
+    draw_text("LEFT / RIGHT: CARDS", 1330, 976, 1, C_MUTED);
 }
 
 static void draw_analyzer(const AppState *app) {
@@ -1199,6 +1324,7 @@ static void launch_orbisweb(AppState *app, int user_id) {
     parameters.user_id = (uint32_t)user_id;
     parameters.launch_flags = 0;
     app->browser_launch_result = apex_sceSystemServiceLaunchApp("WISP00001", NULL, &parameters);
+    boot_log("orbisweb-launch", app->browser_launch_result);
 }
 
 static void draw_browser(const AppState *app) {
@@ -1234,8 +1360,11 @@ static void draw_browser(const AppState *app) {
         draw_text("DOWNLOAD FOLDER SETUP FAILED", 412, 878, 2, C_RED);
         draw_text("CHECK /DATA/WISP SETTINGS AND STORAGE PERMISSIONS", 412, 924, 1, C_MUTED);
     } else if (app->browser_launch_attempted && app->browser_launch_result < 0) {
+        char launch_error[80];
+        snprintf(launch_error, sizeof(launch_error), "LAUNCH ERROR: %d", app->browser_launch_result);
         draw_text("ORBISWEB IS NOT INSTALLED OR DID NOT START", 412, 878, 2, C_YELLOW);
-        draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 412, 924, 1, C_MUTED);
+        draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 412, 910, 1, C_MUTED);
+        draw_text(launch_error, 412, 940, 1, C_RED);
     } else if (app->browser_launch_attempted) {
         draw_text("BROWSER LAUNCH REQUEST SENT", 412, 878, 2, C_GREEN);
         draw_text("DOWNLOADS ARE CONFIGURED FOR /DATA/APKS", 412, 924, 1, C_MUTED);
@@ -1307,6 +1436,58 @@ static void move_selection(AppState *app, int delta) {
     refresh_selected_runtime(app);
 }
 
+static void move_selection_grid(AppState *app, int dx, int dy) {
+    if (!app || app->package_count <= 0 ||
+        app->selected_package < 0 || app->selected_package >= app->package_count)
+        return;
+    int column = app->selected_package % 2;
+    int row = app->selected_package / 2;
+    column += dx;
+    row += dy;
+    if (column < 0) column = 0;
+    if (column > 1) column = 1;
+    if (row < 0) row = 0;
+    int target = row * 2 + column;
+    if (target >= app->package_count) {
+        if (dx != 0) return;
+        target = app->package_count - 1;
+    }
+    if (target != app->selected_package)
+        move_selection(app, target - app->selected_package);
+}
+
+static void init_ui_font(void) {
+    int module_rc = sceSysmoduleLoadModule(ORBIS_SYSMODULE_FREETYPE_OL);
+    boot_log("freetype-module-load", module_rc);
+    if (module_rc < 0) return;
+    int rc = FT_Init_FreeType(&g_font_library);
+    boot_log("freetype-init", rc);
+    if (rc != 0) return;
+    rc = FT_New_Face(g_font_library, "/app0/assets/fonts/Gontserrat-Regular.ttf",
+                     0, &g_font_face);
+    boot_log("freetype-font-open", rc);
+    if (rc != 0) {
+        (void)FT_Done_FreeType(g_font_library);
+        g_font_library = NULL;
+        return;
+    }
+    g_font_ready = 1;
+    g_font_pixel_size = 0;
+}
+
+static void shutdown_ui_font(void) {
+    if (g_font_face) {
+        (void)FT_Done_Face(g_font_face);
+        g_font_face = NULL;
+    }
+    if (g_font_library) {
+        (void)FT_Done_FreeType(g_font_library);
+        g_font_library = NULL;
+    }
+    g_font_ready = 0;
+    g_font_pixel_size = 0;
+}
+
 int main(void) {
     AppState app;
     (void)remove("/data/apex/boot.log");
@@ -1335,6 +1516,7 @@ int main(void) {
     boot_log("pad-init", pad_ready ? 0 : -1);
     if (pad_ready && user_id >= 0)
         pad_handle = scePadOpen(user_id, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
+    boot_log("pad-open", pad_handle);
 
     int graphics_rc = init_graphics();
     boot_log("graphics-init", graphics_rc);
@@ -1347,7 +1529,8 @@ int main(void) {
         return 1;
     }
 
-    /* Create and index /data/apks immediately when the emulator starts. */
+    init_ui_font();
+    /* Create and index /data/apks immediately when the shell starts. */
     scan_packages(&app);
     boot_log("initial-package-scan-count", app.package_count);
 
@@ -1360,18 +1543,36 @@ int main(void) {
         int connected = 0;
 
         if (pad_handle < 0 && pad_ready && frame_id % 60 == 1) {
-            if (user_service_ready && sceUserServiceGetInitialUser(&user_id) == 0)
+            if (user_service_ready && sceUserServiceGetInitialUser(&user_id) != 0)
+                user_id = -1;
+            if (user_id >= 0)
                 pad_handle = scePadOpen(user_id, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
         }
 
-        if (pad_handle >= 0 && scePadReadState(pad_handle, &pad) >= 0)
-            connected = (pad.connected != 0);
+        if (pad_handle >= 0) {
+            int pad_rc = scePadRead(pad_handle, &pad, 1);
+            if (pad_rc >= 0 && pad.connected) {
+                connected = 1;
+            } else {
+                (void)scePadClose(pad_handle);
+                pad_handle = -1;
+                connected = 0;
+                memset(&pad, 0, sizeof(pad));
+            }
+        }
 
-        /* Re-index periodically so phone/FTP file transfers appear automatically. */
-        if (frame_id > 1 && (frame_id % 180) == 0)
+        /* Re-index at a calmer interval; Triangle still triggers an immediate scan. */
+        if (frame_id > 1 && (frame_id % 600) == 0)
             scan_packages(&app);
 
         uint32_t buttons = connected ? pad.buttons : 0;
+        if (connected) {
+            /* The left stick can navigate every menu even when the D-pad is unavailable. */
+            if (pad.leftStick.x < 64u) buttons |= ORBIS_PAD_BUTTON_LEFT;
+            else if (pad.leftStick.x > 192u) buttons |= ORBIS_PAD_BUTTON_RIGHT;
+            if (pad.leftStick.y < 64u) buttons |= ORBIS_PAD_BUTTON_UP;
+            else if (pad.leftStick.y > 192u) buttons |= ORBIS_PAD_BUTTON_DOWN;
+        }
         uint32_t pressed = buttons & ~previous_buttons;
         previous_buttons = buttons;
 
@@ -1394,27 +1595,39 @@ int main(void) {
                 }
             }
         } else {
-            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 16))
-                change_page(&app, -1);
-            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
-                change_page(&app, 1);
+            /* In the two-column library, left/right must move between game cards. */
+            if (app.page != 1) {
+                if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 16))
+                    change_page(&app, -1);
+                if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
+                    change_page(&app, 1);
+            }
             if (pressed & ORBIS_PAD_BUTTON_L1) change_page(&app, -1);
             if (pressed & ORBIS_PAD_BUTTON_R1) change_page(&app, 1);
         }
         if (pressed & ORBIS_PAD_BUTTON_L3) app.fps_visible = (uint8_t)!app.fps_visible;
         if (app.page == 1 &&
             should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
-            move_selection(&app, -1);
+            move_selection_grid(&app, 0, -1);
         if (app.page == 1 &&
             should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
-            move_selection(&app, 1);
+            move_selection_grid(&app, 0, 1);
+        if (app.page == 1 &&
+            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 8))
+            move_selection_grid(&app, -1, 0);
+        if (app.page == 1 &&
+            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 8))
+            move_selection_grid(&app, 1, 0);
         if (pressed & ORBIS_PAD_BUTTON_OPTIONS) {
             if (app.page == 3) save_control_assignments(&app);
             else scan_packages(&app);
         }
         if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) && app.page != 3)
             scan_packages(&app);
-        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+            if (app.page == 2) app.page = 1;
+            else app.page = 0;
+        }
         if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2 &&
             app.package_count > 0 &&
             app.selected_package >= 0 &&
@@ -1453,6 +1666,7 @@ int main(void) {
     }
 
     apex_gnm_renderer_shutdown();
+    shutdown_ui_font();
     apex_android_runtime_reset(&app.selected_runtime);
     apex_android_boot_reset(&app.boot_session);
     shutdown_graphics();
