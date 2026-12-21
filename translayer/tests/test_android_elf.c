@@ -212,7 +212,7 @@ static void test_rejects_malformed_tls_metadata(void) {
 
     make_tls_fixture(file);
     ph = file + 64u + 2u * 56u;
-    put64(ph + 8u, 0x128u);
+    put64(ph + 8u, 0x12cu);
     CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
           "PT_TLS file offset must match its PT_LOAD mapping");
 
