@@ -188,6 +188,10 @@ jobs:
             # The host job stages this registry as a regular file so the
             # cross-build does not depend on host-only symlink resolution.
             test -s graphics/SPIRV-Headers/include/spirv/spir-v.xml
+            # This generated Mesa translation unit references the standard
+            # GL_INVALID_ENUM token without including a GL token header.
+            # Define the Khronos value only for this isolated PS4 cross-build.
+            sed -i "s/-DHAVE_SYSCONF=1/-DHAVE_SYSCONF=1 -DGL_INVALID_ENUM=0x0500/" graphics/opengnm-psbc/config.orbis.mak
             make -C graphics/opengnm-psbc -f Makefile.orbis -j2
             test -s graphics/opengnm-psbc/libpsbc.orbis.a
             make -C graphics/vulkan-ps4 -f Makefile.orbis -j2
