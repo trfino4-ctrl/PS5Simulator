@@ -3,6 +3,7 @@
 
 #include "android_jni.h"
 #include "android_manifest.h"
+#include "android_properties.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -62,6 +63,7 @@ typedef struct {
     char package_name[APEX_ANDROID_PACKAGE_NAME_CAPACITY];
     ApexJniRegistry jni_registry;
     ApexManifestInfo manifest;
+    ApexAndroidPropertyStore properties;
 } ApexAndroidRuntime;
 
 ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,
