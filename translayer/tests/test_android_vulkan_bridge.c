@@ -199,7 +199,7 @@ static VkResult VKAPI_CALL fake_create_graphics_pipelines(
     assert(infos[0].pStages[0].pSpecializationInfo != NULL);
     assert(infos[0].pStages[0].pSpecializationInfo->mapEntryCount == 1u);
     assert(infos[0].pStages[0].pSpecializationInfo->pMapEntries[0].constantID == 3u);
-    assert(*(const uint32_t *)infos[0].pStages[0].pSpecializationInfo->pData == 42u);
+    { uint32_t value=0u; memcpy(&value,infos[0].pStages[0].pSpecializationInfo->pData,sizeof(value)); assert(value==42u); }
     assert(infos[0].layout==TEST_PIPELINE_LAYOUT);
     assert(infos[0].renderPass==TEST_RENDER_PASS);
     assert(infos[0].pVertexInputState && infos[0].pVertexInputState->vertexBindingDescriptionCount==1u);
@@ -225,18 +225,18 @@ static VkResult VKAPI_CALL fake_create_render_pass(
     const VkAllocationCallbacks *a, VkRenderPass *out) {
     assert(d == TEST_DEVICE && a == NULL && i != NULL);
     assert(i->sType == VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
-    assert(i->attachmentCount == 1u && i->pAttachments != NULL);
+    assert(i->attachmentCount == 5u && i->pAttachments != NULL);
     assert(i->pAttachments[0].format == VK_FORMAT_R8G8B8A8_UNORM);
     assert(i->subpassCount == 1u && i->pSubpasses != NULL);
     assert(i->pSubpasses[0].pipelineBindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS);
     assert(i->pSubpasses[0].inputAttachmentCount == 1u);
-    assert(i->pSubpasses[0].pInputAttachments[0].attachment == 0u);
+    assert(i->pSubpasses[0].pInputAttachments[0].attachment == 1u);
     assert(i->pSubpasses[0].colorAttachmentCount == 1u);
     assert(i->pSubpasses[0].pColorAttachments[0].attachment == 0u);
-    assert(i->pSubpasses[0].pResolveAttachments[0].attachment == 0u);
-    assert(i->pSubpasses[0].pDepthStencilAttachment->attachment == 0u);
+    assert(i->pSubpasses[0].pResolveAttachments[0].attachment == 2u);
+    assert(i->pSubpasses[0].pDepthStencilAttachment->attachment == 3u);
     assert(i->pSubpasses[0].preserveAttachmentCount == 1u);
-    assert(i->pSubpasses[0].pPreserveAttachments[0] == 0u);
+    assert(i->pSubpasses[0].pPreserveAttachments[0] == 4u);
     assert(i->dependencyCount == 1u && i->pDependencies != NULL);
     ++g_render_pass_created; *out = TEST_RENDER_PASS; return VK_SUCCESS;
 }
@@ -1034,9 +1034,9 @@ int main(void) {
 
     /* Render-pass arrays are copied from guest memory and handles stay opaque. */
     {
-        VkAttachmentDescription attachment;
+        VkAttachmentDescription attachments[5];
         VkAttachmentReference color_ref, input_ref, resolve_ref, depth_ref;
-        uint32_t preserve_ref = 0u;
+        uint32_t preserve_ref = 4u;
         VkSubpassDescription subpass;
         VkSubpassDependency dependency;
         VkRenderPassCreateInfo render_info;
@@ -1051,19 +1051,23 @@ int main(void) {
         uint64_t preserve_addr = TEST_GUEST_BASE + 0x2700u;
         uint64_t output_addr = TEST_GUEST_BASE + 0x2600u;
         uint64_t render_guest = 0u;
-        memset(&attachment, 0, sizeof(attachment));
-        attachment.format = VK_FORMAT_R8G8B8A8_UNORM;
-        attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-        attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        memset(attachments, 0, sizeof(attachments));
+        for (uint32_t ai=0u; ai<5u; ++ai) {
+            attachments[ai].format = VK_FORMAT_R8G8B8A8_UNORM;
+            attachments[ai].samples = VK_SAMPLE_COUNT_1_BIT;
+            attachments[ai].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            attachments[ai].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            attachments[ai].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            attachments[ai].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            attachments[ai].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            attachments[ai].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        }
         memset(&color_ref, 0, sizeof(color_ref));
         color_ref.attachment = 0u;
         color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        input_ref = color_ref; resolve_ref = color_ref; depth_ref = color_ref;
+        input_ref = color_ref; input_ref.attachment = 1u;
+        resolve_ref = color_ref; resolve_ref.attachment = 2u;
+        depth_ref = color_ref; depth_ref.attachment = 3u;
         memset(&subpass, 0, sizeof(subpass));
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpass.inputAttachmentCount = 1u;
@@ -1082,13 +1086,13 @@ int main(void) {
         dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         memset(&render_info, 0, sizeof(render_info));
         render_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        render_info.attachmentCount = 1u;
+        render_info.attachmentCount = 5u;
         render_info.pAttachments = (const VkAttachmentDescription *)(uintptr_t)attachment_addr;
         render_info.subpassCount = 1u;
         render_info.pSubpasses = (const VkSubpassDescription *)(uintptr_t)subpass_addr;
         render_info.dependencyCount = 1u;
         render_info.pDependencies = (const VkSubpassDependency *)(uintptr_t)dependency_addr;
-        assert(apex_guest_address_space_write(&space, attachment_addr, &attachment, sizeof(attachment)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, attachment_addr, attachments, sizeof(attachments)) == APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space, color_addr, &color_ref, sizeof(color_ref)) == APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space, input_addr, &input_ref, sizeof(input_ref)) == APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space, resolve_addr, &resolve_ref, sizeof(resolve_ref)) == APEX_GUEST_MEMORY_OK);
