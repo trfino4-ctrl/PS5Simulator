@@ -507,10 +507,11 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     uint64_t rotated=rotate?((source>>rotate)|(source<<(op->width-rotate))):source;
     rotated&=width_mask(op->width);
     if (op->opcode==A64_OP_UBFM) {
-     result=rotated&op->immediate2;
+     result=rotated&op->immediate&op->immediate2;
     } else if (op->opcode==A64_OP_SBFM) {
      uint64_t top=((source>>op->condition)&1u)?width_mask(op->width):0;
-     result=(top&~op->immediate2)|(rotated&op->immediate2);
+     result=(top&~op->immediate2)|
+             (rotated&op->immediate&op->immediate2);
     } else {
      left=read_gpr(state,op->rd,op->width,0);
      result=(left&~op->immediate)|(rotated&op->immediate);
