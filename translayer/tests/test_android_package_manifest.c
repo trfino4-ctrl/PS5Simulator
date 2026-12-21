@@ -126,7 +126,7 @@ static uint32_t adler32_test(const uint8_t *data,size_t size) {
 }
 static void build_minimal_dex(uint8_t dex[128]) {
     memset(dex,0,128u);
-    memcpy(dex,"dex\\n039\\0",8u);
+    memcpy(dex,"dex\n039\0",8u);
     put32(dex+32u,128u); put32(dex+36u,112u);
     put32(dex+40u,UINT32_C(0x12345678));
     put32(dex+52u,112u); /* map_off */
