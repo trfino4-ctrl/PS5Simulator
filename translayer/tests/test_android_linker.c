@@ -74,8 +74,9 @@ static void make_module(uint8_t f[FILE_SIZE]) {
     put64(f+JMP_OFFSET,0x610);put64(f+JMP_OFFSET+8,(UINT64_C(1)<<32)|1026u);
 }
 static void test_loaded_module_registry_and_resolution(void) {
-    uint8_t provider[FILE_SIZE]; ApexElfInfo info;
+    uint8_t provider[FILE_SIZE]; ApexElfInfo info, root_info;
     ApexAndroidLinker linker; ApexElfSymbol imported; uint64_t address=0;
+    char missing[APEX_ELF_NAME_CAPACITY];
     make_module(provider);
     CHECK(apex_elf_inspect(provider,sizeof(provider),&info)==APEX_ELF_OK,
           "provider ELF metadata inspected");
@@ -92,6 +93,17 @@ static void test_loaded_module_registry_and_resolution(void) {
     CHECK(apex_android_linker_add_loaded(&linker,provider,sizeof(provider),&info)
           ==APEX_LINKER_OK,"validated loaded module is registered");
     CHECK(linker.count==1,"module count advances");
+    root_info=info;strcpy(root_info.soname,"libgame.so");
+    root_info.needed_count=1;strcpy(root_info.needed[0],"libc.so");
+    CHECK(apex_android_linker_check_dependencies(&linker,&root_info,missing,
+          sizeof(missing))==APEX_LINKER_OK,
+          "DT_NEEDED is satisfied by a loaded SONAME");
+    strcpy(root_info.needed[0],"libmissing.so");
+    CHECK(apex_android_linker_check_dependencies(&linker,&root_info,missing,
+          sizeof(missing))==APEX_LINKER_ERR_DEPENDENCY,
+          "missing DT_NEEDED dependency is reported");
+    CHECK(strcmp(missing,"libmissing.so")==0,
+          "missing dependency SONAME is returned");
     CHECK(apex_android_linker_resolve(&linker,&imported,&address)==1,
           "unversioned import resolves from loaded module");
     CHECK(address==UINT64_C(0x200000),"symbol address is load bias plus value");
