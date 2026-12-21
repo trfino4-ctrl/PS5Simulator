@@ -296,17 +296,21 @@ static void emit_add_signed_offset(CodeWriter *w, uint64_t encoded_offset);
 
 static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     /* RAX = effective address; RDX preserves checked pre/post writeback. */
-    int post_index = op->shift_type == 2;
-    emit_guest_read(w, op->rn, 64, 1, X_RAX);
-    if (post_index) {
-        emit_add_signed_offset(w, op->immediate);
-        emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = updated base */
-        emit_guest_read(w, op->rn, 64, 1, X_RAX); /* restore old base for access */
-    } else if (op->shift_type == 1) {
-        emit_add_signed_offset(w, op->immediate);
-        emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = writeback */
+    int post_index = op->opcode != A64_OP_LDR_LITERAL && op->shift_type == 2;
+    if (op->opcode == A64_OP_LDR_LITERAL) {
+        emit_movabs_rax(w, op->immediate);
     } else {
-        emit_add_signed_offset(w, op->immediate);
+        emit_guest_read(w, op->rn, 64, 1, X_RAX);
+        if (post_index) {
+            emit_add_signed_offset(w, op->immediate);
+            emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = updated base */
+            emit_guest_read(w, op->rn, 64, 1, X_RAX); /* restore old base for access */
+        } else if (op->shift_type == 1) {
+            emit_add_signed_offset(w, op->immediate);
+            emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = writeback */
+        } else {
+            emit_add_signed_offset(w, op->immediate);
+        }
     }
 
     /* Validate the guest range before constructing a host pointer. */
@@ -331,8 +335,10 @@ static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     emit_jump_if(w, 0x4); /* null data pointer */
     emit_u8(w, 0x48); emit_u8(w, 0x01); emit_u8(w, 0xc1); /* rcx += delta */
 
-    if (op->opcode == A64_OP_LDR) {
-        if (op->width == 1) {
+    if (op->opcode == A64_OP_LDR || op->opcode == A64_OP_LDR_LITERAL) {
+        if (op->opcode == A64_OP_LDR_LITERAL && op->shift_type == 1) {
+            emit_u8(w, 0x48); emit_u8(w, 0x63); emit_u8(w, 0x01); /* movsxd rax,[rcx] */
+        } else if (op->width == 1) {
             emit_u8(w, 0x0f); emit_u8(w, 0xb6); emit_u8(w, 0x01);
         } else if (op->width == 2) {
             emit_u8(w, 0x0f); emit_u8(w, 0xb7); emit_u8(w, 0x01);
@@ -366,7 +372,7 @@ static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     }
 
     /* Apply writeback only after successful memory access. */
-    if (op->shift_type != 0) {
+    if (op->opcode != A64_OP_LDR_LITERAL && op->shift_type != 0) {
         emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xd0); /* rax = rdx */
         emit_guest_write_rax(w, op->rn, 1);
     }
@@ -451,6 +457,12 @@ static void emit_branch(CodeWriter *w, const A64IROp *op) {
         emit_store_rax_state(w, (size_t)state_x_offset(30));
         emit_movabs_rax(w, op->immediate);
     } else if (op->opcode == A64_OP_RET) {
+        emit_guest_read(w, op->rn, 64, 0, X_RAX);
+    } else if (op->opcode == A64_OP_BR || op->opcode == A64_OP_BLR) {
+        if (op->opcode == A64_OP_BLR) {
+            emit_movabs_rax(w, op->pc + 4);
+            emit_guest_write_rax(w, 30, 0);
+        }
         emit_guest_read(w, op->rn, 64, 0, X_RAX);
     } else if (op->opcode == A64_OP_CBZ || op->opcode == A64_OP_CBNZ) {
         emit_guest_read(w, op->rn, op->width, 0, X_R10);
@@ -619,6 +631,12 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_pair_memory_access(w, op);
                 break;
+            case A64_OP_LDR_LITERAL:
+                if ((op->width != 4 && op->width != 8) ||
+                    (op->shift_type != 0 && !(op->width == 4 && op->shift_type == 1)))
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_memory_access(w, op);
+                break;
             case A64_OP_LDR:
             case A64_OP_STR:
                 if ((op->width != 1 && op->width != 2 &&
@@ -640,6 +658,8 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 break;
             case A64_OP_B:
             case A64_OP_BL:
+            case A64_OP_BR:
+            case A64_OP_BLR:
             case A64_OP_RET:
                 emit_branch(w, op);
                 if (w->failed) return A64_JIT_ERR_CAPACITY;
