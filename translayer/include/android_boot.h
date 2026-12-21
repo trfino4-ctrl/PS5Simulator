@@ -62,6 +62,8 @@ typedef struct {
  */
 ApexAndroidBootStatus apex_android_boot_prepare(
     ApexAndroidBootSession *session, const char *package_path);
+/* Call once before first use; alternatively zero-initialize the session. */
+void apex_android_boot_init(ApexAndroidBootSession *session);
 void apex_android_boot_reset(ApexAndroidBootSession *session);
 const char *apex_android_boot_state_string(ApexAndroidBootState state);
 const char *apex_android_boot_status_string(ApexAndroidBootStatus status);

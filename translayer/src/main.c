@@ -967,7 +967,7 @@ static void move_selection(AppState *app, int delta) {
 
 int main(void) {
     AppState app;
-    memset(&app, 0, sizeof(app));
+    memset(&app, 0, sizeof(app));\n    apex_android_boot_init(&app.boot_session);
     app.page = 0;
     snprintf(app.scan_message, sizeof(app.scan_message), "PRESS TRIANGLE TO INDEX APK / XAPK FILES");
 

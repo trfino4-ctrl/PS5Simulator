@@ -62,7 +62,7 @@ static void append_end(Buffer *b,uint32_t element) {
     append16(b,END_ELEMENT); append16(b,16u); append32(b,24u);
     append32(b,1u); append32(b,NO_INDEX); append32(b,NO_INDEX); append32(b,element);
 }
-static size_t build_manifest(Buffer *b) {
+static size_t build_manifest_variant(Buffer *b, int include_activity) {
     static const char *strings[]={"manifest","package","com.apex.payback","versionCode",
       "uses-sdk","minSdkVersion","targetSdkVersion","application","activity","name",
       "com.apex.payback.MainActivity","android.app.NativeActivity"};
@@ -77,12 +77,20 @@ static size_t build_manifest(Buffer *b) {
     append_start(b,0u,root_names,root_types,root_values,2u);
     append_start(b,4u,sdk_names,sdk_types,sdk_values,2u); append_end(b,4u);
     append_start(b,7u,NULL,NULL,NULL,0u);
-    append_start(b,8u,activity_names,activity_types,activity_values,1u);
-    append_end(b,8u); append_end(b,7u); append_end(b,0u);
+    if (include_activity) {
+        append_start(b,8u,activity_names,activity_types,activity_values,1u);
+        append_end(b,8u);
+    }
+    append_end(b,7u); append_end(b,0u);
     put32(b->data+root_size_pos,(uint32_t)b->size);
     return b->size;
 }
-
+static size_t build_manifest(Buffer *b) {
+    return build_manifest_variant(b, 1);
+}
+static size_t build_manifest_without_activity(Buffer *b) {
+    return build_manifest_variant(b, 0);
+}
 static size_t build_zip_one(uint8_t *out,size_t cap,const char *name,
                             const uint8_t *payload,size_t payload_size,uint16_t method,
                             int corrupt_crc) {
@@ -266,7 +274,8 @@ static void test_standalone_compressed_apk_manifest(void) {
     b=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u,0);
     assert(b!=0u); write_file("build/test_manifest.apk",apk,b);
     assert(apex_package_inspect_path("build/test_manifest.apk",&info)==APEX_PACKAGE_OK);
-    ApexAndroidBootSession boot = {0};
+    ApexAndroidBootSession boot;
+    apex_android_boot_init(&boot);
     assert(info.inspected_apk_count==1u); assert_manifest(&info);
     assert(apex_android_boot_prepare(&boot, "build/test_manifest.apk") ==
            APEX_ANDROID_BOOT_BLOCKED_ART);
@@ -288,7 +297,8 @@ static void test_compressed_xapk_split_manifest(void) {
     x=build_zip_one(xapk,sizeof(xapk),"base.apk",apk,a,8u,0);
     assert(x!=0u); write_file("build/test_manifest_split.xapk",xapk,x);
     assert(apex_package_inspect_path("build/test_manifest_split.xapk",&info)==APEX_PACKAGE_OK);
-    ApexAndroidBootSession boot = {0};
+    ApexAndroidBootSession boot;
+    apex_android_boot_init(&boot);
     char staged_directory[APEX_ANDROID_BOOT_PATH_CAPACITY];
     char staged_base[APEX_ANDROID_BOOT_PATH_CAPACITY];
     assert(info.nested_apk_count==1u && info.inspected_apk_count==1u);
@@ -311,27 +321,31 @@ static void test_compressed_xapk_split_manifest(void) {
     remove("build/test_manifest_split.xapk");
 }
 static void test_xapk_boot_preflights_dex_across_splits(void) {
-    Buffer manifest;
+    Buffer manifest, config_manifest;
     uint8_t dex[140], base_apk[16384], config_apk[16384], xapk[32768];
-    size_t manifest_size, base_size, config_size, xapk_size;
+    size_t manifest_size, config_manifest_size, base_size, config_size, xapk_size;
     ApexPackageInfo package_info;
-    ApexAndroidBootSession boot = {0};
+    ApexAndroidBootSession boot;
     char staged_directory[APEX_ANDROID_BOOT_PATH_CAPACITY];
     char staged_base[APEX_ANDROID_BOOT_PATH_CAPACITY];
     char staged_config[APEX_ANDROID_BOOT_PATH_CAPACITY];
 
+    apex_android_boot_init(&boot);
     manifest_size = build_manifest(&manifest);
+    config_manifest_size = build_manifest_without_activity(&config_manifest);
     build_minimal_dex(dex);
     base_size = build_zip_two(base_apk, sizeof(base_apk),
         "AndroidManifest.xml", manifest.data, manifest_size,
         "classes.dex", dex, sizeof(dex));
     config_size = build_zip_two(config_apk, sizeof(config_apk),
-        "AndroidManifest.xml", manifest.data, manifest_size,
+        "AndroidManifest.xml", config_manifest.data, config_manifest_size,
         "classes2.dex", dex, sizeof(dex));
     assert(base_size != 0u && config_size != 0u);
+
+    /* Deliberately put config.apk first: the base manifest must still win. */
     xapk_size = build_zip_two(xapk, sizeof(xapk),
-        "base.apk", base_apk, base_size,
-        "config.apk", config_apk, config_size);
+        "config.apk", config_apk, config_size,
+        "base.apk", base_apk, base_size);
     assert(xapk_size != 0u);
     write_file("build/test_xapk_two_dex_splits.xapk", xapk, xapk_size);
 
@@ -340,10 +354,18 @@ static void test_xapk_boot_preflights_dex_across_splits(void) {
     assert(package_info.nested_apk_count == 2u);
     assert(package_info.inspected_apk_count == 2u);
     assert(package_info.dex_file_count == 2u);
+    assert(package_info.manifest_parsed);
+    assert(!package_info.manifest.has_activity);
+
     assert(apex_android_boot_prepare(&boot,
         "build/test_xapk_two_dex_splits.xapk") ==
         APEX_ANDROID_BOOT_BLOCKED_ART);
     assert(boot.xapk_stage.staged_split_count == 2u);
+    assert(boot.package.manifest.has_activity);
+    assert(strcmp(boot.package.manifest.main_activity,
+                  "android.app.NativeActivity") == 0);
+    assert(strcmp(boot.runtime.manifest.main_activity,
+                  "android.app.NativeActivity") == 0);
     assert(boot.dex.dex_file_count == 2u);
     assert(boot.dex.validated_file_count == 2u);
     assert(boot.dex.first_version == 39u);
@@ -371,7 +393,8 @@ static void test_manifest_crc_failure_fails_closed(void) {
     assert(b!=0u); write_file("build/test_manifest_bad_crc.apk",apk,b);
     assert(apex_package_inspect_path("build/test_manifest_bad_crc.apk",&info)==APEX_PACKAGE_OK);
     assert(info.has_manifest && !info.manifest_parsed);
-    ApexAndroidBootSession boot = {0};
+    ApexAndroidBootSession boot;
+    apex_android_boot_init(&boot);
     assert(info.manifest_status==APEX_MANIFEST_ERR_FORMAT);
     assert(info.manifest.package_name[0]=='\0');
     assert(apex_android_boot_prepare(&boot, "build/test_manifest_bad_crc.apk") ==
