@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.19 APK boot preflight orchestration, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,12 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.20
+
+- APK boot preflight now streams every `classes*.dex` entry, validates its standard DEX header and fixed-section bounds, and checks both the enclosing ZIP CRC and DEX Adler-32 checksum.
+- The parser accepts standard DEX versions 035 and 037–040. DEX 041's 0x78-byte container header is detected and rejected explicitly instead of being misread as a standard 0x70-byte DEX header.
+- This remains a preflight stage, not an ART/DEX interpreter. The boot flow still stops before application bytecode execution.
 
 ## Included in milestone 0.7.19
 

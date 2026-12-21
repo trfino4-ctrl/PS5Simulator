@@ -2,6 +2,7 @@
 #define APEX_ANDROID_BOOT_H
 
 #include "android_package.h"
+#include "android_dex.h"
 #include "android_runtime.h"
 #include <stdint.h>
 
@@ -18,7 +19,9 @@ typedef enum {
     APEX_ANDROID_BOOT_ERR_ARGUMENT = -1600,
     APEX_ANDROID_BOOT_ERR_PACKAGE = -1601,
     APEX_ANDROID_BOOT_ERR_METADATA = -1602,
-    APEX_ANDROID_BOOT_ERR_RUNTIME = -1603
+    APEX_ANDROID_BOOT_ERR_RUNTIME = -1603,
+    APEX_ANDROID_BOOT_ERR_DEX = -1604,
+    APEX_ANDROID_BOOT_ERR_DEX_ARCHIVE = -1605
 } ApexAndroidBootStatus;
 
 typedef enum {
@@ -44,6 +47,7 @@ typedef struct {
     ApexAndroidStatus runtime_status;
     char package_path[APEX_ANDROID_BOOT_PATH_CAPACITY];
     ApexPackageInfo package;
+    ApexAndroidDexArchiveInfo dex;
     ApexAndroidRuntime runtime;
 } ApexAndroidBootSession;
 
