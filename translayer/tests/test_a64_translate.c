@@ -161,6 +161,37 @@ static void test_ldp_stp_pairs(void){
        "LDP W zero-extends both loaded registers");
  CHECK(cpu.x[8]==UINT64_C(0x4008),"LDP post-index updates base after loading");
 }
+static void test_single_load_store_indexed(void){
+ const uint32_t ldr_pre[]={UINT32_C(0xf85f8c20)}; /* LDR X0,[X1,#-8]! */
+ const uint32_t str_post[]={UINT32_C(0xf81f8462)}; /* STR X2,[X3],#-8 */
+ const uint32_t ldur_w[]={UINT32_C(0xb85fc0a4)}; /* LDUR W4,[X5,#-4] */
+ A64Block block;A64CpuState cpu;uint8_t bytes[64];A64Memory memory;
+ memset(bytes,0,sizeof(bytes));
+ memory.data=bytes;memory.guest_base=UINT64_C(0x4000);memory.size=sizeof(bytes);
+ put64(bytes+24,UINT64_C(0x123456789abcdef0));
+ memset(&cpu,0,sizeof(cpu));cpu.x[1]=UINT64_C(0x4020);
+ CHECK(translate_words(ldr_pre,1,0x6400,&block)==A64_OK,"LDR pre-index translates");
+ CHECK(block.ops[0].shift_type==1 && (int64_t)block.ops[0].immediate==-8,
+       "LDR pre-index signed immediate is preserved");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"LDR pre-index executes");
+ CHECK(cpu.x[0]==UINT64_C(0x123456789abcdef0) &&
+       cpu.x[1]==UINT64_C(0x4018),"LDR pre-index loads and writes back");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[2]=UINT64_C(0xfeedfacecafebeef);
+ cpu.x[3]=UINT64_C(0x4028);
+ CHECK(translate_words(str_post,1,0x6410,&block)==A64_OK,"STR post-index translates");
+ CHECK(block.ops[0].shift_type==2 && (int64_t)block.ops[0].immediate==-8,
+       "STR post-index signed immediate is preserved");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"STR post-index executes");
+ CHECK(get64(bytes+40)==UINT64_C(0xfeedfacecafebeef) &&
+       cpu.x[3]==UINT64_C(0x4020),"STR post-index stores and updates base");
+
+ put32(bytes+12,UINT32_C(0xa1b2c3d4));
+ memset(&cpu,0,sizeof(cpu));cpu.x[5]=UINT64_C(0x4020);
+ CHECK(translate_words(ldur_w,1,0x6420,&block)==A64_OK,"LDUR W signed offset translates");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"LDUR W signed offset executes");
+ CHECK(cpu.x[4]==UINT64_C(0xa1b2c3d4),"LDUR W reads at negative byte offset");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -174,7 +205,7 @@ int main(void){
  test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
- test_ldp_stp_pairs();test_error_reporting();
+ test_ldp_stp_pairs();test_single_load_store_indexed();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
