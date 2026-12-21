@@ -578,6 +578,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
                 return APEX_ELF_ERR_FORMAT;
             if (init_array_size != 0u &&
                 (init_array_vaddr == 0u ||
+                 (init_array_vaddr & (ELF_INIT_ARRAY_ENTRY_SIZE - 1u)) != 0u ||
                  !vaddr_in_segments(&info, init_array_vaddr, init_array_size)))
                 return APEX_ELF_ERR_RANGE;
             info.has_init_array = 1u;
@@ -1015,13 +1016,16 @@ ApexElfStatus apex_elf_get_init_functions(const ApexElfInfo *info,
     }
 
     if (info->has_init_array) {
-        if ((info->init_array_size % ELF_INIT_ARRAY_ENTRY_SIZE) != 0u ||
-            info->init_array_vaddr < info->min_vaddr)
+        if ((info->init_array_size % ELF_INIT_ARRAY_ENTRY_SIZE) != 0u)
             return APEX_ELF_ERR_FORMAT;
-        array_offset = info->init_array_vaddr - info->min_vaddr;
-        if (array_offset > info->image_size ||
-            info->init_array_size > info->image_size - array_offset)
-            return APEX_ELF_ERR_RANGE;
+        if (info->init_array_size != 0u) {
+            if (info->init_array_vaddr < info->min_vaddr)
+                return APEX_ELF_ERR_FORMAT;
+            array_offset = info->init_array_vaddr - info->min_vaddr;
+            if (array_offset > info->image_size ||
+                info->init_array_size > info->image_size - array_offset)
+                return APEX_ELF_ERR_RANGE;
+        }
         for (index = 0u; index < info->init_array_size;
              index += ELF_INIT_ARRAY_ENTRY_SIZE) {
             uint64_t function = read_u64(image + (size_t)(array_offset + index));

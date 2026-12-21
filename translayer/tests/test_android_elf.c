@@ -183,6 +183,20 @@ static void test_init_function_metadata_and_collection(void) {
     CHECK(apex_elf_get_init_functions(&info, image, sizeof(image),
           functions, 3u, &count) == APEX_ELF_ERR_FORMAT,
           "unaligned init-array function pointer is rejected");
+
+    make_init_fixture(file);
+    put_dynamic(file, 8u, 25u, 0u);
+    put_dynamic(file, 9u, 27u, 0u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "zero-sized init array may use a null address");
+    CHECK(apex_elf_load_image(file, sizeof(file), UINT64_C(0x100000),
+          image, sizeof(image), &info) == APEX_ELF_OK,
+          "ELF with an empty init array is staged");
+    count = 0u;
+    CHECK(apex_elf_get_init_functions(&info, image, sizeof(image),
+          functions, 3u, &count) == APEX_ELF_OK && count == 1u &&
+          functions[0] == UINT64_C(0x100100),
+          "empty init array is treated as no extra constructors");
 }
 
 static void test_rejects_malformed_init_metadata(void) {
@@ -209,6 +223,12 @@ static void test_rejects_malformed_init_metadata(void) {
     put_dynamic(file, 9u, 27u, 16u);
     CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
           "init-array range outside PT_LOAD memory is rejected");
+
+    make_init_fixture(file);
+    put_dynamic(file, 8u, 25u, 0x2a4u);
+    put_dynamic(file, 9u, 27u, 8u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
+          "non-empty init-array base must be pointer-aligned");
 }
 
 static void test_rejects_bad_headers_and_ranges(void) {
