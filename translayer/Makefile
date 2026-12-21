@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.20
+VERSION     := 0.7.21
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -44,6 +44,7 @@ HOST_NATIVE_DEPS_TEST := $(INTDIR)/android_native_deps_tests
 HOST_NATIVE_LOADER_TEST := $(INTDIR)/android_native_loader_tests
 HOST_GUEST_MEMORY_TEST := $(INTDIR)/guest_memory_tests
 HOST_GUEST_CPU_TEST := $(INTDIR)/guest_cpu_tests
+HOST_XAPK_STAGE_TEST := $(INTDIR)/android_xapk_stage_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -55,7 +56,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_boot.h include/android_dex.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_boot.h include/android_dex.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/android_xapk_stage.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -127,7 +128,11 @@ $(HOST_GUEST_MEMORY_TEST): src/guest_memory.c src/a64_translate.c src/a64_jit.c 
 $(HOST_GUEST_CPU_TEST): src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_cpu.c include/guest_cpu.h include/guest_memory.h include/a64_translate.h include/a64_jit.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_cpu.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST) $(HOST_NATIVE_LOADER_TEST) $(HOST_GUEST_MEMORY_TEST) $(HOST_GUEST_CPU_TEST)
+$(HOST_XAPK_STAGE_TEST): src/android_xapk_stage.c src/android_zip.c tests/test_android_xapk_stage.c include/android_xapk_stage.h include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_xapk_stage.c src/android_zip.c tests/test_android_xapk_stage.c -lz -o $@
+
+test: $(HOST_XAPK_STAGE_TEST) $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST) $(HOST_NATIVE_LOADER_TEST) $(HOST_GUEST_MEMORY_TEST) $(HOST_GUEST_CPU_TEST)
+	./$(HOST_XAPK_STAGE_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)

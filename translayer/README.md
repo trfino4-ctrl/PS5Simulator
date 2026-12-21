@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.21 XAPK nested-APK split staging with CRC-verified, rollback-safe extraction, plus milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,13 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.21
+
+- Added a bounded XAPK split staging API that inventories nested APK entries and stages their basenames into a caller-created empty directory.
+- Staging accepts stored and DEFLATE entries through the existing streaming ZIP reader, verifies the complete decompressed stream and CRC before publishing each file, refuses unsafe names and case-insensitive basename collisions, and never overwrites existing files.
+- The operation rejects non-empty or symlink destinations, applies per-split / total-size / split-count limits, and rolls back already-published files if a later split fails.
+- This is not a full Android split installer: split identity/package consistency, base/config relationship checks, manifest/resource-table merging, split asset namespace merging, OBB placement, DEX aggregation and native-library extraction from nested splits remain pending. The APK boot path still blocks on ART/DEX execution.
 
 ## Included in milestone 0.7.20
 
@@ -318,7 +325,7 @@ This runs:
 - Native x86-64 JIT tests that allocate RW code memory, seal it RX, execute generated code and test memory-range failures.
 - Android ELF tests include malformed ranges, GNU hash, dynamic symbol versions, resolver callbacks, RELA, standard/Android RELR and unsupported relocation rejection.
 
-The normal make pkg target remains the PS4 package build. Host ZIP/AAsset, compressed XAPK and APK-manifest integration tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
+The normal make pkg target remains the PS4 package build. `make test` also runs the XAPK split staging regression suite. Host ZIP/AAsset, compressed XAPK and APK-manifest integration tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
 
 ## PS4 runtime check
 
@@ -349,7 +356,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.7.15**
+Package version: **0.7.21**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -415,6 +422,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_linker.c — bounded loaded-module symbol registry and guest-address resolver.
 - translayer/include/android_linker.h — loaded-module registry and resolver API.
 - translayer/tests/test_android_linker.c — module registration, symbol lookup and fail-closed tests.
+- translayer/src/android_xapk_stage.c — bounded, rollback-safe staging of nested XAPK APK split files.
+- translayer/include/android_xapk_stage.h — XAPK split staging report and API.
+- translayer/tests/test_android_xapk_stage.c — stored APK split staging, duplicate basename rejection, CRC rollback and non-empty destination tests.
 - translayer/src/android_package.c — streaming APK/XAPK inventory, compressed nested split staging and bounded AndroidManifest.xml extraction/AXML parsing (512 MiB split, 4 MiB manifest caps).\n- translayer/src/android_native_libs.c — standalone APK `lib/arm64-v8a/*.so` streaming extraction, CRC verification and bounded ELF header preflight.\n- translayer/include/android_native_libs.h — native-library staging report and extraction API.\n- translayer/tests/test_android_native_libs.c — valid/invalid ELF, ABI filtering, output collision and symlink-destination tests.
 - translayer/src/android_zip.c — bounded ZIP32 stored/DEFLATE member reader with CRC and data-descriptor checks.
 - translayer/include/android_zip.h — archive and entry streaming API.
