@@ -1387,6 +1387,11 @@ static ApexGuestCpuCalloutAction callout_create_descriptor_set_layout(
         if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pBindings, bindings,
                 (size_t)gi.bindingCount * sizeof(bindings[0])))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
+        for (uint32_t i = 0u; i < gi.bindingCount; ++i) {
+            /* Immutable sampler handles need their own guest-handle marshaller. */
+            if (bindings[i].pImmutableSamplers != NULL)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+        }
         hi.pBindings = bindings;
     } else hi.pBindings = NULL;
     r = fn((VkDevice)(uintptr_t)dv, &hi, NULL, &host);
