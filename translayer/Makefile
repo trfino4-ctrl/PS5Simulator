@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.9
+VERSION     := 0.7.10
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -115,8 +115,8 @@ $(HOST_ZIP_TEST): src/android_zip.c tests/test_android_zip.c include/android_zip
 $(HOST_NATIVE_LIB_TEST): src/android_native_libs.c src/android_zip.c tests/test_android_native_libs.c include/android_native_libs.h include/android_zip.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_native_libs.c src/android_zip.c tests/test_android_native_libs.c -lz -o $@
 
-$(HOST_NATIVE_DEPS_TEST): src/android_native_deps.c src/android_elf.c tests/test_android_native_deps.c include/android_native_deps.h include/android_elf.h include/android_native_libs.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_native_deps.c src/android_elf.c tests/test_android_native_deps.c -o $@
+$(HOST_NATIVE_DEPS_TEST): src/android_native_deps.c src/android_linker.c src/android_elf.c tests/test_android_native_deps.c include/android_native_deps.h include/android_linker.h include/android_elf.h include/android_native_libs.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_native_deps.c src/android_linker.c src/android_elf.c tests/test_android_native_deps.c -o $@
 
 $(HOST_NATIVE_LOADER_TEST): src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c src/guest_memory.c src/a64_translate.c tests/test_android_native_loader.c include/android_native_loader.h include/android_native_deps.h include/android_linker.h include/android_elf.h include/guest_memory.h include/a64_translate.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c src/guest_memory.c src/a64_translate.c tests/test_android_native_loader.c -o $@
