@@ -354,8 +354,9 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
             }
 
             case 0x12u: {
-                uint32_t a = (uint32_t)(high >> 4);
-                int32_t literal = sign_extend4((uint32_t)high);
+                /* 11n stores A in the low nibble and signed B in the high. */
+                uint32_t a = (uint32_t)(high & 0x0fu);
+                int32_t literal = sign_extend4((uint32_t)(high >> 4));
                 if (!register_valid(config, a))
                     status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
                 else

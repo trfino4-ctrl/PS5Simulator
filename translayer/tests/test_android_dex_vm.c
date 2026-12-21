@@ -18,8 +18,8 @@ static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
 
 static void test_const_arithmetic_return(void) {
     const uint16_t code[] = {
-        UINT16_C(0x0712), /* const/4 v0, #7 */
-        UINT16_C(0x1512), /* const/4 v1, #5 */
+        UINT16_C(0x7012), /* const/4 v0, #7 */
+        UINT16_C(0x5112), /* const/4 v1, #5 */
         UINT16_C(0x0290), UINT16_C(0x0100), /* add-int v2, v0, v1 */
         UINT16_C(0x020f) /* return v2 */
     };
@@ -52,7 +52,7 @@ static void test_conditional_branch_taken_and_not_taken(void) {
         UINT16_C(0x0038), UINT16_C(0x0004), /* if-eqz v0, +4 -> pc 5 (skip fall-through block) */
         UINT16_C(0x1112), /* const/4 v1, #1 */
         UINT16_C(0x010f), /* return v1 */
-        UINT16_C(0x1912), /* const/4 v1, #9 */
+        UINT16_C(0x9112), /* const/4 v1, #9 */
         UINT16_C(0x010f)
     };
     uint32_t registers[2] = {0u, 0u};
@@ -99,7 +99,7 @@ static void test_division_by_zero_and_register_bounds(void) {
         UINT16_C(0x020f)
     };
     const uint16_t bad_register[] = {
-        UINT16_C(0x2012), /* const/4 v2, #0 */
+        UINT16_C(0x0212), /* const/4 v2, #0 */
         UINT16_C(0x020f)
     };
     uint32_t registers[3] = {0u, 0u, 0u};
@@ -161,7 +161,7 @@ static void test_real_code_item_decode_and_execute(void) {
     put16(dex + code_off + 6u, 0u); /* tries_size */
     put32(dex + code_off + 8u, 0u); /* debug_info_off */
     put32(dex + code_off + 12u, 2u); /* insns_size */
-    put16(dex + code_off + 16u, UINT16_C(0x0712)); /* const/4 v0, #7 */
+    put16(dex + code_off + 16u, UINT16_C(0x7012)); /* const/4 v0, #7 */
     put16(dex + code_off + 18u, UINT16_C(0x000f)); /* return v0 */
 
     assert(apex_android_dex_code_item_inspect(
