@@ -1,5 +1,7 @@
 #include "android_package.h"
 #include "android_zip.h"
+#include "android_manifest.h"
+#include <zlib.h>
 
 #include <ctype.h>
 #include <limits.h>
@@ -146,6 +148,146 @@ static ApexPackageStatus find_zip_index(FILE *file, uint64_t base,
     return APEX_PACKAGE_OK;
 }
 
+
+#define APK_MANIFEST_MAX_SIZE (4u * 1024u * 1024u)
+#define APK_MANIFEST_MAX_COMPRESSED_SIZE (8u * 1024u * 1024u)
+
+static ApexManifestStatus parse_manifest_entry(FILE *file, uint64_t base,
+    uint64_t region_size, uint64_t central_offset, const uint8_t *central,
+    const char *entry_name, ApexManifestInfo *out_manifest) {
+    uint16_t flags = read_u16(central + 8);
+    uint16_t method = read_u16(central + 10);
+    uint16_t disk = read_u16(central + 34);
+    uint32_t crc = read_u32(central + 16);
+    uint32_t compressed_size = read_u32(central + 20);
+    uint32_t uncompressed_size = read_u32(central + 24);
+    uint32_t local_offset = read_u32(central + 42);
+    uint8_t local[ZIP_LOCAL_HEADER_SIZE];
+    uint8_t local_name[ZIP_NAME_CAPACITY];
+    uint16_t local_name_length, local_extra_length;
+    size_t entry_name_length = strlen(entry_name);
+    uint64_t data_offset, data_end;
+    uint8_t *compressed = NULL, *decoded = NULL;
+    ApexManifestStatus result = APEX_MANIFEST_ERR_FORMAT;
+
+    if ((flags & (UINT16_C(0x0001) | UINT16_C(0x0040) | UINT16_C(0x2000))) != 0u ||
+        disk != 0u || (method != 0u && method != 8u) ||
+        compressed_size == UINT32_MAX || uncompressed_size == UINT32_MAX)
+        return APEX_MANIFEST_ERR_FORMAT;
+    if (uncompressed_size > APK_MANIFEST_MAX_SIZE ||
+        compressed_size > APK_MANIFEST_MAX_COMPRESSED_SIZE)
+        return APEX_MANIFEST_ERR_LIMIT;
+    if (method == 0u && compressed_size != uncompressed_size)
+        return APEX_MANIFEST_ERR_FORMAT;
+    if (!read_at(file, base, region_size, local_offset, local, sizeof(local)) ||
+        read_u32(local) != ZIP_LOCAL_SIGNATURE ||
+        read_u16(local + 6u) != flags || read_u16(local + 8u) != method)
+        return APEX_MANIFEST_ERR_RANGE;
+
+    local_name_length = read_u16(local + 26u);
+    local_extra_length = read_u16(local + 28u);
+    if (local_name_length != entry_name_length ||
+        local_name_length == 0u || local_name_length >= sizeof(local_name) ||
+        !read_at(file, base, region_size,
+                 (uint64_t)local_offset + ZIP_LOCAL_HEADER_SIZE,
+                 local_name, local_name_length) ||
+        memcmp(local_name, entry_name, local_name_length) != 0)
+        return APEX_MANIFEST_ERR_FORMAT;
+
+    if ((flags & 8u) == 0u) {
+        if (read_u32(local + 14u) != crc ||
+            read_u32(local + 18u) != compressed_size ||
+            read_u32(local + 22u) != uncompressed_size)
+            return APEX_MANIFEST_ERR_FORMAT;
+    } else if ((read_u32(local + 14u) != 0u && read_u32(local + 14u) != crc) ||
+               (read_u32(local + 18u) != 0u &&
+                read_u32(local + 18u) != compressed_size) ||
+               (read_u32(local + 22u) != 0u &&
+                read_u32(local + 22u) != uncompressed_size)) {
+        return APEX_MANIFEST_ERR_FORMAT;
+    }
+
+    data_offset = (uint64_t)local_offset + ZIP_LOCAL_HEADER_SIZE +
+                  local_name_length + local_extra_length;
+    if (!range_valid(region_size, data_offset, compressed_size))
+        return APEX_MANIFEST_ERR_RANGE;
+    data_end = data_offset + compressed_size;
+    if (data_end > central_offset) return APEX_MANIFEST_ERR_RANGE;
+    if (flags & 8u) {
+        uint8_t descriptor[16];
+        uint32_t descriptor_crc, descriptor_compressed, descriptor_uncompressed;
+        if (!range_valid(region_size, data_end, 12u) ||
+            data_end + 12u > central_offset ||
+            !read_at(file, base, region_size, data_end, descriptor, 12u))
+            return APEX_MANIFEST_ERR_RANGE;
+        if (read_u32(descriptor) == UINT32_C(0x08074b50)) {
+            if (!range_valid(region_size, data_end, 16u) ||
+                data_end + 16u > central_offset ||
+                !read_at(file, base, region_size, data_end, descriptor, 16u))
+                return APEX_MANIFEST_ERR_RANGE;
+            descriptor_crc = read_u32(descriptor + 4u);
+            descriptor_compressed = read_u32(descriptor + 8u);
+            descriptor_uncompressed = read_u32(descriptor + 12u);
+        } else {
+            descriptor_crc = read_u32(descriptor);
+            descriptor_compressed = read_u32(descriptor + 4u);
+            descriptor_uncompressed = read_u32(descriptor + 8u);
+        }
+        if (descriptor_crc != crc || descriptor_compressed != compressed_size ||
+            descriptor_uncompressed != uncompressed_size)
+            return APEX_MANIFEST_ERR_FORMAT;
+    }
+
+    compressed = (uint8_t *)malloc(compressed_size ? compressed_size : 1u);
+    decoded = (uint8_t *)malloc((size_t)uncompressed_size + 1u);
+    if (compressed == NULL || decoded == NULL) {
+        result = APEX_MANIFEST_ERR_LIMIT;
+        goto cleanup;
+    }
+    if (compressed_size != 0u &&
+        !read_at(file, base, region_size, data_offset, compressed, compressed_size)) {
+        result = APEX_MANIFEST_ERR_RANGE;
+        goto cleanup;
+    }
+
+    if (method == 0u) {
+        if (uncompressed_size != 0u)
+            memcpy(decoded, compressed, uncompressed_size);
+    } else {
+        z_stream stream;
+        int inflate_status;
+        memset(&stream, 0, sizeof(stream));
+        stream.next_in = compressed;
+        stream.avail_in = compressed_size;
+        stream.next_out = decoded;
+        stream.avail_out = uncompressed_size + 1u;
+        if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) {
+            result = APEX_MANIFEST_ERR_FORMAT;
+            goto cleanup;
+        }
+        inflate_status = inflate(&stream, Z_FINISH);
+        if (inflate_status != Z_STREAM_END ||
+            stream.total_in != compressed_size ||
+            stream.total_out != uncompressed_size) {
+            (void)inflateEnd(&stream);
+            result = APEX_MANIFEST_ERR_FORMAT;
+            goto cleanup;
+        }
+        (void)inflateEnd(&stream);
+    }
+
+    if ((uint32_t)crc32(0L, decoded, (uInt)uncompressed_size) != crc) {
+        result = APEX_MANIFEST_ERR_FORMAT;
+        goto cleanup;
+    }
+    result = apex_manifest_parse(decoded, uncompressed_size, out_manifest);
+
+cleanup:
+    free(compressed);
+    free(decoded);
+    return result;
+}
+
 static ApexPackageStatus scan_apk_archive(FILE *file, uint64_t base,
                                          uint64_t region_size,
                                          ApexPackageInfo *info) {
@@ -197,6 +339,17 @@ static ApexPackageStatus scan_apk_archive(FILE *file, uint64_t base,
         if (strcmp(name, "AndroidManifest.xml") == 0) {
             if (!add_u32(&info->manifest_count, 1)) return APEX_PACKAGE_ERR_LIMIT;
             info->has_manifest = 1;
+            if (!info->manifest_parsed) {
+                ApexManifestInfo manifest;
+                ApexManifestStatus manifest_status = parse_manifest_entry(
+                    file, base, region_size, index.central_offset, header,
+                    name, &manifest);
+                info->manifest_status = manifest_status;
+                if (manifest_status == APEX_MANIFEST_OK) {
+                    info->manifest = manifest;
+                    info->manifest_parsed = 1u;
+                }
+            }
         }
         if ((strcmp(name, "classes.dex") == 0 ||
              (starts_with(name, "classes") && has_suffix_ci(name, ".dex")))) {

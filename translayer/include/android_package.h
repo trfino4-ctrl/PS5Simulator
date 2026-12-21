@@ -2,6 +2,7 @@
 #define APEX_ANDROID_PACKAGE_H
 
 #include <stdint.h>
+#include "android_manifest.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,9 @@ typedef struct {
     uint8_t zip_valid;
     uint8_t has_manifest;
     uint8_t has_dex;
+    uint8_t manifest_parsed;
+    ApexManifestStatus manifest_status;
+    ApexManifestInfo manifest;
 } ApexPackageInfo;
 
 /*
@@ -43,7 +47,10 @@ typedef struct {
  * 8) compression. Members are streamed to a temporary file for central-
  * directory inspection, with a 512 MiB uncompressed-size cap. Encrypted,
  * Zip64, multi-disk and unsupported compression entries are counted as
- * skipped; malformed or CRC-invalid entries are never inventoried.
+ * skipped; malformed or CRC-invalid entries are never inventoried. A valid
+ * AndroidManifest.xml entry is also decoded into manifest metadata when its
+ * uncompressed size is at most 4 MiB. Resource-table references are not
+ * resolved.
  */
 ApexPackageStatus apex_package_inspect_path(const char *path,
                                              ApexPackageInfo *out);

@@ -1,0 +1,155 @@
+#include "android_package.h"
+#include "android_manifest.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <zlib.h>
+
+#define NO_INDEX UINT32_C(0xffffffff)
+#define ROOT_CHUNK 0x0003u
+#define STRING_POOL 0x0001u
+#define START_ELEMENT 0x0102u
+#define END_ELEMENT 0x0103u
+#define VALUE_STRING 0x03u
+#define VALUE_INT 0x10u
+
+typedef struct { uint8_t data[8192]; size_t size; } Buffer;
+
+static void put16(uint8_t *p, uint16_t v) { p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); }
+static void put32(uint8_t *p, uint32_t v) {
+    p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24);
+}
+static void append8(Buffer *b, uint8_t v) { assert(b->size<sizeof(b->data)); b->data[b->size++]=v; }
+static void append16(Buffer *b, uint16_t v) { assert(b->size+2u<=sizeof(b->data)); put16(b->data+b->size,v); b->size+=2u; }
+static void append32(Buffer *b, uint32_t v) { assert(b->size+4u<=sizeof(b->data)); put32(b->data+b->size,v); b->size+=4u; }
+
+static void append_pool(Buffer *b, const char **strings, uint32_t count) {
+    size_t start=b->size, offsets=start+28u, strings_start=28u+(size_t)count*4u;
+    size_t data_start=start+strings_start, i;
+    append16(b,STRING_POOL); append16(b,28u); append32(b,0u);
+    append32(b,count); append32(b,0u); append32(b,0x100u);
+    append32(b,(uint32_t)strings_start); append32(b,0u);
+    for(i=0;i<count;++i) append32(b,0u);
+    for(i=0;i<count;++i) {
+        size_t n=strlen(strings[i]), rel=b->size-data_start;
+        assert(n<128u); put32(b->data+offsets+i*4u,(uint32_t)rel);
+        append8(b,(uint8_t)n); append8(b,(uint8_t)n);
+        assert(b->size+n+1u<=sizeof(b->data));
+        memcpy(b->data+b->size,strings[i],n); b->size+=n; append8(b,0u);
+    }
+    while((b->size-start)%4u) append8(b,0u);
+    put32(b->data+start+4u,(uint32_t)(b->size-start));
+}
+static void append_start(Buffer *b,uint32_t element,const uint32_t *names,
+                         const uint8_t *types,const uint32_t *values,uint32_t count) {
+    uint32_t i, chunk=36u+count*20u;
+    append16(b,START_ELEMENT); append16(b,16u); append32(b,chunk);
+    append32(b,1u); append32(b,NO_INDEX); append32(b,NO_INDEX); append32(b,element);
+    append16(b,20u); append16(b,20u); append16(b,(uint16_t)count);
+    append16(b,0u); append16(b,0u); append16(b,0u);
+    for(i=0;i<count;++i) {
+        append32(b,NO_INDEX); append32(b,names[i]);
+        append32(b,types[i]==VALUE_STRING?values[i]:NO_INDEX);
+        append16(b,8u); append8(b,0u); append8(b,types[i]); append32(b,values[i]);
+    }
+}
+static void append_end(Buffer *b,uint32_t element) {
+    append16(b,END_ELEMENT); append16(b,16u); append32(b,24u);
+    append32(b,1u); append32(b,NO_INDEX); append32(b,NO_INDEX); append32(b,element);
+}
+static size_t build_manifest(Buffer *b) {
+    static const char *strings[]={"manifest","package","com.apex.payback","versionCode",
+      "uses-sdk","minSdkVersion","targetSdkVersion","application","activity","name",
+      "com.apex.payback.MainActivity","android.app.NativeActivity"};
+    const uint32_t root_names[]={1u,3u}, sdk_names[]={5u,6u}, activity_names[]={9u};
+    const uint8_t root_types[]={VALUE_STRING,VALUE_INT}, sdk_types[]={VALUE_INT,VALUE_INT};
+    const uint8_t activity_types[]={VALUE_STRING};
+    const uint32_t root_values[]={2u,304u}, sdk_values[]={23u,35u}, activity_values[]={11u};
+    size_t root_size_pos;
+    memset(b,0,sizeof(*b));
+    append16(b,ROOT_CHUNK); append16(b,8u); root_size_pos=b->size; append32(b,0u);
+    append_pool(b,strings,(uint32_t)(sizeof(strings)/sizeof(strings[0])));
+    append_start(b,0u,root_names,root_types,root_values,2u);
+    append_start(b,4u,sdk_names,sdk_types,sdk_values,2u); append_end(b,4u);
+    append_start(b,7u,NULL,NULL,NULL,0u);
+    append_start(b,8u,activity_names,activity_types,activity_values,1u);
+    append_end(b,8u); append_end(b,7u); append_end(b,0u);
+    put32(b->data+root_size_pos,(uint32_t)b->size);
+    return b->size;
+}
+
+static size_t build_zip_one(uint8_t *out,size_t cap,const char *name,
+                            const uint8_t *payload,size_t payload_size,uint16_t method) {
+    uint8_t compressed[8192];
+    size_t name_len=strlen(name), comp_size=payload_size, pos=0u, cd;
+    uint32_t crc=(uint32_t)crc32(0L,payload,(uInt)payload_size);
+    if(method==8u) {
+        z_stream stream; int ret;
+        memset(&stream,0,sizeof(stream));
+        if(deflateInit2(&stream,Z_BEST_COMPRESSION,Z_DEFLATED,-MAX_WBITS,8,Z_DEFAULT_STRATEGY)!=Z_OK) return 0u;
+        stream.next_in=(Bytef *)payload; stream.avail_in=(uInt)payload_size;
+        stream.next_out=compressed; stream.avail_out=sizeof(compressed);
+        ret=deflate(&stream,Z_FINISH); comp_size=(size_t)stream.total_out;
+        if(deflateEnd(&stream)!=Z_OK || ret!=Z_STREAM_END) return 0u;
+    } else if(method==0u) memcpy(compressed,payload,payload_size);
+    else return 0u;
+    if(name_len>UINT16_MAX || 30u+name_len+comp_size+46u+name_len+22u>cap) return 0u;
+    memset(out+pos,0,30u); put32(out+pos,UINT32_C(0x04034b50));
+    put16(out+pos+4u,20u); put16(out+pos+8u,method); put32(out+pos+14u,crc);
+    put32(out+pos+18u,(uint32_t)comp_size); put32(out+pos+22u,(uint32_t)payload_size);
+    put16(out+pos+26u,(uint16_t)name_len); pos+=30u;
+    memcpy(out+pos,name,name_len); pos+=name_len;
+    memcpy(out+pos,compressed,comp_size); pos+=comp_size;
+    cd=pos; memset(out+pos,0,46u); put32(out+pos,UINT32_C(0x02014b50));
+    put16(out+pos+4u,20u); put16(out+pos+6u,20u); put16(out+pos+10u,method);
+    put32(out+pos+16u,crc); put32(out+pos+20u,(uint32_t)comp_size);
+    put32(out+pos+24u,(uint32_t)payload_size); put16(out+pos+28u,(uint16_t)name_len);
+    put32(out+pos+42u,0u); pos+=46u; memcpy(out+pos,name,name_len); pos+=name_len;
+    memset(out+pos,0,22u); put32(out+pos,UINT32_C(0x06054b50));
+    put16(out+pos+8u,1u); put16(out+pos+10u,1u);
+    put32(out+pos+12u,(uint32_t)(pos-cd)); put32(out+pos+16u,(uint32_t)cd);
+    return pos+22u;
+}
+static void write_file(const char *path,const uint8_t *data,size_t size) {
+    FILE *f=fopen(path,"wb"); assert(f); assert(fwrite(data,1u,size,f)==size); assert(fclose(f)==0);
+}
+static void assert_manifest(const ApexPackageInfo *info) {
+    assert(info->has_manifest && info->manifest_parsed);
+    assert(info->manifest_status==APEX_MANIFEST_OK);
+    assert(strcmp(info->manifest.package_name,"com.apex.payback")==0);
+    assert(info->manifest.version_code==304u && info->manifest.has_version_code);
+    assert(info->manifest.min_sdk==23u && info->manifest.has_min_sdk);
+    assert(info->manifest.target_sdk==35u && info->manifest.has_target_sdk);
+    assert(info->manifest.has_application && info->manifest.has_activity);
+    assert(info->manifest.has_native_activity);
+    assert(strcmp(info->manifest.main_activity,"com.apex.payback.MainActivity")==0);
+}
+static void test_standalone_compressed_apk_manifest(void) {
+    Buffer manifest; uint8_t apk[16384]; size_t m,b; ApexPackageInfo info;
+    m=build_manifest(&manifest);
+    b=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u);
+    assert(b!=0u); write_file("build/test_manifest.apk",apk,b);
+    assert(apex_package_inspect_path("build/test_manifest.apk",&info)==APEX_PACKAGE_OK);
+    assert(info.inspected_apk_count==1u); assert_manifest(&info);
+    remove("build/test_manifest.apk");
+}
+static void test_compressed_xapk_split_manifest(void) {
+    Buffer manifest; uint8_t apk[16384],xapk[32768]; size_t m,a,x; ApexPackageInfo info;
+    m=build_manifest(&manifest);
+    a=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u);
+    assert(a!=0u);
+    x=build_zip_one(xapk,sizeof(xapk),"base.apk",apk,a,8u);
+    assert(x!=0u); write_file("build/test_manifest_split.xapk",xapk,x);
+    assert(apex_package_inspect_path("build/test_manifest_split.xapk",&info)==APEX_PACKAGE_OK);
+    assert(info.nested_apk_count==1u && info.inspected_apk_count==1u);
+    assert_manifest(&info);
+    remove("build/test_manifest_split.xapk");
+}
+int main(void) {
+    test_standalone_compressed_apk_manifest();
+    test_compressed_xapk_split_manifest();
+    puts("APK/XAPK AndroidManifest extraction and AXML parse: PASS");
+    return 0;
+}

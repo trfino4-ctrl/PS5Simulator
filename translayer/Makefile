@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.6.5
+VERSION     := 0.6.6
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -26,6 +26,7 @@ HOST_JIT_TEST       := $(INTDIR)/a64_jit_tests
 HOST_ELF_TEST       := $(INTDIR)/android_elf_tests
 HOST_CONTROL_TEST   := $(INTDIR)/apex_controls_tests
 HOST_PACKAGE_TEST   := $(INTDIR)/android_package_tests
+HOST_PACKAGE_MANIFEST_TEST := $(INTDIR)/android_package_manifest_tests
 HOST_JNI_TEST       := $(INTDIR)/android_jni_tests
 HOST_RUNTIME_TEST   := $(INTDIR)/android_runtime_tests
 HOST_MANIFEST_TEST  := $(INTDIR)/android_manifest_tests
@@ -63,8 +64,11 @@ $(HOST_ELF_TEST): src/android_elf.c tests/test_android_elf.c include/android_elf
 $(HOST_CONTROL_TEST): src/apex_controls.c tests/test_apex_controls.c include/apex_controls.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/apex_controls.c tests/test_apex_controls.c -o $@
 
-$(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android_package.c include/android_package.h include/android_zip.h | $(INTDIR)
+$(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android_package.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c tests/test_android_package.c -lz -o $@
+
+$(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package_manifest.c -lz -o $@
 
 $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_jni.c tests/test_android_jni.c -o $@
@@ -99,12 +103,13 @@ $(HOST_BIONIC_LOG_TEST): src/bionic_log_compat.c src/android_log.c tests/test_bi
 $(HOST_ZIP_TEST): src/android_zip.c tests/test_android_zip.c include/android_zip.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_zip.c tests/test_android_zip.c -lz -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST)
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
 	./$(HOST_CONTROL_TEST)
 	./$(HOST_PACKAGE_TEST)
+	./$(HOST_PACKAGE_MANIFEST_TEST)
 	./$(HOST_JNI_TEST)
 	./$(HOST_RUNTIME_TEST)
 	./$(HOST_MANIFEST_TEST)

@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.6.4 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.6.6 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,23 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.6.6
+
+- APK and XAPK split inspection extracts the root `AndroidManifest.xml` member from stored or DEFLATE ZIP entries.
+- ZIP local/central metadata, size bounds, optional data descriptors and CRC32 are verified before manifest parsing.
+- Manifest decompression uses bounded 4 MiB uncompressed / 8 MiB compressed limits.
+- Parsed package name, version code, SDK levels, application/activity metadata and NativeActivity declaration are exposed in `ApexPackageInfo`.
+- XAPK manifest parsing runs on the staged nested split and retains the first successfully parsed manifest; malformed split manifests do not poison other split inventory.
+- Host integration fixtures cover standalone compressed APK manifest parsing and a DEFLATE-compressed XAPK split containing a compressed manifest.
+- `resources.arsc` references, split-manifest merging and launch-activity/intent resolution remain unsupported.
+
+## Included in milestone 0.6.5
+
+- Compressed XAPK nested APK split inventory through streaming ZIP/DEFLATE reads.
+- Nested split staging uses a bounded 32 KiB transfer buffer and a 512 MiB uncompressed-size cap.
+- CRC-invalid, encrypted, unsupported-codec, oversized, Zip64 and multi-disk nested APKs are skipped and never inventoried.
+- Stored and DEFLATE XAPK split tests cover successful inventory and corrupted CRC rollback.
 
 ## Included in milestone 0.6.4
 
@@ -198,7 +215,7 @@ This runs:
 - Native x86-64 JIT tests that allocate RW code memory, seal it RX, execute generated code and test memory-range failures.
 - Android ELF tests include malformed ranges, GNU hash, dynamic symbol versions, resolver callbacks, RELA, standard/Android RELR and unsupported relocation rejection.
 
-The normal make pkg target remains the PS4 package build. Host ZIP/AAsset and compressed XAPK scanner tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
+The normal make pkg target remains the PS4 package build. Host ZIP/AAsset, compressed XAPK and APK-manifest integration tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
 
 ## PS4 runtime check
 
@@ -221,7 +238,7 @@ The host CI proves the generated code and ELF parser on the GitHub Linux runner 
 
 Copy .apk or .xapk files to /data/TransLayer/imports, or put them in the root of a USB drive mounted as /mnt/usb0 or /mnt/usb1. Open TransLayer and press Triangle.
 
-The package indexer streams ZIP central-directory metadata without loading an entire XAPK into memory. XAPK nested APK splits can use stored (method 0) or DEFLATE (method 8) compression; compressed splits are streamed through the ZIP reader into a temporary file (32 KiB transfer buffer, 512 MiB uncompressed-size cap) before central-directory inventory. CRC-invalid, encrypted, unsupported-codec, oversized, Zip64 and multi-disk nested APKs are skipped and never inventoried. The APK-backed AAsset manager separately reads stored/DEFLATE assets from a single APK. Split APK assets are not yet merged into a unified runtime asset namespace. Android binary XML manifest loading and direct extraction/loading of .so members are not yet integrated. The ELF parser remains a bounded metadata inspector and PT_LOAD stager, not an Android dynamic linker.
+The package indexer streams ZIP central-directory metadata without loading an entire XAPK into memory. XAPK nested APK splits can use stored (method 0) or DEFLATE (method 8) compression; compressed splits are streamed through the ZIP reader into a temporary file (32 KiB transfer buffer, 512 MiB uncompressed-size cap) before inventory. The scanner also extracts and parses root `AndroidManifest.xml` entries from standalone APKs and nested XAPK splits, verifying ZIP headers, descriptors, size bounds and CRC. Manifest parsing is limited to 4 MiB uncompressed / 8 MiB compressed; `resources.arsc` references, split-manifest merging and launch-intent selection remain unsupported. The APK-backed AAsset manager separately reads stored/DEFLATE assets from a single APK. Split APK assets are not yet merged into a unified runtime asset namespace, and direct extraction/loading of `.so` members is not integrated. The ELF parser remains a bounded metadata inspector and PT_LOAD stager, not an Android dynamic linker.
 
 ## Build
 
@@ -229,7 +246,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.6.5**
+Package version: **0.6.6**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -252,7 +269,8 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.6.2 | Bionic liblog wrappers | Added; guest symbol trampolines pending |
 | 0.6.3 | Stored/DEFLATE streaming ZIP/APK member reader | Added |
 | 0.6.4 | APK-backed AAsset manager with seek and buffer support | Added; guest ABI integration pending |
-| 0.6.5 | Compressed XAPK nested APK split inventory | Added; split asset merging and guest ABI integration pending |
+| 0.6.5 | Compressed XAPK nested APK split inventory | Added |
+| 0.6.6 | APK/XAPK AndroidManifest.xml extraction and AXML metadata parsing | Added; resource resolution and split-manifest merging pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
@@ -274,7 +292,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/a64_jit.c — x86-64 code emitter and JIT block lifecycle.
 - translayer/src/a64_jit_memory.c — native RW-to-RX executable-memory provider.
 - translayer/src/android_elf.c — bounded AArch64 ELF64 inspector, RELA/RELR stager and symbol resolver.
-- translayer/src/android_package.c — streaming APK/XAPK central-directory and stored/DEFLATE nested split inventory (512 MiB split cap).
+- translayer/src/android_package.c — streaming APK/XAPK inventory, compressed nested split staging and bounded AndroidManifest.xml extraction/AXML parsing (512 MiB split, 4 MiB manifest caps).
 - translayer/src/android_zip.c — bounded ZIP32 stored/DEFLATE member reader with CRC and data-descriptor checks.
 - translayer/include/android_zip.h — archive and entry streaming API.
 - translayer/tests/test_android_zip.c — stored/DEFLATE, descriptors, CRC and path-validation fixtures.
