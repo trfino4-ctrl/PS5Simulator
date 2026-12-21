@@ -259,6 +259,54 @@ static void test_loaded_pt_load_segments_bind_to_a64_memory(void) {
     apex_android_native_load_map_destroy(&map);
 }
 
+static void test_virtual_platform_provider_satisfies_needed_and_relocation(void) {
+    ApexAndroidNativeLoadMap map;
+    ApexAndroidLinker platform_linker;
+    ApexElfSymbol imported;
+    const ApexAndroidLoadedNativeModule *root;
+    uint64_t address = 0u;
+    char missing[APEX_ELF_NAME_CAPACITY];
+    const uint64_t callout_address = UINT64_C(0x7f0000000100);
+
+    clear_modules();
+    write_module("build/native_map/libroot.so", 1);
+    memset(&map, 0, sizeof(map));
+    apex_android_linker_reset(&platform_linker);
+    assert(apex_android_linker_add_callout(&platform_linker,
+        "libprovider.so", "external_fn", "LIBC", callout_address) ==
+        APEX_LINKER_OK);
+
+    assert(apex_android_native_load_map_create_with_linker(
+        "build/native_map", "libroot.so", UINT64_C(0x1000000000),
+        &platform_linker, &map) == APEX_NATIVE_LOAD_OK);
+    assert(map.module_count == 1u);
+    assert(map.linker.count == 1u);
+    assert(map.linker.callout_count == 1u);
+
+    root = &map.modules[map.root_module_index];
+    assert(root->elf.loaded && root->elf.needed_count == 1u);
+    assert(strcmp(root->elf.needed[0], "libprovider.so") == 0);
+    assert(apex_android_linker_check_dependencies(&map.linker, &root->elf,
+        missing, sizeof(missing)) == APEX_LINKER_OK);
+    assert(missing[0] == '\0');
+
+    /* The imported versioned symbol is relocated to the virtual guest export. */
+    assert(get64(root->image_bytes + 0x608u) == callout_address);
+    assert(get64(root->image_bytes + 0x610u) == callout_address);
+
+    memset(&imported, 0, sizeof(imported));
+    strcpy(imported.name, "external_fn");
+    strcpy(imported.version_name, "LIBC");
+    strcpy(imported.version_library, "libprovider.so");
+    imported.binding = 1u;
+    imported.type = 2u;
+    assert(apex_android_linker_resolve(&map.linker, &imported, &address) == 1);
+    assert(address == callout_address);
+
+    apex_android_native_load_map_destroy(&map);
+    apex_android_linker_reset(&platform_linker);
+}
+
 static void test_missing_dependency_is_not_mapped(void) {
     ApexAndroidNativeLoadMap map;
     uint8_t file_bytes[FILE_SIZE];
@@ -313,6 +361,7 @@ int main(void) {
     test_cross_module_symbol_relocations();
     test_loaded_pt_load_segments_bind_to_a64_memory();
     clear_modules();
+    test_virtual_platform_provider_satisfies_needed_and_relocation();
     test_missing_dependency_is_not_mapped();
     clear_modules();
     write_module("build/native_map/libroot.so", 1);
