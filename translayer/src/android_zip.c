@@ -135,10 +135,9 @@ static int safe_listing_name(const uint8_t *raw, size_t length,
         if (length == 1u) return 0;
         checked = length - 1u;
     }
-    for (i = 0u; i <= checked; ++i) {
-        unsigned char ch = i < checked ? raw[i] : (unsigned char)'/';
-        if (i < checked &&
-            (ch == '\\\\' || ch == ':' || ch == 0u || ch < 0x20u))
+    for (i = 0u; i < checked; ++i) {
+        unsigned char ch = raw[i];
+        if (ch == '\\\\' || ch == ':' || ch == 0u || ch < 0x20u)
             return 0;
         if (ch == '/') {
             size_t part = i - component;
@@ -148,6 +147,13 @@ static int safe_listing_name(const uint8_t *raw, size_t length,
                  raw[component + 1u] == '.')) return 0;
             component = i + 1u;
         }
+    }
+    if (component >= checked) return 0;
+    {
+        size_t part = checked - component;
+        if ((part == 1u && raw[component] == '.') ||
+            (part == 2u && raw[component] == '.' &&
+             raw[component + 1u] == '.')) return 0;
     }
     *is_directory = directory;
     return 1;
