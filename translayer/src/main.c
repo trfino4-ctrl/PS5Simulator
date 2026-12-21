@@ -482,17 +482,38 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
 }
 
 static void scan_packages(AppState *app) {
-    mkdir("/data/TransLayer", 0777);
-    mkdir("/data/TransLayer/APKs", 0777);
-    mkdir("/data/TransLayer/imports", 0777);
+    char previous_path[MAX_PATH_LEN] = {0};
+    int previous_selection = app ? app->selected_package : 0;
+    if (!app) return;
+    if (previous_selection >= 0 && previous_selection < app->package_count)
+        snprintf(previous_path, sizeof(previous_path), "%s",
+                 app->packages[previous_selection].path);
+
+    /* /data/apks is the user-facing drop folder on the PS4. */
+    (void)mkdir("/data/apks", 0777);
+    (void)mkdir("/data/TransLayer", 0777);
+    (void)mkdir("/data/TransLayer/APKs", 0777);
+    (void)mkdir("/data/TransLayer/imports", 0777);
+
     app->package_count = 0;
     app->selected_package = 0;
     app->scroll = 0;
-    /* APKs is the canonical user-facing folder; imports remains backward-compatible. */
+    scan_directory(app, "/data/apks", 0u);
+    /* Keep older import locations working for existing users. */
     scan_directory(app, "/data/TransLayer/APKs", 0u);
     scan_directory(app, "/data/TransLayer/imports", 0u);
     scan_directory(app, "/mnt/usb0", 0u);
     scan_directory(app, "/mnt/usb1", 0u);
+
+    /* Keep the current selection stable while the background scan refreshes. */
+    if (previous_path[0] != '\0') {
+        for (int i = 0; i < app->package_count; ++i) {
+            if (strcmp(app->packages[i].path, previous_path) == 0) {
+                app->selected_package = i;
+                break;
+            }
+        }
+    }
     refresh_selected_runtime(app);
     app->scan_complete = 1;
     app->last_scan_ok = 1;
@@ -588,10 +609,16 @@ static void draw_overview(const AppState *app, int controller_connected) {
         if (i < 3) fill_rect(x + 354, 798, 18, 3, C_BORDER);
     }
 
-    draw_text("A64 IR CORE IS READY. ANDROID APP EXECUTION IS NOT READY YET.",
-              378, 922, 2, C_YELLOW);
-    draw_text("PRESS X ON LIBRARY TO BROWSE. TRIANGLE RESCANS USB AND IMPORT FOLDERS.",
-              378, 958, 2, C_MUTED);
+    draw_text("NEWLY DETECTED APKS", 378, 892, 2, C_ACCENT);
+    if (app->package_count == 0) {
+        draw_text("DROP APK FILES INTO /DATA/APKS", 378, 928, 2, C_YELLOW);
+    } else {
+        for (int i = 0; i < app->package_count && i < 3; ++i) {
+            char line[128];
+            snprintf(line, sizeof(line), "%d  %s", i + 1, app->packages[i].name);
+            draw_text_limited(line, 378, 924 + i * 30, 1, C_WHITE, 150);
+        }
+    }
 }
 
 static void draw_library(const AppState *app) {
@@ -607,7 +634,7 @@ static void draw_library(const AppState *app) {
 
     if (app->package_count == 0) {
         draw_text("NO APK OR XAPK FILES FOUND", 430, 470, 2, C_YELLOW);
-        draw_text("COPY FILES TO /DATA/TRANSLAYER/IMPORTS", 430, 526, 2, C_MUTED);
+        draw_text("COPY APK FILES TO /DATA/APKS", 430, 526, 2, C_MUTED);
         draw_text("OR PLACE THEM IN THE ROOT OF A USB DRIVE.", 430, 560, 2, C_MUTED);
     } else {
         for (int visible = 0; visible < MAX_VISIBLE; ++visible) {
@@ -771,11 +798,12 @@ static void draw_settings(int controller_connected) {
 
     draw_card(1120, 248, 736, 600, C_PANEL, C_PURPLE);
     draw_text("STORAGE LOCATIONS", 1158, 286, 2, C_WHITE);
-    draw_text("/DATA/TRANSLAYER/IMPORTS", 1158, 366, 2, C_ACCENT);
-    draw_text("/MNT/USB0", 1158, 424, 2, C_ACCENT);
-    draw_text("/MNT/USB1", 1158, 482, 2, C_ACCENT);
-    draw_text("COPY APK / XAPK FILES TO ONE OF THESE", 1158, 566, 2, C_MUTED);
-    draw_text("FOLDERS, THEN PRESS TRIANGLE TO RESCAN.", 1158, 602, 2, C_MUTED);
+    draw_text("/DATA/APKS", 1158, 366, 2, C_ACCENT);
+    draw_text("/DATA/TRANSLAYER/IMPORTS (LEGACY)", 1158, 410, 1, C_MUTED);
+    draw_text("/MNT/USB0", 1158, 466, 2, C_ACCENT);
+    draw_text("/MNT/USB1", 1158, 524, 2, C_ACCENT);
+    draw_text("COPY APK / XAPK FILES INTO /DATA/APKS.", 1158, 608, 2, C_MUTED);
+    draw_text("THE LIBRARY AUTO-REFRESHES EVERY 3 SECONDS.", 1158, 644, 1, C_MUTED);
     draw_text("AARCH64 IR CORE: AVAILABLE", 1158, 710, 2, C_GREEN);
     draw_text("GNM GPU SUBMIT TEST: AVAILABLE", 1158, 756, 2, C_GREEN);
 }
@@ -996,6 +1024,9 @@ int main(void) {
         return 1;
     }
 
+    /* Create and index /data/apks immediately when the emulator starts. */
+    scan_packages(&app);
+
     uint32_t previous_buttons = 0;
     int64_t frame_id = 1;
     int running = 1;
@@ -1011,6 +1042,10 @@ int main(void) {
 
         if (pad_handle >= 0 && scePadReadState(pad_handle, &pad) >= 0)
             connected = (pad.connected != 0);
+
+        /* Re-index periodically so phone/FTP file transfers appear automatically. */
+        if (frame_id > 1 && (frame_id % 180) == 0)
+            scan_packages(&app);
 
         uint32_t buttons = connected ? pad.buttons : 0;
         uint32_t pressed = buttons & ~previous_buttons;

@@ -19,6 +19,24 @@ OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -Igraphics/Vulkan-Headers/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
+# Optional ps4-kit RADV + VideoOut WSI backend. Build its toolchain and Mesa
+# archives with tools/build_ps4kit_backend.sh, then set PS4_KIT_MESA=1.
+PS4_KIT_DIR  ?= upstream/ps4-kit
+PS4_KIT_BUILD ?= $(HOME)/ps4kit-build
+PS4_SYSROOT  ?= $(PS4_KIT_BUILD)/sysroot
+PS4_MESA_BUILD ?= $(PS4_KIT_BUILD)/build/mesa
+PS4_MESA_SRC ?= $(PS4_KIT_BUILD)/src/mesa
+PS4_KIT_CXX  ?= clang++-21
+PS4_KIT_MESA ?= 0
+PS4_KIT_MESA_ARCHIVES := $(addprefix $(PS4_MESA_BUILD)/,src/amd/vulkan/libvulkan_radeon.a src/amd/common/libamd_common.a src/amd/compiler/libaco.a src/amd/addrlib/libaddrlib.a src/vulkan/util/libvulkan_util.a src/compiler/spirv/libvtn.a src/compiler/nir/libnir.a src/compiler/libcompiler.a src/util/libxmlconfig.a src/util/libmesa_util.a src/util/libmesa_util_simd.a src/util/libmesa_util_clflush.a src/util/libmesa_util_clflushopt.a src/util/libparson.a src/util/blake3/libblake3.a src/c11/impl/libmesa_util_c11.a)
+PS4_KIT_WSI_OBJECT := $(INTDIR)/ps4_vk_wsi.o
+PS4_KIT_OBJECTS :=
+PS4_KIT_LINK_FLAGS :=
+ifeq ($(PS4_KIT_MESA),1)
+PS4_KIT_OBJECTS += $(PS4_KIT_WSI_OBJECT)
+PS4_KIT_LINK_FLAGS += -L$(PS4_SYSROOT)/lib --whole-archive $(PS4_KIT_MESA_ARCHIVES) --no-whole-archive -lc++ -lc++abi -lunwind -lz -lSceSystemService
+endif
+
 HOST_CC     ?= cc
 HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude -Igraphics/Vulkan-Headers/include
 HOST_TRANSLATE_TEST := $(INTDIR)/a64_translate_tests
@@ -171,8 +189,12 @@ $(ZLIB_PS4_DIR)/%.o: $(ZLIB_SOURCE_DIR)/source/%.c | $(ZLIB_PS4_DIR)
 $(ZLIB_PS4_OBJECT): $(ZLIB_PS4_OBJECTS)
 	ld.lld -r -o $@ $^
 
-eboot.bin: $(OBJS) $(ZLIB_PS4_OBJECT)
-	ld.lld $(OBJS) $(ZLIB_PS4_OBJECT) -o $(INTDIR)/app.elf $(LDFLAGS)
+$(PS4_KIT_WSI_OBJECT): $(PS4_KIT_DIR)/gpu/ps4_vk_wsi.cpp $(PS4_KIT_DIR)/gpu/ps4_vk_wsi.h | $(INTDIR)
+	@test -s "$(PS4_MESA_BUILD)/src/amd/vulkan/libvulkan_radeon.a" || { echo "Missing ps4-kit RADV archives; run tools/build_ps4kit_backend.sh" >&2; exit 1; }
+	$(PS4_KIT_CXX) -target x86_64-pc-freebsd12-elf -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -fPIC -funwind-tables -march=btver2 -nostdinc++ -isystem $(PS4_SYSROOT)/include/c++/v1 -isysroot $(TOOLCHAIN) -isystem $(PS4_SYSROOT)/libc-overlay -isystem $(TOOLCHAIN)/include -I$(PS4_KIT_DIR)/gpu -I$(PS4_MESA_SRC)/include -std=c++20 -O2 -Wall -Wextra -c -o $@ $<
+
+eboot.bin: $(OBJS) $(ZLIB_PS4_OBJECT) $(PS4_KIT_OBJECTS)
+	ld.lld $(OBJS) $(ZLIB_PS4_OBJECT) $(PS4_KIT_OBJECTS) -o $(INTDIR)/app.elf $(LDFLAGS) $(PS4_KIT_LINK_FLAGS)
 	$(BINDIR)/create-fself -in=$(INTDIR)/app.elf -out=$(INTDIR)/app.oelf --eboot "$@" --paid 0x3800000000000011
 
 sce_sys/param.sfo: Makefile
