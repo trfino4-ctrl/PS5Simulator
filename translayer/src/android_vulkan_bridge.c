@@ -410,6 +410,293 @@ static ApexGuestCpuCalloutAction callout_destroy_instance(
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
+
+static ApexGuestCpuCalloutAction callout_enumerate_physical_devices(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    uint32_t guest_count, requested, host_count, written;
+    VkPhysicalDevice devices[APEX_ANDROID_VULKAN_MAX_NAME_LIST];
+    VkResult result;
+    PFN_vkEnumeratePhysicalDevices function =
+        (PFN_vkEnumeratePhysicalDevices)resolve_host_function(
+            bridge, bridge->instance, "vkEnumeratePhysicalDevices");
+    if (function == NULL || state->x[1] == 0u ||
+        !read_guest_bytes(space, state->x[1], &guest_count, sizeof(guest_count)))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    if (state->x[2] == 0u) {
+        host_count = 0u;
+        result = function((VkInstance)(uintptr_t)state->x[0], &host_count, NULL);
+        if (!write_guest_bytes(space, state->x[1], &host_count, sizeof(host_count)))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        state->x[0] = (uint64_t)(int64_t)result;
+        return APEX_GUEST_CPU_CALLOUT_RETURN;
+    }
+    requested = guest_count > APEX_ANDROID_VULKAN_MAX_NAME_LIST ?
+        APEX_ANDROID_VULKAN_MAX_NAME_LIST : guest_count;
+    host_count = requested;
+    memset(devices, 0, sizeof(devices));
+    result = function((VkInstance)(uintptr_t)state->x[0], &host_count, devices);
+    written = host_count > requested ? requested : host_count;
+    if ((written != 0u && !write_guest_bytes(space, state->x[2], devices,
+            (size_t)written * sizeof(devices[0]))) ||
+        !write_guest_bytes(space, state->x[1], &written, sizeof(written)))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    state->x[0] = (uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_get_physical_device_properties(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space, int features) {
+    VkPhysicalDevice physical = (VkPhysicalDevice)(uintptr_t)state->x[0];
+    if (features) {
+        VkPhysicalDeviceFeatures output;
+        PFN_vkGetPhysicalDeviceFeatures function =
+            (PFN_vkGetPhysicalDeviceFeatures)resolve_host_function(
+                bridge, bridge->instance, "vkGetPhysicalDeviceFeatures");
+        if (function == NULL || state->x[1] == 0u)
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        memset(&output, 0, sizeof(output));
+        function(physical, &output);
+        return write_guest_bytes(space, state->x[1], &output, sizeof(output)) ?
+            APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
+    } else {
+        VkPhysicalDeviceProperties output;
+        PFN_vkGetPhysicalDeviceProperties function =
+            (PFN_vkGetPhysicalDeviceProperties)resolve_host_function(
+                bridge, bridge->instance, "vkGetPhysicalDeviceProperties");
+        if (function == NULL || state->x[1] == 0u)
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        memset(&output, 0, sizeof(output));
+        function(physical, &output);
+        return write_guest_bytes(space, state->x[1], &output, sizeof(output)) ?
+            APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+}
+
+static ApexGuestCpuCalloutAction callout_get_queue_family_properties(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    uint32_t guest_count, requested, host_count, written;
+    VkQueueFamilyProperties properties[APEX_ANDROID_VULKAN_MAX_NAME_LIST];
+    PFN_vkGetPhysicalDeviceQueueFamilyProperties function =
+        (PFN_vkGetPhysicalDeviceQueueFamilyProperties)resolve_host_function(
+            bridge, bridge->instance, "vkGetPhysicalDeviceQueueFamilyProperties");
+    if (function == NULL || state->x[1] == 0u ||
+        !read_guest_bytes(space, state->x[1], &guest_count, sizeof(guest_count)))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    if (state->x[2] == 0u) {
+        host_count = 0u;
+        function((VkPhysicalDevice)(uintptr_t)state->x[0], &host_count, NULL);
+        return write_guest_bytes(space, state->x[1], &host_count, sizeof(host_count)) ?
+            APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    requested = guest_count > APEX_ANDROID_VULKAN_MAX_NAME_LIST ?
+        APEX_ANDROID_VULKAN_MAX_NAME_LIST : guest_count;
+    host_count = requested;
+    memset(properties, 0, sizeof(properties));
+    function((VkPhysicalDevice)(uintptr_t)state->x[0], &host_count, properties);
+    written = host_count > requested ? requested : host_count;
+    if ((written != 0u && !write_guest_bytes(space, state->x[2], properties,
+            (size_t)written * sizeof(properties[0]))) ||
+        !write_guest_bytes(space, state->x[1], &written, sizeof(written)))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_get_physical_device_memory_properties(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    VkPhysicalDeviceMemoryProperties output;
+    PFN_vkGetPhysicalDeviceMemoryProperties function =
+        (PFN_vkGetPhysicalDeviceMemoryProperties)resolve_host_function(
+            bridge, bridge->instance, "vkGetPhysicalDeviceMemoryProperties");
+    if (function == NULL || state->x[1] == 0u)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    memset(&output, 0, sizeof(output));
+    function((VkPhysicalDevice)(uintptr_t)state->x[0], &output);
+    return write_guest_bytes(space, state->x[1], &output, sizeof(output)) ?
+        APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
+}
+
+static ApexGuestCpuCalloutAction callout_enumerate_device_extensions(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    char layer_name[APEX_ANDROID_VULKAN_MAX_NAME];
+    const char *layer = NULL;
+    uint32_t guest_count, requested, host_count, written;
+    VkExtensionProperties properties[APEX_ANDROID_VULKAN_MAX_NAME_LIST];
+    VkResult result;
+    PFN_vkEnumerateDeviceExtensionProperties function =
+        (PFN_vkEnumerateDeviceExtensionProperties)resolve_host_function(
+            bridge, bridge->instance, "vkEnumerateDeviceExtensionProperties");
+    if (function == NULL || state->x[2] == 0u ||
+        !read_guest_bytes(space, state->x[2], &guest_count, sizeof(guest_count)))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    if (state->x[1] != 0u) {
+        if (!read_guest_string(space, state->x[1], layer_name,
+                               sizeof(layer_name), 0))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        layer = layer_name;
+    }
+    if (state->x[3] == 0u) {
+        host_count = 0u;
+        result = function((VkPhysicalDevice)(uintptr_t)state->x[0],
+                          layer, &host_count, NULL);
+        if (!write_guest_bytes(space, state->x[2], &host_count, sizeof(host_count)))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        state->x[0] = (uint64_t)(int64_t)result;
+        return APEX_GUEST_CPU_CALLOUT_RETURN;
+    }
+    requested = guest_count > APEX_ANDROID_VULKAN_MAX_NAME_LIST ?
+        APEX_ANDROID_VULKAN_MAX_NAME_LIST : guest_count;
+    host_count = requested;
+    memset(properties, 0, sizeof(properties));
+    result = function((VkPhysicalDevice)(uintptr_t)state->x[0],
+                      layer, &host_count, properties);
+    written = host_count > requested ? requested : host_count;
+    if ((written != 0u && !write_guest_bytes(space, state->x[3], properties,
+            (size_t)written * sizeof(properties[0]))) ||
+        !write_guest_bytes(space, state->x[2], &written, sizeof(written)))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    state->x[0] = (uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_create_device(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    enum { MAX_QUEUE_INFOS = 16u, MAX_QUEUES_PER_FAMILY = 64u };
+    VkDeviceCreateInfo guest_info, host_info;
+    VkDeviceQueueCreateInfo guest_queues[MAX_QUEUE_INFOS];
+    VkDeviceQueueCreateInfo host_queues[MAX_QUEUE_INFOS];
+    float priorities[MAX_QUEUE_INFOS][MAX_QUEUES_PER_FAMILY];
+    VkPhysicalDeviceFeatures guest_features, host_features;
+    char layer_storage[APEX_ANDROID_VULKAN_MAX_NAME_LIST][APEX_ANDROID_VULKAN_MAX_NAME];
+    char extension_storage[APEX_ANDROID_VULKAN_MAX_NAME_LIST][APEX_ANDROID_VULKAN_MAX_NAME];
+    const char *layers[APEX_ANDROID_VULKAN_MAX_NAME_LIST] = {0};
+    const char *extensions[APEX_ANDROID_VULKAN_MAX_NAME_LIST] = {0};
+    VkDevice device = VK_NULL_HANDLE;
+    VkResult result;
+    uint32_t i;
+    PFN_vkCreateDevice function =
+        (PFN_vkCreateDevice)resolve_host_function(
+            bridge, bridge->instance, "vkCreateDevice");
+
+    if (function == NULL || state->x[1] == 0u || state->x[2] != 0u ||
+        state->x[3] == 0u ||
+        !read_guest_bytes(space, state->x[1], &guest_info, sizeof(guest_info)) ||
+        guest_info.sType != VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO ||
+        guest_info.pNext != NULL ||
+        guest_info.queueCreateInfoCount > MAX_QUEUE_INFOS ||
+        (guest_info.queueCreateInfoCount != 0u && guest_info.pQueueCreateInfos == NULL) ||
+        !read_guest_name_array(space,
+            (uint64_t)(uintptr_t)guest_info.ppEnabledLayerNames,
+            guest_info.enabledLayerCount, layer_storage, layers) ||
+        !read_guest_name_array(space,
+            (uint64_t)(uintptr_t)guest_info.ppEnabledExtensionNames,
+            guest_info.enabledExtensionCount, extension_storage, extensions))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+
+    memset(guest_queues, 0, sizeof(guest_queues));
+    memset(host_queues, 0, sizeof(host_queues));
+    memset(priorities, 0, sizeof(priorities));
+    for (i = 0u; i < guest_info.queueCreateInfoCount; ++i) {
+        uint64_t queue_address =
+            (uint64_t)(uintptr_t)guest_info.pQueueCreateInfos;
+        uint64_t queue_offset = (uint64_t)i * sizeof(VkDeviceQueueCreateInfo);
+        if (queue_address > UINT64_MAX - queue_offset ||
+            !read_guest_bytes(space, queue_address + queue_offset,
+                &guest_queues[i], sizeof(VkDeviceQueueCreateInfo)) ||
+            guest_queues[i].sType != VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO ||
+            guest_queues[i].pNext != NULL ||
+            guest_queues[i].queueCount == 0u ||
+            guest_queues[i].queueCount > MAX_QUEUES_PER_FAMILY ||
+            guest_queues[i].pQueuePriorities == NULL ||
+            !read_guest_bytes(space,
+                (uint64_t)(uintptr_t)guest_queues[i].pQueuePriorities,
+                priorities[i],
+                (size_t)guest_queues[i].queueCount * sizeof(float)))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        host_queues[i] = guest_queues[i];
+        host_queues[i].pNext = NULL;
+        host_queues[i].pQueuePriorities = priorities[i];
+    }
+
+    host_info = guest_info;
+    host_info.pNext = NULL;
+    host_info.pQueueCreateInfos =
+        guest_info.queueCreateInfoCount != 0u ? host_queues : NULL;
+    host_info.ppEnabledLayerNames =
+        guest_info.enabledLayerCount != 0u ? layers : NULL;
+    host_info.ppEnabledExtensionNames =
+        guest_info.enabledExtensionCount != 0u ? extensions : NULL;
+    if (guest_info.pEnabledFeatures != NULL) {
+        if (!read_guest_bytes(space,
+                (uint64_t)(uintptr_t)guest_info.pEnabledFeatures,
+                &guest_features, sizeof(guest_features)))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        host_features = guest_features;
+        host_info.pEnabledFeatures = &host_features;
+    }
+    result = function((VkPhysicalDevice)(uintptr_t)state->x[0],
+                      &host_info, NULL, &device);
+    if (!write_guest_bytes(space, state->x[3], &device, sizeof(device)))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    state->x[0] = (uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_destroy_device(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state) {
+    PFN_vkDestroyDevice function =
+        (PFN_vkDestroyDevice)resolve_host_function(
+            bridge, bridge->instance, "vkDestroyDevice");
+    VkDevice device = (VkDevice)(uintptr_t)state->x[0];
+    if (function == NULL || device == VK_NULL_HANDLE || state->x[1] != 0u)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    function(device, NULL);
+    state->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_get_device_queue(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    VkQueue queue = VK_NULL_HANDLE;
+    PFN_vkGetDeviceQueue function =
+        (PFN_vkGetDeviceQueue)resolve_host_function(
+            bridge, bridge->instance, "vkGetDeviceQueue");
+    if (function == NULL || state->x[0] == 0u || state->x[3] == 0u)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    function((VkDevice)(uintptr_t)state->x[0], (uint32_t)state->x[1],
+             (uint32_t)state->x[2], &queue);
+    return write_guest_bytes(space, state->x[3], &queue, sizeof(queue)) ?
+        APEX_GUEST_CPU_CALLOUT_RETURN : APEX_GUEST_CPU_CALLOUT_ERROR;
+}
+
+static ApexGuestCpuCalloutAction callout_wait_idle(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state, int queue) {
+    VkResult result;
+    if (queue) {
+        PFN_vkQueueWaitIdle function =
+            (PFN_vkQueueWaitIdle)resolve_host_function(
+                bridge, bridge->instance, "vkQueueWaitIdle");
+        if (function == NULL || state->x[0] == 0u)
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        result = function((VkQueue)(uintptr_t)state->x[0]);
+    } else {
+        PFN_vkDeviceWaitIdle function =
+            (PFN_vkDeviceWaitIdle)resolve_host_function(
+                bridge, bridge->instance, "vkDeviceWaitIdle");
+        if (function == NULL || state->x[0] == 0u)
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        result = function((VkDevice)(uintptr_t)state->x[0]);
+    }
+    state->x[0] = (uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction vulkan_guest_callout(
     A64CpuState *state, ApexGuestAddressSpace *space, void *context) {
     ApexAndroidVulkanCalloutContext *callout =
@@ -430,6 +717,30 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
             return callout_create_instance(bridge, state, space);
         case APEX_VK_CALLOUT_DESTROY_INSTANCE:
             return callout_destroy_instance(bridge, state);
+        case APEX_VK_CALLOUT_ENUMERATE_PHYSICAL_DEVICES:
+            return callout_enumerate_physical_devices(bridge, state, space);
+        case APEX_VK_CALLOUT_GET_PHYSICAL_DEVICE_PROPERTIES:
+            return callout_get_physical_device_properties(bridge, state, space, 0);
+        case APEX_VK_CALLOUT_GET_PHYSICAL_DEVICE_FEATURES:
+            return callout_get_physical_device_properties(bridge, state, space, 1);
+        case APEX_VK_CALLOUT_GET_QUEUE_FAMILY_PROPERTIES:
+            return callout_get_queue_family_properties(bridge, state, space);
+        case APEX_VK_CALLOUT_GET_PHYSICAL_DEVICE_MEMORY_PROPERTIES:
+            return callout_get_physical_device_memory_properties(bridge, state, space);
+        case APEX_VK_CALLOUT_ENUMERATE_DEVICE_EXTENSIONS:
+            return callout_enumerate_device_extensions(bridge, state, space);
+        case APEX_VK_CALLOUT_CREATE_DEVICE:
+            return callout_create_device(bridge, state, space);
+        case APEX_VK_CALLOUT_DESTROY_DEVICE:
+            return callout_destroy_device(bridge, state);
+        case APEX_VK_CALLOUT_GET_DEVICE_QUEUE:
+            return callout_get_device_queue(bridge, state, space);
+        case APEX_VK_CALLOUT_DEVICE_WAIT_IDLE:
+            return callout_wait_idle(bridge, state, 0);
+        case APEX_VK_CALLOUT_QUEUE_WAIT_IDLE:
+            return callout_wait_idle(bridge, state, 1);
+        case APEX_VK_CALLOUT_GET_DEVICE_PROC_ADDR:
+            return callout_get_instance_proc_addr(bridge, state, space);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }
