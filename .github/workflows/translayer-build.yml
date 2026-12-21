@@ -29,6 +29,35 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Verify pinned Android runtime and graphics upstreams
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_submodule() {
+            local path="$1"
+            local expected="$2"
+            test -d "$path/.git" || test -f "$path/.git"
+            actual="$(git -C "$path" rev-parse HEAD)"
+            if [ "$actual" != "$expected" ]; then
+              echo "Unexpected upstream revision for $path: $actual" >&2
+              exit 1
+            fi
+          }
+          check_submodule translayer/upstream/art-universal bf98d476e02d3aa0b3cae6df713fd04943e4ccac
+          check_submodule translayer/upstream/bionic 731631f300090436d7f5df80d50b6275c8c60a93
+          check_submodule translayer/graphics/angle 1f0aaaa31663b9dd0f1854832bfe519f5dc76f2f
+          check_submodule translayer/graphics/vulkan-ps4 f4d940b723771b3fe637e8ac0704bb5d6ab19622
+          check_submodule translayer/graphics/Vulkan-Headers b32b336a4e540ca06c830c48deee337b6f5bca20
+          test -f translayer/upstream/art-universal/README.md
+          test -f translayer/upstream/art-universal/LICENSE
+          test -f translayer/upstream/bionic/README.md
+          test -f translayer/graphics/angle/README.md
+          test -f translayer/graphics/angle/LICENSE
+          test -f translayer/graphics/vulkan-ps4/README.md
+          test -f translayer/graphics/vulkan-ps4/LICENSE
+          test -f translayer/graphics/Vulkan-Headers/include/vulkan/vulkan.h
+          test -f translayer/graphics/Vulkan-Headers/LICENSE.md
+
       - name: Prepare zlib for host tests and PS4 DEFLATE support
         shell: bash
         run: |

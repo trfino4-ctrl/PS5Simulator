@@ -2,7 +2,29 @@
 
 This document records the compatibility assessment for bringing mature open-source components into APEX TransLayer. An upstream project is not considered integrated until it builds in the OpenOrbis target, passes host tests, and is connected to the guest ABI. A successful upstream build on Linux or OHOS is not evidence that it works on PS4.
 
-## Current APEX boundary
+### Pinned upstream sources now included in this branch
+
+The following upstream repositories are attached as Git submodules at immutable commits. The CI checkout verifies every pin and checks that the expected source/license files are present. **This is source integration, not a claim that these projects are already linked into the APEX executable or usable by Android games.**
+
+| Component | APEX path | Pinned commit | License / provenance | Current role |
+|---|---|---|---|---|
+| ART Universal | `translayer/upstream/art-universal` | `bf98d476e02d3aa0b3cae6df713fd04943e4ccac` | Apache-2.0 | ART/Dex interpreter, JIT/AOT research base; requires AOSP 11 source and Orbis port |
+| AOSP Bionic | `translayer/upstream/bionic` | `731631f300090436d7f5df80d50b6275c8c60a93` | AOSP per-file Apache-2.0 headers/notices | Reference implementation for libc, libm, libdl, linker; not directly built for Orbis |
+| ANGLE | `translayer/graphics/angle` | `1f0aaaa31663b9dd0f1854832bfe519f5dc76f2f` | BSD-3-Clause | GLES frontend candidate; needs dependency sync and a new GNM/Vulkan backend |
+| Vulkan-PS4 | `translayer/graphics/vulkan-ps4` | `f4d940b723771b3fe637e8ac0704bb5d6ab19622` | MIT | Vulkan 1.0 ICD candidate; currently separate from the APEX guest Vulkan ABI |
+| Vulkan-Headers | `translayer/graphics/Vulkan-Headers` | `b32b336a4e540ca06c830c48deee337b6f5bca20` | Apache-2.0 OR MIT, per file | Header dependency for Vulkan-PS4 |
+
+The existing `opengnm` and `opengnm-psbc` submodules remain the PS4 graphics foundation. Vulkan-PS4 is placed beside them so its documented relative dependency paths resolve. ANGLE is kept separate because its Chromium/DEPS dependency graph is not fetched by a plain Git submodule checkout. ART Universal is kept separate because it needs a matching AOSP source tree. Bionic source files retain their upstream license headers; do not strip or replace them.
+
+### Build policy
+
+- CI checks that all five submodules are at the exact commits above.
+- The normal APEX build does **not** compile ANGLE, ART Universal, or Bionic yet.
+- Vulkan-PS4 is not linked into the PKG yet; first integration must add its complete dependency/build target and a Vulkan smoke test.
+- Do not silently substitute a floating upstream branch. Update pins deliberately and review the upstream diff/license changes.
+- Keep the existing renderer as a fallback until the new backend passes host and PS4 hardware acceptance.
+
+# Current APEX boundary
 
 APEX currently runs as an x86-64 Orbis homebrew process. Android application code is a separate ARM64 guest. The current repository has bounded APK/XAPK inspection, DEX structural/checksum validation, AArch64 decode/IR/JIT subsets, ELF inspection/loading primitives, a guest memory/CPU dispatcher, JNI registry/runtime metadata, and a fixed GNM triangle renderer.
 

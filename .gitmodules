@@ -4,3 +4,18 @@
 [submodule "translayer/graphics/opengnm-psbc"]
 	path = translayer/graphics/opengnm-psbc
 	url = https://github.com/PS4-OpenGNM/opengnm-psbc.git
+[submodule "translayer/upstream/art-universal"]
+	path = translayer/upstream/art-universal
+	url = https://github.com/A2OH/art-universal.git
+[submodule "translayer/upstream/bionic"]
+	path = translayer/upstream/bionic
+	url = https://github.com/aosp-mirror/platform_bionic.git
+[submodule "translayer/graphics/angle"]
+	path = translayer/graphics/angle
+	url = https://github.com/google/angle.git
+[submodule "translayer/graphics/vulkan-ps4"]
+	path = translayer/graphics/vulkan-ps4
+	url = https://github.com/PS4-OpenGNM/vulkan-ps4.git
+[submodule "translayer/graphics/Vulkan-Headers"]
+	path = translayer/graphics/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers.git
