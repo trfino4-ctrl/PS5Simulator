@@ -88,6 +88,8 @@ ApexAndroidDexStatus apex_android_dex_inspect_header(
     data_size=read_u32(header+104u); data_offset=read_u32(header+108u);
     if ((data_size==0u)!=(data_offset==0u) || data_size==0u ||
         (data_offset&3u)!=0u || data_offset<APEX_ANDROID_DEX_HEADER_SIZE ||
+        data_offset>file_size ||
+        (uint64_t)data_size!=(uint64_t)file_size-data_offset ||
         !range_add(ranges,&range_count,8u,data_offset,data_size,file_size))
         return APEX_ANDROID_DEX_ERR_RANGE;
     /* Identifier tables cannot extend into the data section. */
@@ -110,6 +112,123 @@ ApexAndroidDexStatus apex_android_dex_inspect_header(
     info.data_size=data_size; info.data_offset=data_offset;
     *out_info=info; return APEX_ANDROID_DEX_OK;
 }
+#define DEX_MAX_MAP_ITEMS 256u
+
+static int validate_map_list(const uint8_t *data, size_t data_size,
+    uint32_t map_offset, uint64_t file_size, const uint8_t *header) {
+    uint8_t seen[6] = {0,0,0,0,0,0};
+    uint32_t item_count, i, map_list_items = 0u;
+    uint32_t previous_offset = 0u;
+    static const uint32_t count_offsets[6] = {56u,64u,72u,80u,88u,96u};
+    static const uint32_t file_offsets[6] = {60u,68u,76u,84u,92u,100u};
+    uint32_t data_offset;
+
+    if (!data || !header || data_size < 4u) return 0;
+    item_count = read_u32(data);
+    if (item_count == 0u || item_count > DEX_MAX_MAP_ITEMS ||
+        data_size != 4u + (size_t)item_count * 12u) return 0;
+    data_offset = read_u32(header + 108u);
+
+    for (i = 0u; i < item_count; ++i) {
+        const uint8_t *item = data + 4u + (size_t)i * 12u;
+        uint16_t type = (uint16_t)((uint16_t)item[0] |
+                                   ((uint16_t)item[1] << 8));
+        uint16_t unused = (uint16_t)((uint16_t)item[2] |
+                                     ((uint16_t)item[3] << 8));
+        uint32_t size = read_u32(item + 4u);
+        uint32_t offset = read_u32(item + 8u);
+        uint32_t j;
+
+        if (unused != 0u || size == 0u || (uint64_t)offset >= file_size)
+            return 0;
+        if (i == 0u) {
+            if (type != 0u || size != 1u || offset != 0u) return 0;
+        } else if (offset <= previous_offset) {
+            return 0;
+        }
+        previous_offset = offset;
+
+        for (j = 0u; j < i; ++j) {
+            const uint8_t *prior = data + 4u + (size_t)j * 12u;
+            uint16_t prior_type = (uint16_t)((uint16_t)prior[0] |
+                                             ((uint16_t)prior[1] << 8));
+            if (prior_type == type) return 0;
+        }
+
+        if (type >= 1u && type <= 6u) {
+            uint32_t index = (uint32_t)type - 1u;
+            uint32_t expected_count = read_u32(header + count_offsets[index]);
+            uint32_t expected_offset = read_u32(header + file_offsets[index]);
+            if (expected_count == 0u || size != expected_count ||
+                offset != expected_offset) return 0;
+            seen[index] = 1u;
+        } else if (type == UINT16_C(0x1000)) {
+            if (size != 1u || offset != map_offset) return 0;
+            ++map_list_items;
+        } else if (type != 0u && offset < data_offset) {
+            return 0;
+        }
+    }
+
+    if (map_list_items != 1u) return 0;
+    for (i = 0u; i < 6u; ++i) {
+        if ((read_u32(header + count_offsets[i]) != 0u) != (seen[i] != 0u))
+            return 0;
+    }
+    return 1;
+}
+
+static int capture_map_chunk(uint64_t chunk_start, const uint8_t *chunk,
+    size_t chunk_size, uint32_t map_offset, uint64_t file_size,
+    uint8_t map_count_header[4], size_t *map_header_bytes,
+    uint8_t **map_data, size_t *map_data_size, size_t *map_data_bytes) {
+    uint64_t chunk_end = chunk_start + chunk_size;
+    uint64_t copy_start, copy_end;
+
+    if (*map_header_bytes < 4u && chunk_end > map_offset) {
+        copy_start = chunk_start > map_offset ? chunk_start : map_offset;
+        copy_end = chunk_end < (uint64_t)map_offset + 4u ?
+                   chunk_end : (uint64_t)map_offset + 4u;
+        if (copy_end > copy_start) {
+            size_t destination = (size_t)(copy_start - map_offset);
+            size_t source = (size_t)(copy_start - chunk_start);
+            size_t amount = (size_t)(copy_end - copy_start);
+            if (destination != *map_header_bytes) return 0;
+            memcpy(map_count_header + destination, chunk + source, amount);
+            *map_header_bytes += amount;
+        }
+    }
+
+    if (*map_header_bytes == 4u && *map_data == NULL) {
+        uint32_t count = read_u32(map_count_header);
+        size_t total;
+        if (count == 0u || count > DEX_MAX_MAP_ITEMS) return 0;
+        total = 4u + (size_t)count * 12u;
+        if ((uint64_t)total > file_size - map_offset) return 0;
+        *map_data = (uint8_t *)malloc(total);
+        if (!*map_data) return 0;
+        memcpy(*map_data, map_count_header, 4u);
+        *map_data_size = total;
+        *map_data_bytes = 4u;
+    }
+
+    if (*map_data != NULL && *map_data_bytes < *map_data_size) {
+        copy_start = chunk_start > (uint64_t)map_offset + *map_data_bytes ?
+                     chunk_start : (uint64_t)map_offset + *map_data_bytes;
+        copy_end = chunk_end < (uint64_t)map_offset + *map_data_size ?
+                   chunk_end : (uint64_t)map_offset + *map_data_size;
+        if (copy_end > copy_start) {
+            size_t destination = (size_t)(copy_start - map_offset);
+            size_t source = (size_t)(copy_start - chunk_start);
+            size_t amount = (size_t)(copy_end - copy_start);
+            if (destination != *map_data_bytes) return 0;
+            memcpy(*map_data + destination, chunk + source, amount);
+            *map_data_bytes += amount;
+        }
+    }
+    return 1;
+}
+
 static int is_dex_entry(const char *name) {
     size_t n;
     if (!name || strncmp(name,"classes",7u)!=0) return 0;
@@ -132,7 +251,13 @@ static ApexAndroidDexStatus inspect_one_dex(ApexZipArchive *archive,
     ApexZipReader *reader=NULL; ApexZipEntryInfo opened;
     ApexAndroidDexStatus status; ApexZipStatus zs;
     uint8_t header[APEX_ANDROID_DEX_HEADER_SIZE],buffer[32768];
+    uint8_t map_count_header[4] = {0,0,0,0};
+    uint8_t *map_data = NULL;
+    size_t map_header_bytes = 0u, map_data_size = 0u, map_data_bytes = 0u;
+    uint32_t map_offset;
     uint32_t a=1u,b=0u; uint64_t consumed=0u; size_t got=0u;
+    int map_invalid = 0;
+
     if(entry->uncompressed_size<APEX_ANDROID_DEX_HEADER_SIZE ||
        entry->uncompressed_size>APEX_ANDROID_DEX_MAX_TOTAL_BYTES)
         return APEX_ANDROID_DEX_ERR_LIMIT;
@@ -150,21 +275,54 @@ static ApexAndroidDexStatus inspect_one_dex(ApexZipArchive *archive,
     if(status!=APEX_ANDROID_DEX_OK) {
         (void)apex_zip_reader_close(reader);return status;
     }
+    map_offset = read_u32(header + 52u);
     adler32_update(&a,&b,header+12u,sizeof(header)-12u);
     consumed=sizeof(header);
+
     while(consumed<entry->uncompressed_size) {
+        uint64_t chunk_start = consumed;
         size_t request=entry->uncompressed_size-consumed>sizeof(buffer)?
             sizeof(buffer):(size_t)(entry->uncompressed_size-consumed);
-        got=0u;zs=apex_zip_reader_read(reader,buffer,request,&got);
+        got=0u;
+        zs=apex_zip_reader_read(reader,buffer,request,&got);
         if(zs!=APEX_ZIP_OK||got==0u) {
-            (void)apex_zip_reader_close(reader);return APEX_ANDROID_DEX_ERR_ARCHIVE;
+            status = APEX_ANDROID_DEX_ERR_ARCHIVE;
+            break;
         }
-        adler32_update(&a,&b,buffer,got);consumed+=got;
+        adler32_update(&a,&b,buffer,got);
+        if (!map_invalid && !capture_map_chunk(chunk_start, buffer, got,
+                map_offset, entry->uncompressed_size, map_count_header,
+                &map_header_bytes, &map_data, &map_data_size,
+                &map_data_bytes)) {
+            map_invalid = 1;
+            free(map_data);
+            map_data = NULL;
+            map_data_size = 0u;
+            map_data_bytes = 0u;
+        }
+        consumed+=got;
     }
-    if(apex_zip_reader_close(reader)!=APEX_ZIP_OK)
+
+    if(apex_zip_reader_close(reader)!=APEX_ZIP_OK) {
+        free(map_data);
         return APEX_ANDROID_DEX_ERR_ARCHIVE;
-    if(((b<<16)|a)!=read_u32(header+8u))
+    }
+    if(status==APEX_ANDROID_DEX_ERR_ARCHIVE) {
+        free(map_data);
+        return status;
+    }
+    if(((b<<16)|a)!=read_u32(header+8u)) {
+        free(map_data);
         return APEX_ANDROID_DEX_ERR_CHECKSUM;
+    }
+    if (map_invalid || map_data == NULL ||
+        map_data_bytes != map_data_size ||
+        !validate_map_list(map_data, map_data_size, map_offset,
+                           entry->uncompressed_size, header)) {
+        free(map_data);
+        return APEX_ANDROID_DEX_ERR_MAP;
+    }
+    free(map_data);
     return APEX_ANDROID_DEX_OK;
 }
 ApexAndroidDexStatus apex_android_dex_inspect_apk(
@@ -211,6 +369,7 @@ const char *apex_android_dex_status_string(ApexAndroidDexStatus s) {
         case APEX_ANDROID_DEX_ERR_RANGE:return "DEX section offset or size is out of bounds";
         case APEX_ANDROID_DEX_ERR_CHECKSUM:return "DEX Adler-32 checksum mismatch";
         case APEX_ANDROID_DEX_ERR_LIMIT:return "DEX file count or total size limit exceeded";
+        case APEX_ANDROID_DEX_ERR_MAP:return "DEX map list is malformed or inconsistent with its header";
         default:return "unknown DEX inspection status";
     }
 }

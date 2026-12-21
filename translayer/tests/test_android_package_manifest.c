@@ -124,24 +124,26 @@ static uint32_t adler32_test(const uint8_t *data,size_t size) {
     for(i=0;i<size;++i){a=(a+data[i])%65521u;b=(b+a)%65521u;}
     return (b<<16)|a;
 }
-static void build_minimal_dex(uint8_t dex[128]) {
-    memset(dex,0,128u);
+static void build_minimal_dex(uint8_t dex[140]) {
+    memset(dex,0,140u);
     memcpy(dex,"dex\n039\0",8u);
-    put32(dex+32u,128u); put32(dex+36u,112u);
+    put32(dex+32u,140u); put32(dex+36u,112u);
     put32(dex+40u,UINT32_C(0x12345678));
     put32(dex+52u,112u); /* map_off */
-    put32(dex+104u,16u); put32(dex+108u,112u); /* data_size/data_off */
-    put32(dex+112u,1u); /* one map_item */
+    put32(dex+104u,28u); put32(dex+108u,112u); /* data_size/data_off */
+    put32(dex+112u,2u); /* header_item and map_list */
     put16(dex+116u,0u); put16(dex+118u,0u);
     put32(dex+120u,1u); put32(dex+124u,0u);
-    put32(dex+8u,adler32_test(dex+12u,116u));
+    put16(dex+128u,UINT16_C(0x1000)); put16(dex+130u,0u);
+    put32(dex+132u,1u); put32(dex+136u,112u);
+    put32(dex+8u,adler32_test(dex+12u,128u));
 }
 static void test_dex_header_and_archive_validation(void) {
-    uint8_t dex[128],bad[128],apk[32768];size_t apk_size;
+    uint8_t dex[140],bad[140],apk[32768];size_t apk_size;
     ApexAndroidDexInfo info;ApexAndroidDexArchiveInfo archive_info;
     build_minimal_dex(dex);
     assert(apex_android_dex_inspect_header(dex,112u,sizeof(dex),&info)==APEX_ANDROID_DEX_OK);
-    assert(info.version==39u&&info.file_size==128u&&info.map_offset==112u);
+    assert(info.version==39u&&info.file_size==140u&&info.map_offset==112u);
     memcpy(bad,dex,sizeof(bad));memcpy(bad+4u,"041",3u);put32(bad+36u,120u);
     assert(apex_android_dex_inspect_header(bad,112u,sizeof(bad),&info)==
            APEX_ANDROID_DEX_ERR_UNSUPPORTED_VERSION);
@@ -154,7 +156,7 @@ static void test_dex_header_and_archive_validation(void) {
     assert(apex_android_dex_inspect_apk("build/test_dex_only.apk",&archive_info)==
            APEX_ANDROID_DEX_OK);
     assert(archive_info.dex_file_count==1u&&archive_info.validated_file_count==1u&&
-           archive_info.first_version==39u&&archive_info.total_uncompressed_bytes==128u);
+           archive_info.first_version==39u&&archive_info.total_uncompressed_bytes==140u);
     remove("build/test_dex_only.apk");
 
     memcpy(bad,dex,sizeof(bad));put32(bad+8u,UINT32_C(0x12345678));
@@ -163,6 +165,25 @@ static void test_dex_header_and_archive_validation(void) {
     assert(apex_android_dex_inspect_apk("build/test_dex_bad_checksum.apk",&archive_info)==
            APEX_ANDROID_DEX_ERR_CHECKSUM);
     remove("build/test_dex_bad_checksum.apk");
+
+    /* A valid checksum must not hide a malformed or incomplete map list. */
+    memcpy(bad,dex,sizeof(bad));
+    put32(bad+112u,UINT32_C(0xffffffff));
+    put32(bad+8u,adler32_test(bad+12u,sizeof(bad)-12u));
+    apk_size=build_zip_one(apk,sizeof(apk),"classes.dex",bad,sizeof(bad),8u,0);
+    assert(apk_size!=0u);write_file("build/test_dex_bad_map.apk",apk,apk_size);
+    assert(apex_android_dex_inspect_apk("build/test_dex_bad_map.apk",&archive_info)==
+           APEX_ANDROID_DEX_ERR_MAP);
+    remove("build/test_dex_bad_map.apk");
+
+    memcpy(bad,dex,sizeof(bad));
+    put16(bad+128u,UINT16_C(0x1001)); /* map_list entry is missing */
+    put32(bad+8u,adler32_test(bad+12u,sizeof(bad)-12u));
+    apk_size=build_zip_one(apk,sizeof(apk),"classes.dex",bad,sizeof(bad),8u,0);
+    assert(apk_size!=0u);write_file("build/test_dex_missing_map_item.apk",apk,apk_size);
+    assert(apex_android_dex_inspect_apk("build/test_dex_missing_map_item.apk",&archive_info)==
+           APEX_ANDROID_DEX_ERR_MAP);
+    remove("build/test_dex_missing_map_item.apk");
 }
 
 static void assert_manifest(const ApexPackageInfo *info) {

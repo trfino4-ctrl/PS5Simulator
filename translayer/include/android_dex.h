@@ -21,7 +21,8 @@ typedef enum {
     APEX_ANDROID_DEX_ERR_SIZE = -1708,
     APEX_ANDROID_DEX_ERR_RANGE = -1709,
     APEX_ANDROID_DEX_ERR_CHECKSUM = -1710,
-    APEX_ANDROID_DEX_ERR_LIMIT = -1711
+    APEX_ANDROID_DEX_ERR_LIMIT = -1711,
+    APEX_ANDROID_DEX_ERR_MAP = -1712
 } ApexAndroidDexStatus;
 typedef struct {
     uint32_t version, file_size, header_size, map_offset;
