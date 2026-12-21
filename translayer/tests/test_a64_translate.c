@@ -459,6 +459,65 @@ static void test_logical_immediates(void){
  CHECK(translate_words(invalid,1,UINT64_C(0xb200),&block)==A64_ERR_UNSUPPORTED,
        "reserved all-ones logical-immediate encoding is rejected");
 }
+static void test_bitfield_immediates(void){
+ const uint32_t code[]={
+  UINT32_C(0xd348fc20), /* UBFM X0,X1,#8,#63: LSR #8 */
+  UINT32_C(0x93401c62), /* SBFM X2,X3,#0,#7: SXTB */
+  UINT32_C(0xb3781ca4), /* BFM X4,X5,#56,#7: BFI #8,#8 */
+  UINT32_C(0x53087cc7), /* UBFM W7,W6,#8,#31: LSR #8 */
+  UINT32_C(0x13001d09), /* SBFM W9,W8,#0,#7: SXTB */
+  UINT32_C(0x331d114b), /* BFM W11,W10,#29,#4: BFI #3,#5 */
+  UINT32_C(0xd378ddcc), /* UBFM X12,X14,#56,#55: LSL #8 */
+  UINT32_C(0x9348fdcd)  /* SBFM X13,X14,#8,#63: ASR #8 */
+ };
+ const uint32_t invalid[]={UINT32_C(0x93001c62)}; /* N does not match SF */
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=UINT64_C(0x8123456789abcdef);
+ cpu.x[3]=UINT64_C(0x80);
+ cpu.x[4]=UINT64_C(0x1122334455667788);
+ cpu.x[5]=UINT64_C(0xaa);
+ cpu.x[6]=UINT64_C(0x89abcdef);
+ cpu.x[8]=UINT64_C(0x80);
+ cpu.x[10]=UINT64_C(0x1b);
+ cpu.x[11]=UINT64_C(0xdeadbeef);
+ cpu.x[14]=UINT64_C(0x8123456789abcdef);
+
+ CHECK(translate_words(code,8,UINT64_C(0xc000),&block)==A64_OK,
+       "SBFM/BFM/UBFM bitfield encodings translate");
+ CHECK(block.count==8,"bitfield block retains all instructions");
+ CHECK(block.ops[0].opcode==A64_OP_UBFM &&
+       block.ops[0].immediate==UINT64_MAX &&
+       block.ops[0].immediate2==UINT64_C(0x00ffffffffffffff),
+       "UBFM LSR masks are decoded");
+ CHECK(block.ops[2].opcode==A64_OP_BFM &&
+       block.ops[2].immediate==UINT64_C(0xff00),
+       "BFM insertion mask is decoded");
+ CHECK(block.ops[6].opcode==A64_OP_UBFM &&
+       block.ops[6].immediate==UINT64_C(0xffffffffffffff00) &&
+       block.ops[6].immediate2==UINT64_MAX,
+       "UBFM LSL masks are decoded");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "SBFM/BFM/UBFM interpreter executes");
+ CHECK(cpu.x[0]==UINT64_C(0x008123456789abcd),
+       "UBFM LSR extracts a 64-bit logical shift");
+ CHECK(cpu.x[2]==UINT64_C(0xffffffffffffff80),
+       "SBFM SXTB sign-extends to X register");
+ CHECK(cpu.x[4]==UINT64_C(0x112233445566aa88),
+       "BFM inserts a byte while preserving other destination bits");
+ CHECK(cpu.x[7]==UINT64_C(0x0089abcd),
+       "UBFM W LSR shifts and zero-extends");
+ CHECK(cpu.x[9]==UINT64_C(0x00000000ffffff80),
+       "SBFM W SXTB sign-extends to 32 bits then zero-extends");
+ CHECK(cpu.x[11]==UINT64_C(0xdeadbedf),
+       "BFM W inserts a five-bit field");
+ CHECK(cpu.x[12]==UINT64_C(0x23456789abcdef00),
+       "UBFM LSL inserts zeros into low bits");
+ CHECK(cpu.x[13]==UINT64_C(0xff8123456789abcd),
+       "SBFM ASR sign-fills high bits");
+
+ CHECK(translate_words(invalid,1,UINT64_C(0xc100),&block)==A64_ERR_UNSUPPORTED,
+       "bitfield instruction with mismatched N/SF is rejected");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -474,7 +533,8 @@ int main(void){
  test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();
  test_literal_load_and_indirect_branches();test_register_offset_load_store();
- test_signed_narrow_loads();test_logical_immediates();test_error_reporting();
+ test_signed_narrow_loads();test_logical_immediates();
+ test_bitfield_immediates();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
