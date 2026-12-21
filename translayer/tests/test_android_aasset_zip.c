@@ -128,8 +128,6 @@ static void test_apk_backed_aasset(unsigned method) {
 static void test_corrupt_crc_is_reported(void) {
     ApexAndroidAssetManager manager;
     ApexAndroidAAsset *asset;
-    static const char expected[] = "APEX_ZIP_ASSET_DATA";
-
     write_apk(8u, 1);
     assert(apex_android_asset_manager_init_apk(&manager, APK_FIXTURE) == APEX_ASSET_OK);
     asset = apex_android_aasset_open(&manager, "assets/demo.txt",
