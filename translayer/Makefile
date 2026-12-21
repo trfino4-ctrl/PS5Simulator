@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.6.3
+VERSION     := 0.6.4
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -33,6 +33,7 @@ HOST_PROPERTIES_TEST := $(INTDIR)/android_properties_tests
 HOST_LOG_TEST        := $(INTDIR)/android_log_tests
 HOST_ASSETS_TEST     := $(INTDIR)/android_assets_tests
 HOST_AASSET_TEST     := $(INTDIR)/android_aasset_compat_tests
+HOST_AASSET_ZIP_TEST := $(INTDIR)/android_aasset_zip_tests
 HOST_PROPERTY_COMPAT_TEST := $(INTDIR)/bionic_properties_compat_tests
 HOST_BIONIC_LOG_TEST := $(INTDIR)/bionic_log_compat_tests
 HOST_ZIP_TEST := $(INTDIR)/android_zip_tests
@@ -80,11 +81,14 @@ $(HOST_PROPERTIES_TEST): src/android_properties.c tests/test_android_properties.
 $(HOST_LOG_TEST): src/android_log.c tests/test_android_log.c include/android_log.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_log.c tests/test_android_log.c -o $@
 
-$(HOST_ASSETS_TEST): src/android_assets.c tests/test_android_assets.c include/android_assets.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_assets.c tests/test_android_assets.c -o $@
+$(HOST_ASSETS_TEST): src/android_assets.c src/android_zip.c tests/test_android_assets.c include/android_assets.h include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_assets.c src/android_zip.c tests/test_android_assets.c -lz -o $@
 
-$(HOST_AASSET_TEST): src/android_aasset_compat.c src/android_assets.c tests/test_android_aasset_compat.c include/android_aasset_compat.h include/android_assets.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_aasset_compat.c src/android_assets.c tests/test_android_aasset_compat.c -o $@
+$(HOST_AASSET_TEST): src/android_aasset_compat.c src/android_assets.c src/android_zip.c tests/test_android_aasset_compat.c include/android_aasset_compat.h include/android_assets.h include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_aasset_compat.c src/android_assets.c src/android_zip.c tests/test_android_aasset_compat.c -lz -o $@
+
+$(HOST_AASSET_ZIP_TEST): src/android_aasset_compat.c src/android_assets.c src/android_zip.c tests/test_android_aasset_zip.c include/android_aasset_compat.h include/android_assets.h include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_aasset_compat.c src/android_assets.c src/android_zip.c tests/test_android_aasset_zip.c -lz -o $@
 
 $(HOST_PROPERTY_COMPAT_TEST): src/bionic_properties_compat.c src/android_properties.c tests/test_bionic_properties_compat.c include/bionic_properties_compat.h include/android_properties.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/bionic_properties_compat.c src/android_properties.c tests/test_bionic_properties_compat.c -o $@
@@ -95,7 +99,7 @@ $(HOST_BIONIC_LOG_TEST): src/bionic_log_compat.c src/android_log.c tests/test_bi
 $(HOST_ZIP_TEST): src/android_zip.c tests/test_android_zip.c include/android_zip.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_zip.c tests/test_android_zip.c -lz -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST)
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
@@ -108,6 +112,7 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_LOG_TEST)
 	./$(HOST_ASSETS_TEST)
 	./$(HOST_AASSET_TEST)
+	./$(HOST_AASSET_ZIP_TEST)
 	./$(HOST_PROPERTY_COMPAT_TEST)
 	./$(HOST_BIONIC_LOG_TEST)
 	./$(HOST_ZIP_TEST)

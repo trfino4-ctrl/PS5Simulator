@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.6.3 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.6.4 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,16 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.6.4
+
+- APK-backed Android asset manager mode; `AAsset` facade can open assets directly from APK ZIP members.
+- Both stored and raw-DEFLATE entries use the streaming ZIP reader, with fixed-size input buffers, validated sizes and CRC32.
+- AAsset-style read, length, remaining-length, seek and lazy `getBuffer` work through archive-backed handles.
+- Random seek reopens and replays the member to the requested uncompressed offset; it avoids storing the full decompressed member unless `getBuffer` is explicitly requested.
+- Directory-backed asset mode remains available and keeps its no-follow path traversal protections.
+- Tests cover stored/DEFLATE APK assets, cursor-preserving `getBuffer`, backward seeks, handle lifetime after manager reset and CRC failure.
+- This is still a namespaced host facade; it does not export Android's native `AAssetManager` ABI or install guest AArch64 symbol trampolines.
 
 ## Included in milestone 0.6.3
 
@@ -62,7 +72,7 @@ A game should only be marked compatible after a reproducible test on real hardwa
 - Opens only regular files and uses nonblocking open before type validation to avoid hanging on FIFO/device entries.
 - Host tests cover final-file and intermediate-directory symlink escape attempts in addition to normal streaming reads, seeking, EOF, invalid paths and handle state.
 - Asset roots must still be populated by a trusted extraction step; this check protects runtime reads but does not replace safe archive extraction.
-- The implementation still reads an already-extracted asset directory. Reading compressed APK/XAPK ZIP members and exporting the Android AAssetManager ABI are not yet implemented.
+- The asset manager now supports either a validated extracted directory or a single APK archive. Its namespaced AAsset behavior facade can stream stored and DEFLATE entries, seek by replaying the compressed member and lazily materialize a full buffer when explicitly requested. It still does not export Android's native AAssetManager ABI or guest AArch64 trampolines; XAPK nested-split assets are not yet connected to this manager.
 
 ## Included in milestone 0.5.8
 
@@ -188,7 +198,7 @@ This runs:
 - Native x86-64 JIT tests that allocate RW code memory, seal it RX, execute generated code and test memory-range failures.
 - Android ELF tests include malformed ranges, GNU hash, dynamic symbol versions, resolver callbacks, RELA, standard/Android RELR and unsupported relocation rejection.
 
-The normal make pkg target remains the PS4 package build. Host ZIP tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
+The normal make pkg target remains the PS4 package build. Host ZIP/AAsset archive tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
 
 ## PS4 runtime check
 
@@ -211,7 +221,7 @@ The host CI proves the generated code and ELF parser on the GitHub Linux runner 
 
 Copy .apk or .xapk files to /data/TransLayer/imports, or put them in the root of a USB drive mounted as /mnt/usb0 or /mnt/usb1. Open TransLayer and press Triangle.
 
-The package indexer streams ZIP central-directory metadata without loading an entire XAPK into memory. The 0.6.3 ZIP reader separately reads stored (method 0) and DEFLATE (method 8) members from APK/XAPK files. The nested-APK scanner is not yet connected to this reader, so compressed nested APK splits are still skipped at indexing time. Zip64 and multi-disk ZIP files are not supported. Android binary XML manifest loading and direct extraction/loading of .so members are not yet integrated. The ELF parser remains a bounded metadata inspector and PT_LOAD stager, not an Android dynamic linker.
+The package indexer streams ZIP central-directory metadata without loading an entire XAPK into memory. The APK-backed AAsset manager now reads stored (method 0) and DEFLATE (method 8) assets from a single APK. The nested-APK scanner is still not connected to the ZIP reader, so compressed nested APK splits in XAPK containers are still skipped at indexing time. Zip64 and multi-disk ZIP files are not supported. Android binary XML manifest loading and direct extraction/loading of .so members are not yet integrated. The ELF parser remains a bounded metadata inspector and PT_LOAD stager, not an Android dynamic linker.
 
 ## Build
 
@@ -219,7 +229,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.6.3**
+Package version: **0.6.4**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -240,7 +250,8 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.6.0 | NDK AAsset behavior facade | Added; extracted-directory backing only |
 | 0.6.1 | Bionic system-property wrappers | Added; guest symbol trampolines pending |
 | 0.6.2 | Bionic liblog wrappers | Added; guest symbol trampolines pending |
-| 0.6.3 | Stored/DEFLATE streaming ZIP/APK member reader | Added; AAsset and XAPK scanner integration pending |
+| 0.6.3 | Stored/DEFLATE streaming ZIP/APK member reader | Added |
+| 0.6.4 | APK-backed AAsset manager with seek and buffer support | Added; XAPK split scanner and guest ABI integration pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
@@ -276,7 +287,8 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_log.c — bounded Android-compatible priority/filter/format logging.
 - translayer/include/android_log.h — logging records, sink and session API.
 - translayer/tests/test_android_log.c — priority, formatting, truncation and sink tests.
-- translayer/src/android_assets.c — streaming reads from a validated extracted asset directory.
+- translayer/src/android_assets.c — directory-backed and APK ZIP-backed Android asset manager.
+- translayer/tests/test_android_aasset_zip.c — stored/DEFLATE archive-backed AAsset behavior, seek, buffer and CRC tests.
 - translayer/include/android_assets.h — Android asset manager and file-handle API.
 - translayer/tests/test_android_assets.c — path validation, read, seek and handle tests.
 - translayer/src/android_aasset_compat.c — namespaced NDK AAsset behavior facade.

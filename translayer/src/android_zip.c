@@ -23,6 +23,8 @@ struct ApexZipArchive {
 };
 struct ApexZipReader {
     FILE *file;
+    char archive_path[APEX_ZIP_ARCHIVE_PATH_CAPACITY];
+    char entry_name[APEX_ZIP_ENTRY_NAME_CAPACITY];
     uint16_t method;
     uint32_t expected_crc;
     uint64_t compressed_left, expected_size, produced;
@@ -221,7 +223,10 @@ ApexZipStatus apex_zip_entry_open(ApexZipArchive *a, const char *name,
     if (off > LONG_MAX || fseek(f, (long)off, SEEK_SET)) { fclose(f); return APEX_ZIP_ERR_IO; }
     r = (ApexZipReader *)calloc(1, sizeof(*r));
     if (!r) { fclose(f); return APEX_ZIP_ERR_MEMORY; }
-    r->file = f; r->method = info.compression_method; r->expected_crc = info.crc32;
+    r->file = f;
+    memcpy(r->archive_path, a->path, strlen(a->path) + 1u);
+    memcpy(r->entry_name, name, nl + 1u);
+    r->method = info.compression_method; r->expected_crc = info.crc32;
     r->compressed_left = info.compressed_size; r->expected_size = info.uncompressed_size;
     r->crc = crc32(0L, Z_NULL, 0);
     if (r->method == 8) {
@@ -297,6 +302,46 @@ ApexZipStatus apex_zip_reader_read(ApexZipReader *r, void *buffer,
     }
     *out_read = total; return APEX_ZIP_OK;
 }
+ApexZipStatus apex_zip_reader_seek(ApexZipReader **reader_ptr, uint64_t position) {
+    ApexZipReader *old_reader, *replacement = NULL;
+    ApexZipArchive *archive = NULL;
+    ApexZipStatus status;
+    uint8_t scratch[4096];
+    uint64_t skipped = 0u;
+    if (reader_ptr == NULL || *reader_ptr == NULL) return APEX_ZIP_ERR_ARGUMENT;
+    old_reader = *reader_ptr;
+    if (position > old_reader->expected_size) return APEX_ZIP_ERR_RANGE;
+    if (old_reader->failed) return APEX_ZIP_ERR_CORRUPT;
+    status = apex_zip_archive_open(old_reader->archive_path, &archive);
+    if (status != APEX_ZIP_OK) return status;
+    status = apex_zip_entry_open(archive, old_reader->entry_name, &replacement, NULL);
+    apex_zip_archive_close(archive);
+    if (status != APEX_ZIP_OK) return status;
+    while (skipped < position) {
+        size_t request = (position - skipped) > sizeof(scratch) ?
+                         sizeof(scratch) : (size_t)(position - skipped);
+        size_t got = 0u;
+        status = apex_zip_reader_read(replacement, scratch, request, &got);
+        skipped += got;
+        if (status != APEX_ZIP_OK || got == 0u) {
+            (void)apex_zip_reader_close(replacement);
+            return status == APEX_ZIP_OK ? APEX_ZIP_ERR_CORRUPT : status;
+        }
+    }
+    /* Seeking exactly to EOF also forces the final DEFLATE and CRC checks. */
+    if (position == replacement->expected_size && !replacement->verified) {
+        size_t got = 0u;
+        status = apex_zip_reader_read(replacement, scratch, 1u, &got);
+        if (status != APEX_ZIP_OK || got != 0u) {
+            (void)apex_zip_reader_close(replacement);
+            return status == APEX_ZIP_OK ? APEX_ZIP_ERR_CORRUPT : status;
+        }
+    }
+    (void)apex_zip_reader_close(old_reader);
+    *reader_ptr = replacement;
+    return APEX_ZIP_OK;
+}
+
 ApexZipStatus apex_zip_reader_close(ApexZipReader *r) {
     int rc = 0;
     if (!r) return APEX_ZIP_ERR_ARGUMENT;
@@ -316,6 +361,7 @@ const char *apex_zip_status_string(ApexZipStatus s) {
     case APEX_ZIP_ERR_MEMORY: return "allocation failed";
     case APEX_ZIP_ERR_PATH: return "unsafe entry path";
     case APEX_ZIP_ERR_CHECKSUM: return "CRC32 mismatch";
+    case APEX_ZIP_ERR_RANGE: return "ZIP entry seek is outside the uncompressed data";
     default: return "unknown ZIP error";
     }
 }

@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "android_zip.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,7 +19,10 @@ typedef enum {
     APEX_ASSET_ERR_PATH = -902,
     APEX_ASSET_ERR_IO = -903,
     APEX_ASSET_ERR_RANGE = -904,
-    APEX_ASSET_ERR_NOT_OPEN = -905
+    APEX_ASSET_ERR_NOT_OPEN = -905,
+    APEX_ASSET_ERR_NOT_FOUND = -906,
+    APEX_ASSET_ERR_UNSUPPORTED = -907,
+    APEX_ASSET_ERR_CORRUPT = -908
 } ApexAndroidAssetStatus;
 
 typedef enum {
@@ -29,18 +33,26 @@ typedef enum {
 
 typedef struct {
     char root_directory[APEX_ASSET_ROOT_CAPACITY];
+    ApexZipArchive *archive;
     uint8_t initialized;
+    uint8_t source;
 } ApexAndroidAssetManager;
 
 /* Caller-owned handle; do not copy it while open. */
 typedef struct {
     int descriptor;
     uint64_t length;
+    uint64_t position;
+    ApexZipReader *zip_reader;
     uint8_t open;
+    uint8_t source;
 } ApexAndroidAsset;
 
 ApexAndroidAssetStatus apex_android_asset_manager_init(
     ApexAndroidAssetManager *manager, const char *root_directory);
+/* Opens an APK as the backing asset archive; XAPK containers are not accepted here. */
+ApexAndroidAssetStatus apex_android_asset_manager_init_apk(
+    ApexAndroidAssetManager *manager, const char *apk_path);
 void apex_android_asset_manager_reset(ApexAndroidAssetManager *manager);
 ApexAndroidAssetStatus apex_android_asset_open(
     const ApexAndroidAssetManager *manager, const char *relative_path,
@@ -62,5 +74,4 @@ const char *apex_android_asset_status_string(
 #ifdef __cplusplus
 }
 #endif
-
 #endif

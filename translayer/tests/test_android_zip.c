@@ -25,6 +25,10 @@ static void test_method(unsigned method, int descriptor) {
     assert(fwrite(bytes,1,length,file)==length); assert(fclose(file)==0);
     assert(apex_zip_archive_open("build/android_zip_test.apk",&a)==APEX_ZIP_OK);
     assert(apex_zip_entry_open(a,"assets/test.bin",&r,NULL)==APEX_ZIP_OK);
+    assert(apex_zip_reader_seek(&r, 5u) == APEX_ZIP_OK);
+    { unsigned char part[8]; size_t part_n=0; assert(apex_zip_reader_read(r,part,4u,&part_n)==APEX_ZIP_OK); assert(part_n==4u); assert(memcmp(part,expected+5u,4u)==0); }
+    assert(apex_zip_reader_seek(&r, 0u) == APEX_ZIP_OK);
+    assert(apex_zip_reader_seek(&r, UINT64_MAX) == APEX_ZIP_ERR_RANGE);
     { ApexZipReader *bad=NULL; assert(apex_zip_entry_open(a,"../escape",&bad,NULL)==APEX_ZIP_ERR_PATH); assert(apex_zip_entry_open(a,"assets\\escape",&bad,NULL)==APEX_ZIP_ERR_PATH); }
     while(total<sizeof(expected)-1) { size_t n=0; assert(apex_zip_reader_read(r,got+total,7,&n)==APEX_ZIP_OK); assert(n>0 && n<=7); total+=n; }
     { size_t n=1; assert(apex_zip_reader_read(r,got,sizeof(got),&n)==APEX_ZIP_OK); assert(n==0); }

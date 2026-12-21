@@ -12,7 +12,7 @@ typedef enum {
     APEX_ZIP_ERR_CORRUPT = -1002, APEX_ZIP_ERR_NOT_FOUND = -1003,
     APEX_ZIP_ERR_UNSUPPORTED = -1004, APEX_ZIP_ERR_LIMIT = -1005,
     APEX_ZIP_ERR_MEMORY = -1006, APEX_ZIP_ERR_PATH = -1007,
-    APEX_ZIP_ERR_CHECKSUM = -1008
+    APEX_ZIP_ERR_CHECKSUM = -1008, APEX_ZIP_ERR_RANGE = -1009
 } ApexZipStatus;
 typedef struct ApexZipArchive ApexZipArchive;
 typedef struct ApexZipReader ApexZipReader;
@@ -28,6 +28,8 @@ ApexZipStatus apex_zip_entry_open(ApexZipArchive *archive, const char *entry_nam
     ApexZipReader **out_reader, ApexZipEntryInfo *out_info);
 ApexZipStatus apex_zip_reader_read(ApexZipReader *reader, void *buffer,
     size_t capacity, size_t *out_read);
+/* Reopens and replays the entry to implement bounded random access. */
+ApexZipStatus apex_zip_reader_seek(ApexZipReader **reader, uint64_t position);
 ApexZipStatus apex_zip_reader_close(ApexZipReader *reader);
 const char *apex_zip_status_string(ApexZipStatus status);
 #ifdef __cplusplus
