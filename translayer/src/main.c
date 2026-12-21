@@ -97,6 +97,8 @@ typedef struct {
     int scan_apk_candidates;
     int scan_entry_errors;
     int scan_last_error;
+    int pad_last_error;
+    int pad_read_failures;
     int jit_test_done;
     int jit_test_ok;
     int jit_test_result;
@@ -1562,14 +1564,22 @@ int main(void) {
         }
 
         if (pad_handle >= 0) {
-            int pad_rc = scePadRead(pad_handle, &pad, 1);
-            if (pad_rc >= 0 && pad.connected) {
+            /* Read the current frame state; scePadRead is the history-buffer API. */
+            int pad_rc = scePadReadState(pad_handle, &pad);
+            app.pad_last_error = pad_rc;
+            if (pad_rc == 0 && pad.connected) {
                 connected = 1;
+                app.pad_read_failures = 0;
             } else {
-                (void)scePadClose(pad_handle);
-                pad_handle = -1;
-                connected = 0;
-                memset(&pad, 0, sizeof(pad));
+                if (app.pad_read_failures < 0x7fff) app.pad_read_failures++;
+                if (app.pad_read_failures >= 30 || pad_rc == 0) {
+                    boot_log("pad-read-state", pad_rc == 0 ? 0 : pad_rc);
+                    (void)scePadClose(pad_handle);
+                    pad_handle = -1;
+                    connected = 0;
+                    memset(&pad, 0, sizeof(pad));
+                    app.pad_read_failures = 0;
+                }
             }
         }
 
