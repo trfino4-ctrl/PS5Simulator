@@ -1,4 +1,5 @@
 #include "android_package.h"
+#include "android_zip.h"
 
 #include <ctype.h>
 #include <limits.h>
@@ -234,68 +235,111 @@ static ApexPackageStatus scan_apk_archive(FILE *file, uint64_t base,
     return APEX_PACKAGE_OK;
 }
 
-static ApexPackageStatus inspect_nested_apk(FILE *file, uint64_t outer_base,
-                                            uint64_t outer_size,
+static ApexPackageStatus map_zip_status(ApexZipStatus status) {
+    switch (status) {
+        case APEX_ZIP_OK: return APEX_PACKAGE_OK;
+        case APEX_ZIP_ERR_UNSUPPORTED:
+        case APEX_ZIP_ERR_PATH: return APEX_PACKAGE_ERR_UNSUPPORTED;
+        case APEX_ZIP_ERR_CORRUPT:
+        case APEX_ZIP_ERR_CHECKSUM: return APEX_PACKAGE_ERR_CORRUPT;
+        case APEX_ZIP_ERR_LIMIT: return APEX_PACKAGE_ERR_LIMIT;
+        case APEX_ZIP_ERR_ARGUMENT: return APEX_PACKAGE_ERR_ARGUMENT;
+        default: return APEX_PACKAGE_ERR_IO;
+    }
+}
+
+/* A nested APK is staged on a temporary file so the existing random-access
+ * central-directory scanner can inspect it without allocating the whole
+ * uncompressed split in RAM. The cap bounds temporary-storage consumption. */
+#define ZIP_NESTED_APK_MAX_BYTES (UINT64_C(512) * 1024u * 1024u)
+#define ZIP_NESTED_APK_CHUNK_SIZE (32u * 1024u)
+
+static ApexPackageStatus inspect_nested_apk(ApexZipArchive *archive,
                                             const uint8_t *central_header,
                                             const char *central_name,
                                             ApexPackageInfo *info) {
-    uint8_t local[ZIP_LOCAL_HEADER_SIZE];
-    uint8_t local_name[ZIP_NAME_CAPACITY];
-    uint16_t flags, method, local_name_length, local_extra_length;
-    uint32_t compressed_size, uncompressed_size, local_compressed, local_uncompressed;
-    uint32_t local_offset;
-    uint64_t data_offset;
+    ApexZipReader *reader = NULL;
+    ApexZipEntryInfo entry_info;
+    ApexZipStatus zip_status;
+    ApexPackageStatus status;
+    FILE *temporary = NULL;
+    uint8_t buffer[ZIP_NESTED_APK_CHUNK_SIZE];
+    uint16_t flags = read_u16(central_header + 8);
+    uint16_t method = read_u16(central_header + 10);
+    uint32_t compressed_size = read_u32(central_header + 20);
+    uint32_t uncompressed_size = read_u32(central_header + 24);
     ApexPackageInfo before = *info;
+    uint64_t written = 0u;
 
-    flags = read_u16(central_header + 8);
-    method = read_u16(central_header + 10);
-    compressed_size = read_u32(central_header + 20);
-    uncompressed_size = read_u32(central_header + 24);
-    local_offset = read_u32(central_header + 42);
-
-    if ((flags & 1u) != 0 || method != 0 || compressed_size != uncompressed_size)
+    if ((flags & (UINT16_C(0x0001) | UINT16_C(0x0040) | UINT16_C(0x2000))) != 0u ||
+        (method != 0u && method != 8u) ||
+        compressed_size == UINT32_MAX || uncompressed_size == UINT32_MAX)
         return APEX_PACKAGE_ERR_UNSUPPORTED;
-    if (!read_at(file, outer_base, outer_size, local_offset, local, sizeof(local)) ||
-        read_u32(local) != ZIP_LOCAL_SIGNATURE)
-        return APEX_PACKAGE_ERR_CORRUPT;
+    if ((uint64_t)uncompressed_size > ZIP_NESTED_APK_MAX_BYTES)
+        return APEX_PACKAGE_ERR_LIMIT;
+    if (archive == NULL || central_name == NULL || info == NULL)
+        return APEX_PACKAGE_ERR_ARGUMENT;
 
-    if (read_u16(local + 6) & 1u) return APEX_PACKAGE_ERR_UNSUPPORTED;
-    if (read_u16(local + 8) != method) return APEX_PACKAGE_ERR_CORRUPT;
-    local_compressed = read_u32(local + 18);
-    local_uncompressed = read_u32(local + 22);
-    local_name_length = read_u16(local + 26);
-    local_extra_length = read_u16(local + 28);
-
-    if (local_name_length == 0 || local_name_length >= ZIP_NAME_CAPACITY ||
-        local_name_length != strlen(central_name))
-        return APEX_PACKAGE_ERR_CORRUPT;
-    if (!read_at(file, outer_base, outer_size,
-                 (uint64_t)local_offset + ZIP_LOCAL_HEADER_SIZE,
-                 local_name, local_name_length))
-        return APEX_PACKAGE_ERR_IO;
-    if (memcmp(local_name, central_name, local_name_length) != 0)
-        return APEX_PACKAGE_ERR_CORRUPT;
-
-    if ((read_u16(local + 6) & 8u) == 0 &&
-        (local_compressed != compressed_size ||
-         local_uncompressed != uncompressed_size))
-        return APEX_PACKAGE_ERR_CORRUPT;
-
-    data_offset = (uint64_t)local_offset + ZIP_LOCAL_HEADER_SIZE +
-                  local_name_length + local_extra_length;
-    if (!range_valid(outer_size, data_offset, uncompressed_size))
-        return APEX_PACKAGE_ERR_CORRUPT;
-
-    if (scan_apk_archive(file, outer_base + data_offset,
-                         uncompressed_size, info) != APEX_PACKAGE_OK) {
-        *info = before;
+    zip_status = apex_zip_entry_open(archive, central_name, &reader, &entry_info);
+    if (zip_status != APEX_ZIP_OK) return map_zip_status(zip_status);
+    if (entry_info.compression_method != method ||
+        entry_info.general_purpose_flags != flags ||
+        entry_info.compressed_size != compressed_size ||
+        entry_info.uncompressed_size != uncompressed_size) {
+        (void)apex_zip_reader_close(reader);
         return APEX_PACKAGE_ERR_CORRUPT;
     }
-    return APEX_PACKAGE_OK;
+
+    temporary = tmpfile();
+    if (temporary == NULL) {
+        (void)apex_zip_reader_close(reader);
+        return APEX_PACKAGE_ERR_IO;
+    }
+
+    for (;;) {
+        size_t count = 0u;
+        zip_status = apex_zip_reader_read(reader, buffer, sizeof(buffer), &count);
+        if (zip_status != APEX_ZIP_OK) {
+            status = map_zip_status(zip_status);
+            goto cleanup;
+        }
+        if (count == 0u) break;
+        if ((uint64_t)count > ZIP_NESTED_APK_MAX_BYTES - written ||
+            (uint64_t)count > entry_info.uncompressed_size - written) {
+            status = APEX_PACKAGE_ERR_LIMIT;
+            goto cleanup;
+        }
+        if (fwrite(buffer, 1u, count, temporary) != count) {
+            status = APEX_PACKAGE_ERR_IO;
+            goto cleanup;
+        }
+        written += (uint64_t)count;
+    }
+
+    if (written != entry_info.uncompressed_size ||
+        fflush(temporary) != 0 || fseek(temporary, 0, SEEK_SET) != 0) {
+        status = APEX_PACKAGE_ERR_IO;
+        goto cleanup;
+    }
+
+    status = scan_apk_archive(temporary, 0u, written, info);
+    if (status != APEX_PACKAGE_OK) *info = before;
+
+cleanup:
+    if (reader != NULL) {
+        ApexZipStatus close_status = apex_zip_reader_close(reader);
+        if (status == APEX_PACKAGE_OK && close_status != APEX_ZIP_OK)
+            status = map_zip_status(close_status);
+    }
+    if (temporary != NULL && fclose(temporary) != 0 && status == APEX_PACKAGE_OK)
+        status = APEX_PACKAGE_ERR_IO;
+    if (status != APEX_PACKAGE_OK) *info = before;
+    return status;
 }
 
 static ApexPackageStatus scan_xapk_archive(FILE *file, uint64_t base,
                                            uint64_t region_size,
+                                           ApexZipArchive *archive,
                                            ApexPackageInfo *info) {
     ZipIndex index;
     ApexPackageStatus status;
@@ -338,8 +382,7 @@ static ApexPackageStatus scan_xapk_archive(FILE *file, uint64_t base,
             if (has_suffix_ci(name, ".apk")) {
                 if (!add_u32(&info->nested_apk_count, 1))
                     return APEX_PACKAGE_ERR_LIMIT;
-                status = inspect_nested_apk(file, base, region_size,
-                                            header, name, info);
+                status = inspect_nested_apk(archive, header, name, info);
                 if (status == APEX_PACKAGE_OK) {
                     if (!add_u32(&info->inspected_apk_count, 1))
                         return APEX_PACKAGE_ERR_LIMIT;
@@ -381,7 +424,15 @@ ApexPackageStatus apex_package_inspect_path(const char *path,
     }
 
     if (out->is_xapk) {
-        status = scan_xapk_archive(file, 0, (uint64_t)file_size, out);
+        ApexZipArchive *archive = NULL;
+        ApexZipStatus zip_status = apex_zip_archive_open(path, &archive);
+        if (zip_status != APEX_ZIP_OK) {
+            status = map_zip_status(zip_status);
+        } else {
+            status = scan_xapk_archive(file, 0, (uint64_t)file_size,
+                                       archive, out);
+            apex_zip_archive_close(archive);
+        }
     } else {
         status = scan_apk_archive(file, 0, (uint64_t)file_size, out);
         if (status == APEX_PACKAGE_OK) {

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 
 typedef struct {
     const char *name;
@@ -35,6 +36,9 @@ static size_t build_zip(uint8_t *out, size_t capacity,
         put32(out + cursor, UINT32_C(0x04034b50));
         put16(out + cursor + 4, 20);
         put16(out + cursor + 8, entries[i].method);
+        put32(out + cursor + 14,
+              (uint32_t)crc32(crc32(0L, Z_NULL, 0), entries[i].data,
+                              (uInt)entries[i].size));
         put32(out + cursor + 18, entries[i].size);
         put32(out + cursor + 22, entries[i].size);
         put16(out + cursor + 26, (uint16_t)name_length);
@@ -56,6 +60,9 @@ static size_t build_zip(uint8_t *out, size_t capacity,
         put16(out + cursor + 4, 20);
         put16(out + cursor + 6, 20);
         put16(out + cursor + 10, entries[i].method);
+        put32(out + cursor + 16,
+              (uint32_t)crc32(crc32(0L, Z_NULL, 0), entries[i].data,
+                              (uInt)entries[i].size));
         put32(out + cursor + 20, entries[i].size);
         put32(out + cursor + 24, entries[i].size);
         put16(out + cursor + 28, (uint16_t)name_length);
@@ -81,6 +88,75 @@ static void write_fixture(const char *path, const uint8_t *data, size_t size) {
     assert(f != NULL);
     assert(fwrite(data, 1, size, f) == size);
     assert(fclose(f) == 0);
+}
+
+static size_t build_deflated_xapk(uint8_t *out, size_t capacity,
+                                    const char *entry_name,
+                                    const uint8_t *payload, size_t payload_size,
+                                    int corrupt_crc) {
+    uint8_t compressed[8192];
+    z_stream stream;
+    size_t name_length = strlen(entry_name);
+    size_t compressed_size, cursor = 0u, central_offset;
+    uint32_t crc;
+    FILE *unused = NULL;
+    int zstatus;
+
+    (void)unused;
+    if (payload_size > UINT_MAX || name_length > UINT16_MAX ||
+        payload_size > UINT32_MAX) return 0u;
+    memset(&stream, 0, sizeof(stream));
+    if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED,
+                     -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) return 0u;
+    stream.next_in = (Bytef *)payload;
+    stream.avail_in = (uInt)payload_size;
+    stream.next_out = compressed;
+    stream.avail_out = sizeof(compressed);
+    zstatus = deflate(&stream, Z_FINISH);
+    compressed_size = (size_t)stream.total_out;
+    if (deflateEnd(&stream) != Z_OK || zstatus != Z_STREAM_END) return 0u;
+    crc = (uint32_t)crc32(crc32(0L, Z_NULL, 0), payload, (uInt)payload_size);
+    if (corrupt_crc) crc ^= UINT32_C(1);
+
+    if (30u + name_length + compressed_size + 46u + name_length + 22u > capacity)
+        return 0u;
+    memset(out + cursor, 0, 30u);
+    put32(out + cursor, UINT32_C(0x04034b50));
+    put16(out + cursor + 4u, 20u);
+    put16(out + cursor + 8u, 8u);
+    put32(out + cursor + 14u, crc);
+    put32(out + cursor + 18u, (uint32_t)compressed_size);
+    put32(out + cursor + 22u, (uint32_t)payload_size);
+    put16(out + cursor + 26u, (uint16_t)name_length);
+    cursor += 30u;
+    memcpy(out + cursor, entry_name, name_length);
+    cursor += name_length;
+    memcpy(out + cursor, compressed, compressed_size);
+    cursor += compressed_size;
+
+    central_offset = cursor;
+    memset(out + cursor, 0, 46u);
+    put32(out + cursor, UINT32_C(0x02014b50));
+    put16(out + cursor + 4u, 20u);
+    put16(out + cursor + 6u, 20u);
+    put16(out + cursor + 10u, 8u);
+    put32(out + cursor + 16u, crc);
+    put32(out + cursor + 20u, (uint32_t)compressed_size);
+    put32(out + cursor + 24u, (uint32_t)payload_size);
+    put16(out + cursor + 28u, (uint16_t)name_length);
+    put32(out + cursor + 42u, 0u);
+    cursor += 46u;
+    memcpy(out + cursor, entry_name, name_length);
+    cursor += name_length;
+
+    memset(out + cursor, 0, 22u);
+    put32(out + cursor, UINT32_C(0x06054b50));
+    put16(out + cursor + 8u, 1u);
+    put16(out + cursor + 10u, 1u);
+    put32(out + cursor + 12u, (uint32_t)(cursor - central_offset));
+    put32(out + cursor + 16u, (uint32_t)central_offset);
+    cursor += 22u;
+    return cursor;
 }
 
 static void test_stored_xapk_split_scan(void) {
@@ -138,22 +214,51 @@ static void test_stored_xapk_split_scan(void) {
     remove("build/test_split_scan.xapk");
 }
 
-static void test_compressed_split_is_reported_as_skipped(void) {
-    static const uint8_t fake_apk[] = {1, 2, 3, 4};
-    uint8_t xapk[1024];
-    TestEntry entries[] = {
-        {"config.arm64_v8a.apk", fake_apk, sizeof(fake_apk), 8, 0}
+static void test_compressed_split_is_scanned(void) {
+    static const uint8_t manifest[] = {1, 2, 3};
+    static const uint8_t dex[] = {4, 5, 6, 7};
+    static const uint8_t so[] = {8, 9, 10, 11, 12};
+    static const uint8_t asset[] = {13, 14, 15, 16};
+    uint8_t apk[4096], xapk[8192];
+    TestEntry apk_entries[] = {
+        {"AndroidManifest.xml", manifest, sizeof(manifest), 0, 0},
+        {"classes.dex", dex, sizeof(dex), 0, 0},
+        {"lib/arm64-v8a/libgame.so", so, sizeof(so), 0, 0},
+        {"assets/data/sample.dat", asset, sizeof(asset), 0, 0}
     };
-    size_t size = build_zip(xapk, sizeof(xapk), entries, 1);
+    size_t apk_size, xapk_size;
     ApexPackageInfo info;
-    assert(size != 0);
-    write_fixture("build/test_compressed_split.xapk", xapk, size);
+
+    apk_size = build_zip(apk, sizeof(apk), apk_entries,
+                         sizeof(apk_entries) / sizeof(apk_entries[0]));
+    assert(apk_size != 0u);
+    xapk_size = build_deflated_xapk(xapk, sizeof(xapk),
+                                    "config.arm64_v8a.apk",
+                                    apk, apk_size, 0);
+    assert(xapk_size != 0u);
+    write_fixture("build/test_compressed_split.xapk", xapk, xapk_size);
     assert(apex_package_inspect_path("build/test_compressed_split.xapk", &info) ==
            APEX_PACKAGE_OK);
-    assert(info.zip_valid && info.nested_apk_count == 1);
-    assert(info.inspected_apk_count == 0 && info.skipped_apk_count == 1);
-    assert(info.arm64_library_count == 0);
+    assert(info.zip_valid && info.nested_apk_count == 1u);
+    assert(info.inspected_apk_count == 1u && info.skipped_apk_count == 0u);
+    assert(info.apk_entries == 4u);
+    assert(info.manifest_count == 1u && info.has_manifest);
+    assert(info.dex_file_count == 1u && info.has_dex);
+    assert(info.arm64_library_count == 1u);
+    assert(info.asset_file_count == 1u && info.asset_bytes == sizeof(asset));
     remove("build/test_compressed_split.xapk");
+
+    xapk_size = build_deflated_xapk(xapk, sizeof(xapk),
+                                    "config.arm64_v8a.apk",
+                                    apk, apk_size, 1);
+    assert(xapk_size != 0u);
+    write_fixture("build/test_compressed_split_bad_crc.xapk", xapk, xapk_size);
+    assert(apex_package_inspect_path("build/test_compressed_split_bad_crc.xapk",
+                                    &info) == APEX_PACKAGE_OK);
+    assert(info.zip_valid && info.nested_apk_count == 1u);
+    assert(info.inspected_apk_count == 0u && info.skipped_apk_count == 1u);
+    assert(info.apk_entries == 0u && info.manifest_count == 0u);
+    remove("build/test_compressed_split_bad_crc.xapk");
 }
 
 static void test_standalone_apk_and_bad_file(void) {
@@ -180,7 +285,7 @@ static void test_standalone_apk_and_bad_file(void) {
 
 int main(void) {
     test_stored_xapk_split_scan();
-    test_compressed_split_is_reported_as_skipped();
+    test_compressed_split_is_scanned();
     test_standalone_apk_and_bad_file();
     puts("Android APK/XAPK split inventory: all tests passed");
     return 0;

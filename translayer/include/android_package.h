@@ -39,10 +39,11 @@ typedef struct {
 
 /*
  * Inspect an APK or XAPK without loading the complete archive into memory.
- * XAPK members are inspected only when the embedded APK is stored (ZIP method
- * 0). Compressed or encrypted nested APKs are counted as skipped, never
- * interpreted as if they had been inspected. Zip64 and multi-disk ZIP files
- * are explicitly unsupported.
+ * Embedded XAPK APK members may use stored (method 0) or raw DEFLATE (method
+ * 8) compression. Members are streamed to a temporary file for central-
+ * directory inspection, with a 512 MiB uncompressed-size cap. Encrypted,
+ * Zip64, multi-disk and unsupported compression entries are counted as
+ * skipped; malformed or CRC-invalid entries are never inventoried.
  */
 ApexPackageStatus apex_package_inspect_path(const char *path,
                                              ApexPackageInfo *out);

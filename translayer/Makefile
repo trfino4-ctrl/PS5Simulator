@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.6.4
+VERSION     := 0.6.5
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -63,8 +63,8 @@ $(HOST_ELF_TEST): src/android_elf.c tests/test_android_elf.c include/android_elf
 $(HOST_CONTROL_TEST): src/apex_controls.c tests/test_apex_controls.c include/apex_controls.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/apex_controls.c tests/test_apex_controls.c -o $@
 
-$(HOST_PACKAGE_TEST): src/android_package.c tests/test_android_package.c include/android_package.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c tests/test_android_package.c -o $@
+$(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android_package.c include/android_package.h include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c tests/test_android_package.c -lz -o $@
 
 $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_jni.c tests/test_android_jni.c -o $@
