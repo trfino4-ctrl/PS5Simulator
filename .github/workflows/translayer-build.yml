@@ -86,6 +86,7 @@ jobs:
           python3 translayer/graphics/opengnm-psbc/src/compiler/builtin_types_h.py translayer/graphics/opengnm-psbc/src/compiler/builtin_types.h
           python3 translayer/graphics/opengnm-psbc/src/compiler/builtin_types_c.py translayer/graphics/opengnm-psbc/src/compiler/builtin_types.c
           python3 translayer/graphics/opengnm-psbc/src/util/process_shader_stats.py translayer/graphics/opengnm-psbc/src/util/shader_stats.rnc translayer/graphics/opengnm-psbc/src/util/shader_stats.xml > translayer/graphics/opengnm-psbc/src/util/shader_stats.h
+          python3 translayer/graphics/opengnm-psbc/src/vulkan/util/vk_struct_type_cast_gen.py --xml translayer/graphics/opengnm-psbc/src/vulkan/registry/vk.xml --out translayer/graphics/opengnm-psbc/src/vulkan/util/vk_struct_type_cast.h --beta false
           make -C translayer/graphics/opengnm-psbc -j2
           test -x translayer/graphics/opengnm-psbc/opengnm-psbc
 
