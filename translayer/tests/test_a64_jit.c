@@ -723,6 +723,20 @@ static void test_bitfield_immediates_jit(void) {
     CHECK(compile_and_run(&block, &state, NULL, &result),
           "bitfield JIT compiles");
     CHECK(result == A64_OK, "bitfield JIT returns normally");
+    fprintf(stderr,
+            "BITFIELD actual: x0=%016llx x2=%016llx x4=%016llx x7=%016llx "
+            "x9=%016llx x11=%016llx x12=%016llx x13=%016llx\\n",
+            (unsigned long long)state.x[0], (unsigned long long)state.x[2],
+            (unsigned long long)state.x[4], (unsigned long long)state.x[7],
+            (unsigned long long)state.x[9], (unsigned long long)state.x[11],
+            (unsigned long long)state.x[12], (unsigned long long)state.x[13]);
+    fprintf(stderr,
+            "BITFIELD reference: x0=%016llx x2=%016llx x4=%016llx x7=%016llx "
+            "x9=%016llx x11=%016llx x12=%016llx x13=%016llx\\n",
+            (unsigned long long)reference.x[0], (unsigned long long)reference.x[2],
+            (unsigned long long)reference.x[4], (unsigned long long)reference.x[7],
+            (unsigned long long)reference.x[9], (unsigned long long)reference.x[11],
+            (unsigned long long)reference.x[12], (unsigned long long)reference.x[13]);
     CHECK(state.x[0] == UINT64_C(0x008123456789abcd) &&
           state.x[2] == UINT64_C(0xffffffffffffff80) &&
           state.x[4] == UINT64_C(0x112233445566aa88) &&
