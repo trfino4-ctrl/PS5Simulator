@@ -41,7 +41,7 @@ typedef struct {
 } ApexAndroidNativeLibrarySet;
 
 /*
- * Extract the top-level APK's lib/arm64-v8a/*.so entries into a caller-owned
+ * Extract the top-level APK's ARM64 ABI shared libraries into a caller-owned
  * staging directory. ZIP data is streamed and CRC-checked. Only flat,
  * basename-safe ARM64 ELF64 little-endian ET_DYN/ET_EXEC libraries are kept.
  * Other ABIs are counted but not extracted. Existing output files are never
