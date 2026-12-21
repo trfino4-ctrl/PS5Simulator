@@ -15,6 +15,7 @@ typedef unsigned int u_int;
 #include <orbis/libkernel.h>
 #include <orbis/VideoOut.h>
 #include <orbis/UserService.h>
+#include <orbis/SystemService.h>
 #include <orbis/Pad.h>
 
 /* Older OpenOrbis SDK headers omit these VideoOut enum names. */
@@ -48,7 +49,7 @@ typedef unsigned int u_int;
 #define MAX_PATH_LEN 384
 #define MAX_NAME_LEN 112
 #define MAX_VISIBLE 8
-#define PAGE_COUNT 6
+#define PAGE_COUNT 7
 
 typedef struct { uint8_t r, g, b; } Color;
 typedef struct {
@@ -95,6 +96,9 @@ typedef struct {
     ApexAndroidBootSession boot_session;
     uint8_t boot_attempted;
     int runtime_configured;
+    int browser_settings_result;
+    int browser_launch_result;
+    uint8_t browser_launch_attempted;
 } AppState;
 
 static const Color C_BG       = {  8,  12,  20};
@@ -540,7 +544,7 @@ static void draw_header(int controller_connected) {
 }
 
 static void draw_sidebar(const AppState *app) {
-    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB"};
+    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB", "BROWSER"};
     fill_rect(36, 142, 286, 884, C_PANEL);
     fill_rect(36, 142, 3, 884, C_ACCENT);
     draw_text("WORKSPACE", 64, 174, 2, C_MUTED);
@@ -958,6 +962,107 @@ static void draw_gpu_lab(const AppState *app) {
               410, 950, 1, C_MUTED);
 }
 
+static int configure_orbisweb_download_path(void) {
+    const char *settings_path = "/data/Wisp/settings.txt";
+    const char *temporary_path = "/data/Wisp/settings.txt.apex-tmp";
+    const char setting[] = "download_folder=/data/apks\n";
+    char original[16384];
+    char updated[sizeof(original) + sizeof(setting) + 2];
+    size_t original_size = 0;
+    size_t updated_size = 0;
+
+    /* OrbisWeb reads this same settings file on startup. Keep every other preference,
+       but force browser downloads into the folder that APEX scans automatically. */
+    if (mkdir("/data/Wisp", 0777) != 0 && errno != EEXIST) return -1;
+    if (mkdir("/data/apks", 0777) != 0 && errno != EEXIST) return -2;
+
+    FILE *source = fopen(settings_path, "rb");
+    if (source) {
+        original_size = fread(original, 1, sizeof(original), source);
+        int read_error = ferror(source);
+        int close_error = fclose(source);
+        if (read_error || close_error || original_size == sizeof(original)) return -3;
+    } else if (errno != ENOENT) {
+        return -4;
+    }
+
+    /* Remove previous download_folder entries so there is exactly one effective value. */
+    size_t pos = 0;
+    while (pos < original_size) {
+        size_t end = pos;
+        while (end < original_size && original[end] != '\n') ++end;
+        if (end < original_size) ++end;
+        if (strncmp(original + pos, "download_folder=", 16) != 0) {
+            size_t length = end - pos;
+            if (updated_size + length >= sizeof(updated)) return -5;
+            memcpy(updated + updated_size, original + pos, length);
+            updated_size += length;
+        }
+        pos = end;
+    }
+    if (updated_size && updated[updated_size - 1] != '\n')
+        updated[updated_size++] = '\n';
+    memcpy(updated + updated_size, setting, sizeof(setting) - 1);
+    updated_size += sizeof(setting) - 1;
+
+    FILE *destination = fopen(temporary_path, "wb");
+    if (!destination) return -6;
+    size_t written = fwrite(updated, 1, updated_size, destination);
+    int close_result = fclose(destination);
+    if (written != updated_size || close_result != 0 || rename(temporary_path, settings_path) != 0) {
+        remove(temporary_path);
+        return -7;
+    }
+    return 0;
+}
+
+static void launch_orbisweb(AppState *app, int user_id) {
+    app->browser_launch_attempted = 1u;
+    app->browser_settings_result = configure_orbisweb_download_path();
+    app->browser_launch_result = -1;
+    if (app->browser_settings_result != 0 || user_id < 0) return;
+
+    /* OrbisWeb's released PS4 package uses title ID WISP00001. */
+    (void)sceSysmoduleLoadModuleInternal(0x80000010u); /* SystemService */
+    LncAppParam parameters;
+    memset(&parameters, 0, sizeof(parameters));
+    parameters.size = sizeof(parameters);
+    parameters.user_id = (uint32_t)user_id;
+    parameters.LaunchAppCheck_flag = LaunchApp_None;
+    app->browser_launch_result = sceSystemServiceLaunchApp("WISP00001", NULL, &parameters);
+}
+
+static void draw_browser(const AppState *app) {
+    draw_text("INTERNET BROWSER", 376, 154, 3, C_WHITE);
+    draw_text("WEB ACCESS AND APK DOWNLOADS", 378, 200, 2, C_MUTED);
+
+    draw_card(376, 248, 1480, 330, C_PANEL, C_PURPLE);
+    draw_text("ORBISWEB  /  WPE WEBKIT", 420, 294, 3, C_WHITE);
+    draw_text("FULL WEB PAGES, JAVASCRIPT AND DOWNLOAD MANAGER", 420, 350, 2, C_ACCENT);
+    draw_text("PRESS X TO OPEN THE INSTALLED ORBISWEB APP", 420, 424, 2, C_WHITE);
+    draw_text("BROWSER RUNS AS A SEPARATE PS4 APP IN THIS BUILD", 420, 478, 2, C_MUTED);
+
+    draw_card(376, 610, 1480, 220, C_PANEL, C_ACCENT);
+    draw_text("APK DOWNLOAD DESTINATION", 420, 652, 2, C_WHITE);
+    draw_text("/DATA/APKS", 420, 704, 3, C_ACCENT);
+    draw_text("APEX WILL SET ORBISWEB DOWNLOADS TO THIS FOLDER", 420, 768, 2, C_MUTED);
+
+    if (app->browser_launch_attempted) {
+        if (app->browser_settings_result != 0) {
+            draw_text("COULD NOT SET THE DOWNLOAD FOLDER", 420, 884, 2, C_RED);
+            draw_text("CHECK /DATA/WISP PERMISSIONS AND FREE SPACE", 420, 930, 1, C_MUTED);
+        } else if (app->browser_launch_result < 0) {
+            draw_text("ORBISWEB IS NOT INSTALLED OR FAILED TO START", 420, 884, 2, C_YELLOW);
+            draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 420, 930, 1, C_MUTED);
+        } else {
+            draw_text("BROWSER CLOSED - DOWNLOADS ARE SET TO /DATA/APKS", 420, 884, 2, C_GREEN);
+            draw_text("NEW APK FILES APPEAR IN THE APEX LIBRARY AFTER RESCAN", 420, 930, 1, C_MUTED);
+        }
+    } else {
+        draw_text("INSTALL ORBISWEB ONCE; APEX WILL CONFIGURE ITS DOWNLOAD PATH", 420, 884, 2, C_MUTED);
+    }
+}
+
 static void render(const AppState *app, int controller_connected) {
     clear_screen(C_BG);
     draw_header(controller_connected);
@@ -967,7 +1072,8 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 2) draw_analyzer(app);
     else if (app->page == 3) draw_settings(controller_connected);
     else if (app->page == 4) draw_cpu_lab(app);
-    else draw_gpu_lab(app);
+    else if (app->page == 5) draw_gpu_lab(app);
+    else draw_browser(app);
     draw_footer();
 }
 
@@ -1081,6 +1187,7 @@ int main(void) {
             else if (app.page == 2) app.page = 1;
             else if (app.page == 4) run_jit_self_test(&app);
             else if (app.page == 5) run_gnm_gpu_smoke(&app);
+            else if (app.page == 6) launch_orbisweb(&app, user_id);
         }
 
         render(&app, connected);
