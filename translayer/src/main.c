@@ -371,8 +371,13 @@ static void add_package(AppState *app, const char *directory, const char *name) 
     snprintf(item->path, sizeof(item->path), "%s/%s", directory, name);
     item->is_xapk = has_suffix_ci(name, ".xapk") ? 1 : 0;
 
-    struct stat st;
-    if (stat(item->path, &st) == 0 && st.st_size > 0) item->size = (uint64_t)st.st_size;
+    {
+        struct stat st;
+        /* Never follow symbolic links from removable or user-managed storage. */
+        if (lstat(item->path, &st) != 0 || !S_ISREG(st.st_mode) ||
+            st.st_size <= 0) return;
+        item->size = (uint64_t)st.st_size;
+    }
     inspect_zip(item);
     {
         ApexPackageInfo package_info;
@@ -429,13 +434,27 @@ static void refresh_selected_runtime(AppState *app) {
         (app->runtime_status == APEX_ANDROID_OK) ? 1 : 0;
 }
 
-static void scan_directory(AppState *app, const char *path) {
-    DIR *dir = opendir(path);
-    if (!dir) return;
+static void scan_directory(AppState *app, const char *path, unsigned depth) {
+    DIR *dir;
     struct dirent *entry;
+    if (!app || !path || depth > 3u || app->package_count >= MAX_PACKAGES)
+        return;
+    dir = opendir(path);
+    if (!dir) return;
     while ((entry = readdir(dir)) != NULL) {
+        char child[MAX_PATH_LEN];
+        struct stat st;
+        int written;
         if (entry->d_name[0] == '.') continue;
-        add_package(app, path, entry->d_name);
+        written = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+        if (written < 0 || (size_t)written >= sizeof(child)) continue;
+        /* lstat prevents a user-controlled symlink from escaping the import root. */
+        if (lstat(child, &st) != 0) continue;
+        if (S_ISREG(st.st_mode)) {
+            add_package(app, path, entry->d_name);
+        } else if (S_ISDIR(st.st_mode) && depth < 3u) {
+            scan_directory(app, child, depth + 1u);
+        }
         if (app->package_count >= MAX_PACKAGES) break;
     }
     closedir(dir);
@@ -443,13 +462,16 @@ static void scan_directory(AppState *app, const char *path) {
 
 static void scan_packages(AppState *app) {
     mkdir("/data/TransLayer", 0777);
+    mkdir("/data/TransLayer/APKs", 0777);
     mkdir("/data/TransLayer/imports", 0777);
     app->package_count = 0;
     app->selected_package = 0;
     app->scroll = 0;
-    scan_directory(app, "/data/TransLayer/imports");
-    scan_directory(app, "/mnt/usb0");
-    scan_directory(app, "/mnt/usb1");
+    /* APKs is the canonical user-facing folder; imports remains backward-compatible. */
+    scan_directory(app, "/data/TransLayer/APKs", 0u);
+    scan_directory(app, "/data/TransLayer/imports", 0u);
+    scan_directory(app, "/mnt/usb0", 0u);
+    scan_directory(app, "/mnt/usb1", 0u);
     refresh_selected_runtime(app);
     app->scan_complete = 1;
     app->last_scan_ok = 1;
