@@ -90,12 +90,29 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
- /* MOVZ and MOVK. MOVN is intentionally not approximated. */
+ /* ADR and ADRP use a signed 21-bit PC-relative immediate. */
+ key=insn & UINT32_C(0x9f000000);
+ if (key==UINT32_C(0x10000000) || key==UINT32_C(0x90000000)) {
+  uint32_t imm21=(((insn>>5)&UINT32_C(0x7ffff))<<2)|((insn>>29)&3u);
+  int64_t signed_imm=(imm21&UINT32_C(0x100000))
+      ? (int64_t)imm21-INT64_C(0x200000) : (int64_t)imm21;
+  op->opcode=key==UINT32_C(0x10000000)?A64_OP_ADR:A64_OP_ADRP;
+  op->width=64; op->rd=(uint8_t)(insn&31u);
+  if (op->opcode==A64_OP_ADR)
+   op->immediate=pc+(uint64_t)signed_imm;
+  else
+   op->immediate=(pc&~UINT64_C(0xfff))+(uint64_t)(signed_imm*INT64_C(4096));
+  return A64_OK;
+ }
+
+ /* MOVZ, MOVK and MOVN wide-immediate forms. */
  key=insn & UINT32_C(0x7f800000);
- if (key==UINT32_C(0x52800000) || key==UINT32_C(0x72800000)) {
+ if (key==UINT32_C(0x52800000) || key==UINT32_C(0x72800000) ||
+     key==UINT32_C(0x12800000)) {
   uint8_t sf=(uint8_t)(insn>>31), hw=(uint8_t)((insn>>21)&3u);
   if (!sf && hw>=2) return A64_ERR_UNSUPPORTED;
-  op->opcode=key==UINT32_C(0x52800000)?A64_OP_MOVZ:A64_OP_MOVK;
+  op->opcode=key==UINT32_C(0x52800000)?A64_OP_MOVZ:
+             (key==UINT32_C(0x72800000)?A64_OP_MOVK:A64_OP_MOVN);
   op->width=sf?64:32; op->rd=(uint8_t)(insn&31u);
   op->shift_amount=(uint8_t)(hw*16u);
   op->immediate=(uint64_t)((insn>>5)&0xffffu);
@@ -221,6 +238,12 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
    case A64_OP_MOVZ:
     result=op->immediate<<op->shift_amount;
     write_gpr(state,op->rd,op->width,0,result); break;
+   case A64_OP_MOVN:
+    result=(~(op->immediate<<op->shift_amount))&width_mask(op->width);
+    write_gpr(state,op->rd,op->width,0,result); break;
+   case A64_OP_ADR:
+   case A64_OP_ADRP:
+    write_gpr(state,op->rd,64,0,op->immediate); break;
    case A64_OP_MOVK: {
     uint64_t mask=UINT64_C(0xffff)<<op->shift_amount;
     left=read_gpr(state,op->rd,op->width,0);
@@ -301,7 +324,8 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
  static const char *names[A64_SUPPORTED_OP_COUNT]={
   "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
-  "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND"
+  "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
+  "ADR","ADRP","MOVN"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
