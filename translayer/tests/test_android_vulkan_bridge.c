@@ -10,6 +10,10 @@
 #define TEST_STOP_PC UINT64_C(0x20000)
 
 static int g_create_called;
+static int g_device_create_called;
+static const VkPhysicalDevice TEST_PHYSICAL_DEVICE = (VkPhysicalDevice)(uintptr_t)UINT64_C(0x4444);
+static const VkDevice TEST_DEVICE = (VkDevice)(uintptr_t)UINT64_C(0x5555);
+static const VkQueue TEST_QUEUE = (VkQueue)(uintptr_t)UINT64_C(0x6666);
 
 static VkResult VKAPI_CALL fake_enumerate_instance_version(uint32_t *version) {
     if (version == NULL) return VK_ERROR_INITIALIZATION_FAILED;
@@ -38,6 +42,77 @@ static void VKAPI_CALL fake_destroy_instance(
     VkInstance instance, const VkAllocationCallbacks *allocator) {
     assert(instance == (VkInstance)(uintptr_t)UINT64_C(0x12345678));
     assert(allocator == NULL);
+}
+
+
+static VkResult VKAPI_CALL fake_enumerate_physical_devices(
+    VkInstance instance, uint32_t *count, VkPhysicalDevice *devices) {
+    assert(instance == (VkInstance)(uintptr_t)UINT64_C(0x12345678));
+    if (devices == NULL) { *count = 1u; return VK_SUCCESS; }
+    if (*count == 0u) return VK_INCOMPLETE;
+    devices[0] = TEST_PHYSICAL_DEVICE;
+    *count = 1u;
+    return VK_SUCCESS;
+}
+
+static void VKAPI_CALL fake_get_physical_device_properties(
+    VkPhysicalDevice physical, VkPhysicalDeviceProperties *properties) {
+    assert(physical == TEST_PHYSICAL_DEVICE);
+    memset(properties, 0, sizeof(*properties));
+    properties->apiVersion = VK_API_VERSION_1_3;
+    properties->deviceName[0] = 'A';
+}
+
+static VkResult VKAPI_CALL fake_create_device(
+    VkPhysicalDevice physical, const VkDeviceCreateInfo *info,
+    const VkAllocationCallbacks *allocator, VkDevice *device) {
+    assert(physical == TEST_PHYSICAL_DEVICE);
+    assert(info != NULL && allocator == NULL);
+    assert(info->sType == VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
+    assert(info->queueCreateInfoCount == 1u);
+    assert(info->pQueueCreateInfos[0].sType == VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
+    assert(info->pQueueCreateInfos[0].queueFamilyIndex == 0u);
+    assert(info->pQueueCreateInfos[0].queueCount == 1u);
+    assert(info->pQueueCreateInfos[0].pQueuePriorities[0] == 1.0f);
+    ++g_device_create_called;
+    *device = TEST_DEVICE;
+    return VK_SUCCESS;
+}
+
+static void VKAPI_CALL fake_destroy_device(
+    VkDevice device, const VkAllocationCallbacks *allocator) {
+    assert(device == TEST_DEVICE);
+    assert(allocator == NULL);
+}
+
+static void VKAPI_CALL fake_get_device_queue(
+    VkDevice device, uint32_t family, uint32_t index, VkQueue *queue) {
+    assert(device == TEST_DEVICE && family == 0u && index == 0u);
+    *queue = TEST_QUEUE;
+}
+
+static VkResult VKAPI_CALL fake_device_wait_idle(VkDevice device) {
+    assert(device == TEST_DEVICE);
+    return VK_SUCCESS;
+}
+
+static VkResult VKAPI_CALL fake_queue_wait_idle(VkQueue queue) {
+    assert(queue == TEST_QUEUE);
+    return VK_SUCCESS;
+}
+
+static void run_callout4(
+    ApexGuestCpuRunner *runner, uint64_t address, uint64_t x0,
+    uint64_t x1, uint64_t x2, uint64_t x3) {
+    ApexGuestCpuStatus status;
+    runner->state.pc = address;
+    runner->state.x[0] = x0;
+    runner->state.x[1] = x1;
+    runner->state.x[2] = x2;
+    runner->state.x[3] = x3;
+    runner->state.x[30] = TEST_STOP_PC;
+    status = apex_guest_cpu_run(runner, 1u, NULL);
+    assert(status == APEX_GUEST_CPU_HALTED);
 }
 
 static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
