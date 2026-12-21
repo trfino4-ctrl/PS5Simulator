@@ -149,11 +149,11 @@ static void put32(uint8_t *data, uint32_t value) {
 }
 
 static void test_real_code_item_decode_and_execute(void) {
-    uint8_t dex[64] = {0};
+    uint8_t dex[160] = {0};
     uint32_t registers[1] = {0u};
     ApexAndroidDexCodeItemInfo info;
     ApexAndroidDexVmResult result;
-    const uint32_t code_off = 16u;
+    const uint32_t code_off = 112u;
 
     put16(dex + code_off, 1u);     /* registers_size */
     put16(dex + code_off + 2u, 0u); /* ins_size */
