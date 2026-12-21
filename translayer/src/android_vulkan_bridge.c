@@ -1948,38 +1948,48 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
         host_stages[i].module = (VkShaderModule)(uintptr_t)module_value;
         host_stages[i].pName = entry_names[i];
     }
-    /* Copy fixed-function state structs; nested arrays are deliberately rejected
-       until their complete guest-pointer marshalling is available. */
+    /* Copy fixed-function state and every pointer-backed array from guest memory. */
     hi = gi;
     hi.pNext = NULL;
     hi.pStages = host_stages;
     hi.layout = (VkPipelineLayout)(uintptr_t)layout_value;
     hi.renderPass = (VkRenderPass)(uintptr_t)render_value;
-#define APEX_COPY_PIPELINE_STATE(field, type) do { \
-    if (gi.field != NULL) { type tmp; \
-        if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.field, &tmp, sizeof(tmp)) || \
-            tmp.sType != VK_STRUCTURE_TYPE_##type##_CREATE_INFO || tmp.pNext != NULL) \
-            return APEX_GUEST_CPU_CALLOUT_ERROR; \
-        hi.field = (const type *)&tmp; \
-    } \
-} while (0)
-    /* The state structs are copied below into persistent locals so host pointers
-       never refer to guest memory. */
     {
+        enum { MAX_PIPELINE_ITEMS = 64 };
         VkPipelineVertexInputStateCreateInfo vertex;
+        VkVertexInputBindingDescription bindings[MAX_PIPELINE_ITEMS];
+        VkVertexInputAttributeDescription attributes[MAX_PIPELINE_ITEMS];
         VkPipelineInputAssemblyStateCreateInfo assembly;
         VkPipelineTessellationStateCreateInfo tessellation;
         VkPipelineViewportStateCreateInfo viewport;
+        VkViewport viewports[MAX_PIPELINE_ITEMS];
+        VkRect2D scissors[MAX_PIPELINE_ITEMS];
         VkPipelineRasterizationStateCreateInfo raster;
         VkPipelineMultisampleStateCreateInfo multisample;
+        VkSampleMask sample_mask[2];
         VkPipelineDepthStencilStateCreateInfo depth;
         VkPipelineColorBlendStateCreateInfo blend;
+        VkPipelineColorBlendAttachmentState blend_attachments[MAX_PIPELINE_ITEMS];
         VkPipelineDynamicStateCreateInfo dynamic;
+        VkDynamicState dynamic_states[MAX_PIPELINE_ITEMS];
         if (gi.pVertexInputState) {
             if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pVertexInputState,&vertex,sizeof(vertex)) ||
-                vertex.sType!=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO ||
-                vertex.pNext || vertex.pVertexBindingDescriptions || vertex.pVertexAttributeDescriptions)
+                vertex.sType!=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO || vertex.pNext ||
+                vertex.vertexBindingDescriptionCount>MAX_PIPELINE_ITEMS ||
+                vertex.vertexAttributeDescriptionCount>MAX_PIPELINE_ITEMS ||
+                (vertex.vertexBindingDescriptionCount && !vertex.pVertexBindingDescriptions) ||
+                (vertex.vertexAttributeDescriptionCount && !vertex.pVertexAttributeDescriptions))
                 return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (vertex.vertexBindingDescriptionCount &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)vertex.pVertexBindingDescriptions,
+                    bindings,(size_t)vertex.vertexBindingDescriptionCount*sizeof(bindings[0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (vertex.vertexAttributeDescriptionCount &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)vertex.pVertexAttributeDescriptions,
+                    attributes,(size_t)vertex.vertexAttributeDescriptionCount*sizeof(attributes[0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            vertex.pVertexBindingDescriptions=vertex.vertexBindingDescriptionCount?bindings:NULL;
+            vertex.pVertexAttributeDescriptions=vertex.vertexAttributeDescriptionCount?attributes:NULL;
             hi.pVertexInputState=&vertex;
         }
         if (gi.pInputAssemblyState) {
@@ -1997,8 +2007,20 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
         if (gi.pViewportState) {
             if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pViewportState,&viewport,sizeof(viewport)) ||
                 viewport.sType!=VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO || viewport.pNext ||
-                viewport.pViewports || viewport.pScissors)
+                viewport.viewportCount>MAX_PIPELINE_ITEMS || viewport.scissorCount>MAX_PIPELINE_ITEMS ||
+                (viewport.viewportCount && !viewport.pViewports) ||
+                (viewport.scissorCount && !viewport.pScissors))
                 return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (viewport.viewportCount &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)viewport.pViewports,viewports,
+                    (size_t)viewport.viewportCount*sizeof(viewports[0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (viewport.scissorCount &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)viewport.pScissors,scissors,
+                    (size_t)viewport.scissorCount*sizeof(scissors[0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            viewport.pViewports=viewport.viewportCount?viewports:NULL;
+            viewport.pScissors=viewport.scissorCount?scissors:NULL;
             hi.pViewportState=&viewport;
         }
         if (gi.pRasterizationState) {
@@ -2008,10 +2030,19 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
             hi.pRasterizationState=&raster;
         }
         if (gi.pMultisampleState) {
+            uint32_t mask_words;
             if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pMultisampleState,&multisample,sizeof(multisample)) ||
-                multisample.sType!=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO ||
-                multisample.pNext || multisample.pSampleMask)
+                multisample.sType!=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO || multisample.pNext)
                 return APEX_GUEST_CPU_CALLOUT_ERROR;
+            mask_words = (uint32_t)((multisample.rasterizationSamples + 31u) / 32u);
+            if (mask_words > 2u || (multisample.pSampleMask && mask_words == 0u))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (multisample.pSampleMask) {
+                if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)multisample.pSampleMask,
+                    sample_mask,(size_t)mask_words*sizeof(sample_mask[0])))
+                    return APEX_GUEST_CPU_CALLOUT_ERROR;
+                multisample.pSampleMask=sample_mask;
+            }
             hi.pMultisampleState=&multisample;
         }
         if (gi.pDepthStencilState) {
@@ -2022,21 +2053,32 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
         }
         if (gi.pColorBlendState) {
             if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pColorBlendState,&blend,sizeof(blend)) ||
-                blend.sType!=VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO ||
-                blend.pNext || blend.pAttachments)
+                blend.sType!=VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO || blend.pNext ||
+                blend.attachmentCount>MAX_PIPELINE_ITEMS ||
+                (blend.attachmentCount && !blend.pAttachments))
                 return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (blend.attachmentCount &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)blend.pAttachments,blend_attachments,
+                    (size_t)blend.attachmentCount*sizeof(blend_attachments[0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            blend.pAttachments=blend.attachmentCount?blend_attachments:NULL;
             hi.pColorBlendState=&blend;
         }
         if (gi.pDynamicState) {
             if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pDynamicState,&dynamic,sizeof(dynamic)) ||
-                dynamic.sType!=VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO ||
-                dynamic.pNext || dynamic.pDynamicStates)
+                dynamic.sType!=VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO || dynamic.pNext ||
+                dynamic.dynamicStateCount>MAX_PIPELINE_ITEMS ||
+                (dynamic.dynamicStateCount && !dynamic.pDynamicStates))
                 return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (dynamic.dynamicStateCount &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)dynamic.pDynamicStates,dynamic_states,
+                    (size_t)dynamic.dynamicStateCount*sizeof(dynamic_states[0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            dynamic.pDynamicStates=dynamic.dynamicStateCount?dynamic_states:NULL;
             hi.pDynamicState=&dynamic;
         }
         result = fn((VkDevice)(uintptr_t)dv, VK_NULL_HANDLE, 1u, &hi, NULL, &host_pipeline);
     }
-#undef APEX_COPY_PIPELINE_STATE
     if (result == VK_SUCCESS && !find_or_add_guest_handle(
             b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE,
             (uint64_t)(uintptr_t)host_pipeline, st->x[0], &guest)) {
