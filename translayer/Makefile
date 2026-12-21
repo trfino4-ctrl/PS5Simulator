@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.6.2
+VERSION     := 0.6.3
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -8,10 +8,15 @@ TOOLCHAIN   := $(OO_PS4_TOOLCHAIN)
 PLATFORM    ?= linux
 BINDIR      := $(TOOLCHAIN)/bin/$(PLATFORM)
 INTDIR      := build
+ZLIB_SOURCE_DIR ?= $(INTDIR)/zlib-source/zlib_partial
+ZLIB_PARTIAL_SOURCES := $(notdir $(wildcard $(ZLIB_SOURCE_DIR)/source/*.c))
+ZLIB_PS4_DIR := $(INTDIR)/zlib-ps4
+ZLIB_PS4_OBJECTS := $(addprefix $(ZLIB_PS4_DIR)/,$(ZLIB_PARTIAL_SOURCES:.c=.o))
+ZLIB_PS4_LIBRARY := $(ZLIB_PS4_DIR)/libzlib.a
 CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 
-CFLAGS      := -x c++ -std=c++11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -O2 -Wall -Wextra -MMD -MP
+CFLAGS      := -x c++ -std=c++11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
@@ -30,6 +35,7 @@ HOST_ASSETS_TEST     := $(INTDIR)/android_assets_tests
 HOST_AASSET_TEST     := $(INTDIR)/android_aasset_compat_tests
 HOST_PROPERTY_COMPAT_TEST := $(INTDIR)/bionic_properties_compat_tests
 HOST_BIONIC_LOG_TEST := $(INTDIR)/bionic_log_compat_tests
+HOST_ZIP_TEST := $(INTDIR)/android_zip_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -41,7 +47,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -86,7 +92,10 @@ $(HOST_PROPERTY_COMPAT_TEST): src/bionic_properties_compat.c src/android_propert
 $(HOST_BIONIC_LOG_TEST): src/bionic_log_compat.c src/android_log.c tests/test_bionic_log_compat.c include/bionic_log_compat.h include/android_log.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/bionic_log_compat.c src/android_log.c tests/test_bionic_log_compat.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST)
+$(HOST_ZIP_TEST): src/android_zip.c tests/test_android_zip.c include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_zip.c tests/test_android_zip.c -lz -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
@@ -101,9 +110,19 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_AASSET_TEST)
 	./$(HOST_PROPERTY_COMPAT_TEST)
 	./$(HOST_BIONIC_LOG_TEST)
+	./$(HOST_ZIP_TEST)
 
-eboot.bin: $(OBJS)
-	ld.lld $(OBJS) -o $(INTDIR)/app.elf $(LDFLAGS)
+$(ZLIB_PS4_DIR):
+	mkdir -p $@
+
+$(ZLIB_PS4_DIR)/%.o: $(ZLIB_SOURCE_DIR)/source/%.c | $(ZLIB_PS4_DIR)
+	clang -x c -std=c11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -I$(ZLIB_SOURCE_DIR)/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -O2 -Wall -Wextra -o $@ $<
+
+$(ZLIB_PS4_LIBRARY): $(ZLIB_PS4_OBJECTS)
+	llvm-ar rcs $@ $^
+
+eboot.bin: $(OBJS) $(ZLIB_PS4_LIBRARY)
+	ld.lld $(OBJS) $(ZLIB_PS4_LIBRARY) -o $(INTDIR)/app.elf $(LDFLAGS)
 	$(BINDIR)/create-fself -in=$(INTDIR)/app.elf -out=$(INTDIR)/app.oelf --eboot "$@" --paid 0x3800000000000011
 
 sce_sys/param.sfo: Makefile

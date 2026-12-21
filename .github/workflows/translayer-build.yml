@@ -20,6 +20,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare zlib for host tests and PS4 DEFLATE support
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zlib1g-dev
+          mkdir -p translayer/build/zlib-source
+          curl --retry 3 --fail --location --silent --show-error \\
+            https://github.com/OpenOrbis/oosdk_libraries/archive/2603c9d0c7fafe1d3999b56dcc4ee53fb64e42aa.tar.gz \\
+            | tar -xz -C translayer/build/zlib-source --strip-components=1
+          test -f translayer/build/zlib-source/zlib_partial/include/zlib.h
+          test -f translayer/build/zlib-source/zlib_partial/source/inflate.c
+
       - name: Set up Go for packaging utilities
         uses: actions/setup-go@v5
         with:
@@ -29,7 +42,7 @@ jobs:
       - name: Generate package icon
         run: python3 translayer/tools/make_icon.py
 
-      - name: Test AArch64 decoder, IR, x86-64 JIT, Android ELF stager, control profiles, JNI registry, Android runtime lifecycle, AXML parser, manifest/runtime integration Android system properties Android logging Android asset file access and NDK AAsset and Bionic system-property and liblog compatibility
+      - name: Test AArch64 decoder, IR, x86-64 JIT, Android ELF stager, control profiles, JNI registry, Android runtime lifecycle, AXML parser, manifest/runtime integration Android system properties Android logging Android asset file access and NDK AAsset and Bionic system-property, liblog compatibility and streaming APK ZIP/DEFLATE reader
         run: make -C translayer test
 
       - name: Build Linux x86-64 packaging utilities
