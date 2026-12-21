@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 #define APEX_GUEST_CPU_CACHE_ENTRIES 32u
+#define APEX_GUEST_CPU_MAX_CALLOUTS 64u
 
 typedef enum {
     APEX_GUEST_CPU_OK = 0,
@@ -19,8 +20,26 @@ typedef enum {
     APEX_GUEST_CPU_ERR_FETCH = -1501,
     APEX_GUEST_CPU_ERR_UNSUPPORTED = -1502,
     APEX_GUEST_CPU_ERR_MEMORY = -1503,
-    APEX_GUEST_CPU_ERR_INTERNAL = -1504
+    APEX_GUEST_CPU_ERR_INTERNAL = -1504,
+    APEX_GUEST_CPU_ERR_CALLOUT = -1505,
+    APEX_GUEST_CPU_ERR_CALLOUT_LIMIT = -1506,
+    APEX_GUEST_CPU_ERR_CALLOUT_DUPLICATE = -1507
 } ApexGuestCpuStatus;
+
+typedef enum {
+    APEX_GUEST_CPU_CALLOUT_RETURN = 0,
+    APEX_GUEST_CPU_CALLOUT_BRANCH = 1,
+    APEX_GUEST_CPU_CALLOUT_ERROR = -1
+} ApexGuestCpuCalloutAction;
+
+typedef ApexGuestCpuCalloutAction (*ApexGuestCpuCalloutFn)(
+    A64CpuState *state, ApexGuestAddressSpace *space, void *context);
+
+typedef struct {
+    uint64_t guest_address;
+    ApexGuestCpuCalloutFn callback;
+    void *context;
+} ApexGuestCpuCallout;
 
 typedef struct {
     uint64_t guest_pc;
@@ -36,6 +55,7 @@ typedef struct {
     uint64_t instructions_executed;
     uint64_t blocks_executed;
     uint64_t jit_blocks_executed;
+    uint64_t callouts_executed;
     uint64_t cache_hits;
     uint64_t cache_misses;
     uint64_t last_block_pc;
@@ -57,6 +77,8 @@ typedef struct {
     A64JitAllocator allocator;
     ApexGuestCpuCacheEntry cache[APEX_GUEST_CPU_CACHE_ENTRIES];
     uint32_t next_victim;
+    uint32_t callout_count;
+    ApexGuestCpuCallout callouts[APEX_GUEST_CPU_MAX_CALLOUTS];
     uint64_t code_generation;
     uint64_t stop_pc;
     uint8_t initialized;
@@ -66,6 +88,12 @@ ApexGuestCpuStatus apex_guest_cpu_runner_init(
     ApexGuestCpuRunner *runner, ApexGuestAddressSpace *space,
     const A64CpuState *initial_state, uint64_t stop_pc);
 void apex_guest_cpu_runner_destroy(ApexGuestCpuRunner *runner);
+ApexGuestCpuStatus apex_guest_cpu_register_callout(
+    ApexGuestCpuRunner *runner, uint64_t guest_address,
+    ApexGuestCpuCalloutFn callback, void *context);
+ApexGuestCpuStatus apex_guest_cpu_unregister_callout(
+    ApexGuestCpuRunner *runner, uint64_t guest_address);
+void apex_guest_cpu_clear_callouts(ApexGuestCpuRunner *runner);
 ApexGuestCpuStatus apex_guest_cpu_run(
     ApexGuestCpuRunner *runner, uint64_t instruction_budget,
     ApexGuestCpuStats *out_stats);
