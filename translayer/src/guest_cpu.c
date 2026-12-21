@@ -48,7 +48,8 @@ static ApexGuestCpuCacheEntry *find_cached_block(
 
 static ApexGuestCpuStatus translate_and_cache_block(
     ApexGuestCpuRunner *runner, uint64_t guest_pc,
-    uint64_t remaining_budget, ApexGuestCpuCacheEntry **out_entry) {
+    uint64_t remaining_budget, ApexGuestCpuStats *stats,
+    ApexGuestCpuCacheEntry **out_entry) {
     uint8_t code[A64_MAX_BLOCK_OPS * 4u];
     size_t requested, fetched = 0u, code_size;
     uint64_t requested_instructions;
@@ -174,7 +175,7 @@ ApexGuestCpuStatus apex_guest_cpu_run(
         } else {
             ++stats->cache_misses;
             cache_status = translate_and_cache_block(
-                runner, current_pc, remaining, &entry);
+                runner, current_pc, remaining, stats, &entry);
             if (cache_status != APEX_GUEST_CPU_OK)
                 return cache_status;
         }
