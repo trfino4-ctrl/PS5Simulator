@@ -212,9 +212,9 @@ jobs:
               extracted=/tmp/translayer-pkg-files
               rm -rf "$extracted"
               "$tool" pkg_extract --verbose "$pkg" "$extracted"
-              test -s "$extracted/eboot.bin"
-              test -s "$extracted/assets/shaders/triangle.vert.sb"
-              test -s "$extracted/assets/shaders/triangle.frag.sb"
+              test -s "$extracted/uroot/eboot.bin"
+              test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
+              test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
               echo "PKG filesystem verified: eboot.bin and both GNM shader binaries are present."
             '
 
