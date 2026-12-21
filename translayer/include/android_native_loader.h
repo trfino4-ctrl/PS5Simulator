@@ -3,6 +3,7 @@
 
 #include "android_linker.h"
 #include "android_native_deps.h"
+#include "guest_memory.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -71,6 +72,12 @@ ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
     const char *staging_directory, const char *root_file_name,
     uint64_t guest_base, ApexAndroidNativeLoadMap *out_map);
 void apex_android_native_load_map_destroy(ApexAndroidNativeLoadMap *map);
+/* Map each PT_LOAD segment with ELF-derived R/W/X permissions. Mapping is
+ * transactional: on failure, every segment added by this call is removed. */
+ApexAndroidNativeLoadStatus apex_android_native_load_map_map_guest(
+    const ApexAndroidNativeLoadMap *map, ApexGuestAddressSpace *space);
+ApexAndroidNativeLoadStatus apex_android_native_load_map_unmap_guest(
+    const ApexAndroidNativeLoadMap *map, ApexGuestAddressSpace *space);
 const ApexAndroidLoadedNativeModule *apex_android_native_load_map_find(
     const ApexAndroidNativeLoadMap *map, const char *soname);
 const char *apex_android_native_load_status_string(
