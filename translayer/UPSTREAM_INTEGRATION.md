@@ -115,9 +115,11 @@ The project provides a PS4-specific OpenOrbis toolchain/CMake setup, runtime and
 
 ### Integration boundary
 
-This is source attachment only. The APEX project currently builds through its own Makefile and has its own allocator, guest memory model, linker flags, GNM renderer, and package pipeline. ps4-kit's CMake toolchain, CRT replacement, malloc/pthread/mmap wraps, heap and VideoOut WSI must not be enabled wholesale: they may conflict with APEX's existing runtime and guest-memory assumptions. The RADV patch series also downloads the Mesa 26.0.8 source separately during its build; the submodule does not itself contain a prebuilt PS4 Vulkan library.
+The APEX project keeps its existing Makefile, allocator, guest memory model, linker flags, GNM renderer, and package pipeline. ps4-kit's CMake toolchain, CRT replacement, malloc/pthread/mmap wraps and heap are deliberately not enabled wholesale because they can conflict with APEX's runtime and guest-memory assumptions. Only the RADV archives and VideoOut WSI are selected for the optional graphics link path.
 
-Before using any part of ps4-kit in APEX, compare the public APIs and linker symbols against the current APEX runtime, then select non-conflicting components. The initial submodule is intentionally not initialized by normal CI and is not compiled or linked into the PKG yet. Do not treat its presence as Vulkan or runtime support.
+A reproducible bootstrap entry point is now provided at `translayer/tools/build_ps4kit_backend.sh`. It uses the pinned submodule, builds libc++ 21 and the required libc overlay into `PSB/sysroot`, then builds the patched Mesa/RADV static archives. It requires an OpenOrbis SDK plus clang/LLVM 21, CMake, Ninja, glslangValidator and Python 3. Once built, APEX can opt into the backend with `make -C translayer PS4_KIT_MESA=1`; the default build remains on the existing GNM renderer until the optional path is validated.
+
+This is a build/link integration path, not yet a runtime graphics integration. The app does not yet initialize the guest Vulkan bridge with `ps4kit_vk_get_instance_proc_addr()`, and the bridge still lacks device/queue/memory/command/draw calls. Do not treat the optional link path as Android Vulkan support until the bridge is wired into the guest runtime and a PS4 hardware smoke test passes.
 
 
 ## Candidate 5: APEX guest Vulkan bootstrap bridge
