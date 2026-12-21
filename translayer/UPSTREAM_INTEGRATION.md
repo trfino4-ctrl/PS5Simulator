@@ -20,7 +20,7 @@ The existing `opengnm` and `opengnm-psbc` submodules remain the PS4 graphics fou
 
 - CI checks that all five submodules are at the exact commits above.
 - The normal APEX build does **not** compile ANGLE, ART Universal, or Bionic yet.
-- Vulkan-PS4 is not linked into the PKG yet; first integration must add its complete dependency/build target and a Vulkan smoke test.
+- CI now attempts to cross-compile the Orbis `libpsbc.orbis.a` and the Vulkan-PS4 static/shared libraries as an experimental backend. These libraries are not yet linked into the APEX executable or PKG; a guest Vulkan ABI bridge and smoke test are still required.
 - Do not silently substitute a floating upstream branch. Update pins deliberately and review the upstream diff/license changes.
 - Keep the existing renderer as a fallback until the new backend passes host and PS4 hardware acceptance.
 
