@@ -118,3 +118,18 @@ The project provides a PS4-specific OpenOrbis toolchain/CMake setup, runtime and
 This is source attachment only. The APEX project currently builds through its own Makefile and has its own allocator, guest memory model, linker flags, GNM renderer, and package pipeline. ps4-kit's CMake toolchain, CRT replacement, malloc/pthread/mmap wraps, heap and VideoOut WSI must not be enabled wholesale: they may conflict with APEX's existing runtime and guest-memory assumptions. The RADV patch series also downloads the Mesa 26.0.8 source separately during its build; the submodule does not itself contain a prebuilt PS4 Vulkan library.
 
 Before using any part of ps4-kit in APEX, compare the public APIs and linker symbols against the current APEX runtime, then select non-conflicting components. The initial submodule is intentionally not initialized by normal CI and is not compiled or linked into the PKG yet. Do not treat its presence as Vulkan or runtime support.
+
+
+## Candidate 5: APEX guest Vulkan bootstrap bridge
+
+- APEX-owned source: `translayer/include/android_vulkan_bridge.h` and `translayer/src/android_vulkan_bridge.c`.
+- Host test: `translayer/tests/test_android_vulkan_bridge.c`.
+- The bridge registers synthetic AArch64 callout addresses with the existing guest CPU runner and publishes matching `libvulkan.so` linker callouts. Guest function pointers are synthetic addresses, never raw PS4 host pointers.
+- Implemented bootstrap calls: `vkGetInstanceProcAddr`, `vkEnumerateInstanceVersion`, `vkEnumerateInstanceExtensionProperties`, `vkCreateInstance`, and `vkDestroyInstance`.
+- Guest strings and structures are copied through the bounded guest-memory API. Non-null allocation callbacks and non-null `pNext` chains are rejected until their ABI marshalling is implemented.
+
+### Current boundary
+
+This is the first guest-to-host Vulkan ABI layer, not a complete Vulkan implementation. It does not yet expose physical-device enumeration, device creation, queues, command buffers, buffers/images, memory allocation, synchronization, shader/pipeline creation, or draw submission. It is not yet initialized by the Android boot flow and is not yet connected to a linked RADV/VideoOut backend. The new host test covers callout registration, function-address lookup, API-version marshalling, instance creation marshalling, and instance destruction with a fake host Vulkan dispatcher.
+
+The next integration gate is to provide the bridge with the real `ps4kit::vk_get_instance_proc_addr()` entry point from the pinned ps4-kit backend, then extend the guest ABI in small, testable API groups. Do not mark Android Vulkan as supported until the RADV libraries and VideoOut WSI are linked into the APEX executable and a PS4 hardware smoke test passes.
