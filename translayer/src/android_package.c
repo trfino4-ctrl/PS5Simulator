@@ -417,13 +417,24 @@ static ApexPackageStatus inspect_nested_apk(ApexZipArchive *archive,
     ApexPackageStatus status;
     FILE *temporary = NULL;
     uint8_t buffer[ZIP_NESTED_APK_CHUNK_SIZE];
-    uint16_t flags = read_u16(central_header + 8);
-    uint16_t method = read_u16(central_header + 10);
-    uint32_t compressed_size = read_u32(central_header + 20);
-    uint32_t uncompressed_size = read_u32(central_header + 24);
-    ApexPackageInfo before = *info;
+    uint16_t flags;
+    uint16_t method;
+    uint32_t compressed_size;
+    uint32_t uncompressed_size;
+    ApexPackageInfo before;
     ApexPackageInfo nested_info;
     uint64_t written = 0u;
+
+    /* Validate pointers before dereferencing ZIP headers or the accumulator. */
+    if (archive == NULL || central_header == NULL ||
+        central_name == NULL || info == NULL)
+        return APEX_PACKAGE_ERR_ARGUMENT;
+
+    flags = read_u16(central_header + 8);
+    method = read_u16(central_header + 10);
+    compressed_size = read_u32(central_header + 20);
+    uncompressed_size = read_u32(central_header + 24);
+    before = *info;
 
     if ((flags & (UINT16_C(0x0001) | UINT16_C(0x0040) | UINT16_C(0x2000))) != 0u ||
         (method != 0u && method != 8u) ||
@@ -431,8 +442,6 @@ static ApexPackageStatus inspect_nested_apk(ApexZipArchive *archive,
         return APEX_PACKAGE_ERR_UNSUPPORTED;
     if ((uint64_t)uncompressed_size > ZIP_NESTED_APK_MAX_BYTES)
         return APEX_PACKAGE_ERR_LIMIT;
-    if (archive == NULL || central_name == NULL || info == NULL)
-        return APEX_PACKAGE_ERR_ARGUMENT;
 
     zip_status = apex_zip_entry_open(archive, central_name, &reader, &entry_info);
     if (zip_status != APEX_ZIP_OK) return map_zip_status(zip_status);
