@@ -150,6 +150,7 @@ static int g_video = -1;
 static void *g_video_mem = NULL;
 static off_t g_direct_offset = 0;
 static size_t g_direct_size = 0;
+static size_t g_frame_stride = 0;
 static int g_direct_allocated = 0;
 static char *g_buffers[BUFFER_COUNT] = {NULL, NULL};
 static int g_active_buffer = 0;
@@ -315,26 +316,50 @@ static void draw_card(int x, int y, int w, int h, Color fill, Color accent) {
     fill_rect(x, y + h - 2, w, 2, C_BORDER);
 }
 
+static void boot_log(const char *stage, int result) {
+    struct timeval now;
+    if (mkdir("/data/apex", 0777) != 0 && errno != EEXIST) return;
+    FILE *log = fopen("/data/apex/boot.log", "a");
+    if (!log) return;
+    if (gettimeofday(&now, NULL) == 0) {
+        fprintf(log, "%lld.%06ld %s result=%d\n",
+                (long long)now.tv_sec, (long)now.tv_usec,
+                stage ? stage : "unknown", result);
+    } else {
+        fprintf(log, "%s result=%d\n", stage ? stage : "unknown", result);
+    }
+    fclose(log);
+}
+
 static int init_graphics(void) {
     OrbisVideoOutBufferAttribute attr;
     int rc = 0;
 
     g_video = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
+    boot_log("video-open", g_video);
     if (g_video < 0) return -1;
 
-    size_t requested = BUFFER_COUNT * FRAME_BYTES;
-    g_direct_size = (requested + 0x1fffff) & ~(size_t)0x1fffff;
+    /*
+     * VideoOut buffers must each begin at a direct-memory aligned address.
+     * Aligning only the combined allocation leaves buffer 1 at FRAME_BYTES
+     * (8,294,400 bytes), which is not 2 MiB aligned. Keep an aligned stride
+     * between framebuffers while retaining SCREEN_W as the pixel pitch.
+     */
+    g_frame_stride = (FRAME_BYTES + 0x1fffff) & ~(size_t)0x1fffff;
+    g_direct_size = BUFFER_COUNT * g_frame_stride;
     rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(),
                                        g_direct_size, 0x200000, 3, &g_direct_offset);
+    boot_log("direct-memory-allocate", rc);
     if (rc < 0) return -2;
     g_direct_allocated = 1;
 
     rc = sceKernelMapDirectMemory(&g_video_mem, g_direct_size, 0x33, 0,
                                   g_direct_offset, 0x200000);
+    boot_log("direct-memory-map", rc);
     if (rc < 0) return -3;
 
     g_buffers[0] = (char *)g_video_mem;
-    g_buffers[1] = (char *)g_video_mem + FRAME_BYTES;
+    g_buffers[1] = (char *)g_video_mem + g_frame_stride;
 
     sceVideoOutSetBufferAttribute(&attr, ORBIS_VIDEO_OUT_PIXEL_FORMAT_A8B8G8R8_SRGB,
                                   ORBIS_VIDEO_OUT_TILING_MODE_LINEAR,
@@ -342,12 +367,18 @@ static int init_graphics(void) {
                                   SCREEN_W, SCREEN_H, SCREEN_W);
     rc = sceVideoOutRegisterBuffers(g_video, 0, (void **)g_buffers,
                                     BUFFER_COUNT, &attr);
+    boot_log("video-register-buffers", rc);
     if (rc != 0) return -4;
 
     rc = sceKernelCreateEqueue(&g_flip_queue, "apex_translayer_flip");
+    boot_log("flip-queue-create", rc);
     if (rc < 0) return -5;
-    if (sceVideoOutAddFlipEvent(g_flip_queue, g_video, NULL) < 0) return -6;
-    if (sceVideoOutSetFlipRate(g_video, 0) < 0) return -7;
+    rc = sceVideoOutAddFlipEvent(g_flip_queue, g_video, NULL);
+    boot_log("flip-event-add", rc);
+    if (rc < 0) return -6;
+    rc = sceVideoOutSetFlipRate(g_video, 0);
+    boot_log("video-flip-rate", rc);
+    if (rc < 0) return -7;
     return 0;
 }
 
@@ -1278,6 +1309,8 @@ static void move_selection(AppState *app, int delta) {
 
 int main(void) {
     AppState app;
+    (void)remove("/data/apex/boot.log");
+    boot_log("main-enter", 0);
     memset(&app, 0, sizeof(app));
     app.page = 0;
     { const uint8_t defaults[12] = {0,3,2,6,8,1,2,3,4,9,14,10}; memcpy(app.custom_button_map, defaults, sizeof(defaults)); }
@@ -1292,14 +1325,21 @@ int main(void) {
     memset(&user_params, 0, sizeof(user_params));
     user_params.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
     user_service_ready = (sceUserServiceInitialize(&user_params) == 0);
-    if (user_service_ready) sceUserServiceGetInitialUser(&user_id);
+    boot_log("user-service-init", user_service_ready ? 0 : -1);
+    if (user_service_ready) {
+        int user_rc = sceUserServiceGetInitialUser(&user_id);
+        boot_log("initial-user", user_rc);
+    }
 
     pad_ready = (scePadInit() == 0);
+    boot_log("pad-init", pad_ready ? 0 : -1);
     if (pad_ready && user_id >= 0)
         pad_handle = scePadOpen(user_id, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
 
     int graphics_rc = init_graphics();
+    boot_log("graphics-init", graphics_rc);
     if (graphics_rc != 0) {
+        boot_log("main-exit-graphics-failure", graphics_rc);
         printf("APEX TransLayer: video init failed (%d)\n", graphics_rc);
         shutdown_graphics();
         if (pad_handle >= 0) scePadClose(pad_handle);
@@ -1309,6 +1349,7 @@ int main(void) {
 
     /* Create and index /data/apks immediately when the emulator starts. */
     scan_packages(&app);
+    boot_log("initial-package-scan-count", app.package_count);
 
     uint32_t previous_buttons = 0;
     int64_t frame_id = 1;
@@ -1417,5 +1458,6 @@ int main(void) {
     shutdown_graphics();
     if (pad_handle >= 0) scePadClose(pad_handle);
     if (user_service_ready) sceUserServiceTerminate();
+    boot_log("main-exit", 0);
     return 0;
 }
