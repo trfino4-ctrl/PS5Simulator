@@ -106,6 +106,18 @@ static void test_adds_and_conditional_branch(void){
  CHECK(cpu.nzcv==UINT32_C(0x80000000),"SUBS sets N and clears C on borrow");
  CHECK(cpu.pc==UINT64_C(0xb00c),"B.MI takes the negative-result branch");
 }
+static void test_pc_relative_addresses_and_movn(void){
+ const uint32_t code[]={UINT32_C(0x10000100),UINT32_C(0xf0000001),
+                        UINT32_C(0x92824682)};
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ CHECK(translate_words(code,3,UINT64_C(0x12345008),&block)==A64_OK,
+       "ADR ADRP and MOVN encodings translate");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "ADR ADRP and MOVN execute");
+ CHECK(cpu.x[0]==UINT64_C(0x12345028),"ADR adds signed byte offset to PC");
+ CHECK(cpu.x[1]==UINT64_C(0x12348000),"ADRP uses page-aligned PC and page offset");
+ CHECK(cpu.x[2]==UINT64_C(0xffffffffffffedcb),"MOVN inverts the selected 16-bit lane");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -118,7 +130,8 @@ static void test_error_reporting(void){
 int main(void){
  test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
- test_adds_and_conditional_branch();test_error_reporting();
+ test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
+ test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
