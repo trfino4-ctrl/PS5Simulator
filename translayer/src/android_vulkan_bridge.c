@@ -48,7 +48,13 @@ enum {
     APEX_VK_CALLOUT_CMD_DRAW_INDEXED = 39,
     APEX_VK_CALLOUT_CMD_SET_VIEWPORT = 40,
     APEX_VK_CALLOUT_CMD_SET_SCISSOR = 41,
-    APEX_VK_CALLOUT_QUEUE_SUBMIT = 42
+    APEX_VK_CALLOUT_QUEUE_SUBMIT = 42,
+    APEX_VK_CALLOUT_CREATE_SHADER_MODULE = 43,
+    APEX_VK_CALLOUT_DESTROY_SHADER_MODULE = 44,
+    APEX_VK_CALLOUT_CREATE_DESCRIPTOR_SET_LAYOUT = 45,
+    APEX_VK_CALLOUT_DESTROY_DESCRIPTOR_SET_LAYOUT = 46,
+    APEX_VK_CALLOUT_CREATE_PIPELINE_LAYOUT = 47,
+    APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT = 48
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -81,7 +87,10 @@ static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
     "vkAllocateCommandBuffers", "vkFreeCommandBuffers",
     "vkBeginCommandBuffer", "vkEndCommandBuffer", "vkResetCommandBuffer",
     "vkCmdDraw", "vkCmdDrawIndexed", "vkCmdSetViewport",
-    "vkCmdSetScissor", "vkQueueSubmit"
+    "vkCmdSetScissor", "vkQueueSubmit",
+    "vkCreateShaderModule", "vkDestroyShaderModule",
+    "vkCreateDescriptorSetLayout", "vkDestroyDescriptorSetLayout",
+    "vkCreatePipelineLayout", "vkDestroyPipelineLayout"
 };
 
 static int read_guest_bytes(
@@ -1284,6 +1293,222 @@ static ApexGuestCpuCalloutAction callout_mapped_memory_ranges(
 }
 
 
+
+static ApexAndroidVulkanHandle *find_owned_handle(
+    ApexAndroidVulkanBridge *b, uint8_t kind, uint64_t guest, uint64_t owner) {
+    ApexAndroidVulkanHandle *e = find_guest_handle(b, kind, guest);
+    return e != NULL && e->owner_guest_handle == owner ? e : NULL;
+}
+
+static ApexGuestCpuCalloutAction callout_create_shader_module(
+    ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
+    VkShaderModuleCreateInfo gi, hi;
+    VkShaderModule host = VK_NULL_HANDLE;
+    uint32_t *code = NULL;
+    uint64_t dv = 0u, guest = 0u;
+    VkResult r;
+    PFN_vkCreateShaderModule fn = (PFN_vkCreateShaderModule)
+        resolve_host_function(b, b->instance, "vkCreateShaderModule");
+    if (fn == NULL || st->x[1] == 0u || st->x[2] != 0u || st->x[3] == 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !read_guest_bytes(sp, st->x[1], &gi, sizeof(gi)) ||
+        gi.sType != VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO ||
+        gi.pNext != NULL || gi.codeSize == 0u || (gi.codeSize & 3u) != 0u ||
+        gi.codeSize > 16u * 1024u * 1024u || gi.pCode == NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    code = (uint32_t *)malloc((size_t)gi.codeSize);
+    if (code == NULL) {
+        st->x[0] = (uint64_t)(int64_t)VK_ERROR_OUT_OF_HOST_MEMORY;
+        return APEX_GUEST_CPU_CALLOUT_RETURN;
+    }
+    if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pCode, code, (size_t)gi.codeSize)) {
+        free(code);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    hi = gi; hi.pNext = NULL; hi.pCode = code;
+    r = fn((VkDevice)(uintptr_t)dv, &hi, NULL, &host);
+    free(code);
+    if (r == VK_SUCCESS && !find_or_add_guest_handle(
+            b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE,
+            (uint64_t)(uintptr_t)host, st->x[0], &guest)) {
+        PFN_vkDestroyShaderModule destroy_fn = (PFN_vkDestroyShaderModule)
+            resolve_host_function(b, b->instance, "vkDestroyShaderModule");
+        if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if (!write_guest_bytes(sp, st->x[3], &guest, sizeof(guest))) {
+        if (r == VK_SUCCESS) {
+            PFN_vkDestroyShaderModule destroy_fn = (PFN_vkDestroyShaderModule)
+                resolve_host_function(b, b->instance, "vkDestroyShaderModule");
+            if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+            remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE, guest);
+        }
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0] = (uint64_t)(int64_t)r;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_destroy_shader_module(
+    ApexAndroidVulkanBridge *b, A64CpuState *st) {
+    uint64_t dv = 0u, hv = 0u;
+    PFN_vkDestroyShaderModule fn = (PFN_vkDestroyShaderModule)
+        resolve_host_function(b, b->instance, "vkDestroyShaderModule");
+    if (fn == NULL || st->x[2] != 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE, st->x[1], &hv) ||
+        find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE, st->x[1], st->x[0]) == NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv, (VkShaderModule)(uintptr_t)hv, NULL);
+    remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE, st->x[1]);
+    st->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_create_descriptor_set_layout(
+    ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
+    VkDescriptorSetLayoutCreateInfo gi, hi;
+    VkDescriptorSetLayoutBinding bindings[64];
+    VkDescriptorSetLayout host = VK_NULL_HANDLE;
+    uint64_t dv = 0u, guest = 0u;
+    VkResult r;
+    PFN_vkCreateDescriptorSetLayout fn = (PFN_vkCreateDescriptorSetLayout)
+        resolve_host_function(b, b->instance, "vkCreateDescriptorSetLayout");
+    if (fn == NULL || st->x[1] == 0u || st->x[2] != 0u || st->x[3] == 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !read_guest_bytes(sp, st->x[1], &gi, sizeof(gi)) ||
+        gi.sType != VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO ||
+        gi.pNext != NULL || gi.bindingCount > 64u ||
+        (gi.bindingCount != 0u && gi.pBindings == NULL))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    hi = gi; hi.pNext = NULL;
+    if (gi.bindingCount != 0u) {
+        if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pBindings, bindings,
+                (size_t)gi.bindingCount * sizeof(bindings[0])))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        hi.pBindings = bindings;
+    } else hi.pBindings = NULL;
+    r = fn((VkDevice)(uintptr_t)dv, &hi, NULL, &host);
+    if (r == VK_SUCCESS && !find_or_add_guest_handle(
+            b, APEX_ANDROID_VULKAN_HANDLE_DESCRIPTOR_SET_LAYOUT,
+            (uint64_t)(uintptr_t)host, st->x[0], &guest)) {
+        PFN_vkDestroyDescriptorSetLayout destroy_fn =
+            (PFN_vkDestroyDescriptorSetLayout)resolve_host_function(
+                b, b->instance, "vkDestroyDescriptorSetLayout");
+        if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if (!write_guest_bytes(sp, st->x[3], &guest, sizeof(guest))) {
+        if (r == VK_SUCCESS) {
+            PFN_vkDestroyDescriptorSetLayout destroy_fn =
+                (PFN_vkDestroyDescriptorSetLayout)resolve_host_function(
+                    b, b->instance, "vkDestroyDescriptorSetLayout");
+            if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+            remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_DESCRIPTOR_SET_LAYOUT, guest);
+        }
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0] = (uint64_t)(int64_t)r;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_destroy_descriptor_set_layout(
+    ApexAndroidVulkanBridge *b, A64CpuState *st) {
+    uint64_t dv = 0u, hv = 0u;
+    PFN_vkDestroyDescriptorSetLayout fn = (PFN_vkDestroyDescriptorSetLayout)
+        resolve_host_function(b, b->instance, "vkDestroyDescriptorSetLayout");
+    if (fn == NULL || st->x[2] != 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DESCRIPTOR_SET_LAYOUT, st->x[1], &hv) ||
+        find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_DESCRIPTOR_SET_LAYOUT, st->x[1], st->x[0]) == NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv, (VkDescriptorSetLayout)(uintptr_t)hv, NULL);
+    remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_DESCRIPTOR_SET_LAYOUT, st->x[1]);
+    st->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_create_pipeline_layout(
+    ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
+    VkPipelineLayoutCreateInfo gi, hi;
+    VkDescriptorSetLayoutBinding *unused = NULL;
+    VkDescriptorSetLayout guest_layouts[64], host_layouts[64];
+    VkPushConstantRange ranges[64];
+    VkPipelineLayout host = VK_NULL_HANDLE;
+    uint64_t dv = 0u, guest = 0u;
+    uint32_t i;
+    VkResult r;
+    PFN_vkCreatePipelineLayout fn = (PFN_vkCreatePipelineLayout)
+        resolve_host_function(b, b->instance, "vkCreatePipelineLayout");
+    (void)unused;
+    if (fn == NULL || st->x[1] == 0u || st->x[2] != 0u || st->x[3] == 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !read_guest_bytes(sp, st->x[1], &gi, sizeof(gi)) ||
+        gi.sType != VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO ||
+        gi.pNext != NULL || gi.setLayoutCount > 64u || gi.pushConstantRangeCount > 64u ||
+        (gi.setLayoutCount != 0u && gi.pSetLayouts == NULL) ||
+        (gi.pushConstantRangeCount != 0u && gi.pPushConstantRanges == NULL))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    hi = gi; hi.pNext = NULL;
+    if (gi.setLayoutCount != 0u) {
+        if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pSetLayouts, guest_layouts,
+                (size_t)gi.setLayoutCount * sizeof(guest_layouts[0])))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        for (i = 0u; i < gi.setLayoutCount; ++i) {
+            uint64_t hv = 0u;
+            if (!host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DESCRIPTOR_SET_LAYOUT,
+                    (uint64_t)(uintptr_t)guest_layouts[i], &hv) ||
+                find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_DESCRIPTOR_SET_LAYOUT,
+                    (uint64_t)(uintptr_t)guest_layouts[i], st->x[0]) == NULL)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            host_layouts[i] = (VkDescriptorSetLayout)(uintptr_t)hv;
+        }
+        hi.pSetLayouts = host_layouts;
+    } else hi.pSetLayouts = NULL;
+    if (gi.pushConstantRangeCount != 0u) {
+        if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pPushConstantRanges, ranges,
+                (size_t)gi.pushConstantRangeCount * sizeof(ranges[0])))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        hi.pPushConstantRanges = ranges;
+    } else hi.pPushConstantRanges = NULL;
+    r = fn((VkDevice)(uintptr_t)dv, &hi, NULL, &host);
+    if (r == VK_SUCCESS && !find_or_add_guest_handle(
+            b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT,
+            (uint64_t)(uintptr_t)host, st->x[0], &guest)) {
+        PFN_vkDestroyPipelineLayout destroy_fn = (PFN_vkDestroyPipelineLayout)
+            resolve_host_function(b, b->instance, "vkDestroyPipelineLayout");
+        if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if (!write_guest_bytes(sp, st->x[3], &guest, sizeof(guest))) {
+        if (r == VK_SUCCESS) {
+            PFN_vkDestroyPipelineLayout destroy_fn = (PFN_vkDestroyPipelineLayout)
+                resolve_host_function(b, b->instance, "vkDestroyPipelineLayout");
+            if (destroy_fn != NULL) destroy_fn((VkDevice)(uintptr_t)dv, host, NULL);
+            remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT, guest);
+        }
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0] = (uint64_t)(int64_t)r;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_destroy_pipeline_layout(
+    ApexAndroidVulkanBridge *b, A64CpuState *st) {
+    uint64_t dv = 0u, hv = 0u;
+    PFN_vkDestroyPipelineLayout fn = (PFN_vkDestroyPipelineLayout)
+        resolve_host_function(b, b->instance, "vkDestroyPipelineLayout");
+    if (fn == NULL || st->x[2] != 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT, st->x[1], &hv) ||
+        find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT, st->x[1], st->x[0]) == NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv, (VkPipelineLayout)(uintptr_t)hv, NULL);
+    remove_guest_handle(b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT, st->x[1]);
+    st->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction callout_create_buffer(
     ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
     VkBufferCreateInfo gi, hi; uint32_t qf[64]; VkBuffer host=VK_NULL_HANDLE;
@@ -1803,6 +2028,12 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
         case APEX_VK_CALLOUT_CMD_SET_VIEWPORT: return callout_cmd_dynamic_state(bridge,state,space,0);
         case APEX_VK_CALLOUT_CMD_SET_SCISSOR: return callout_cmd_dynamic_state(bridge,state,space,1);
         case APEX_VK_CALLOUT_QUEUE_SUBMIT: return callout_queue_submit(bridge,state,space);
+        case APEX_VK_CALLOUT_CREATE_SHADER_MODULE: return callout_create_shader_module(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_SHADER_MODULE: return callout_destroy_shader_module(bridge,state);
+        case APEX_VK_CALLOUT_CREATE_DESCRIPTOR_SET_LAYOUT: return callout_create_descriptor_set_layout(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_DESCRIPTOR_SET_LAYOUT: return callout_destroy_descriptor_set_layout(bridge,state);
+        case APEX_VK_CALLOUT_CREATE_PIPELINE_LAYOUT: return callout_create_pipeline_layout(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT: return callout_destroy_pipeline_layout(bridge,state);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }
