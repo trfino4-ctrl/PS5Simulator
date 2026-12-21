@@ -239,7 +239,7 @@ jobs:
               # The APEX runtime statically links the Vulkan backend. Build
               # only the archive; the optional shared object requires C++ ABI
               # shared libraries that are not shipped in this OpenOrbis image.
-              make -C "$VULKAN_DIR" -f Makefile.orbis libvulkan_ps4.a AR="$AR_BIN"
+              make -C "$VULKAN_DIR" -f Makefile.orbis -o libvulkan_ps4.so libvulkan_ps4.a AR="$AR_BIN"
               test -s "$VULKAN_DIR/libvulkan_ps4.a"
             '
 
