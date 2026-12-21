@@ -73,7 +73,7 @@ typedef struct {
  * The supported guest surface currently includes instance/device discovery,
  * device memory, buffers/images, command pools/buffers, basic draw and dynamic
  * state commands, queue submission, shader modules, descriptor-set layouts,
- * and pipeline layouts. Unsupported pNext chains and custom allocation
+ * pipeline layouts, graphics pipelines, and render passes. Unsupported pNext chains and custom allocation
  * callbacks are rejected; this is not yet a complete Vulkan implementation.
  */
 typedef struct ApexAndroidVulkanBridge {
