@@ -143,6 +143,26 @@ static void test_jit_routes_sparse_memory_to_checked_interpreter(void) {
     a64_jit_destroy(&code);
 }
 
+static void test_region_capacity_supports_multiple_native_libraries(void) {
+    ApexGuestAddressSpace space;
+    uint8_t backing[40];
+    unsigned i;
+    memset(backing, 0, sizeof(backing));
+    apex_guest_address_space_init(&space);
+    for (i = 0u; i < 40u; ++i) {
+        uint64_t address = UINT64_C(0x700000000) + (uint64_t)i * 0x1000u;
+        assert(apex_guest_address_space_map(&space, address, 1u,
+            &backing[i], APEX_GUEST_MEM_READ) == APEX_GUEST_MEMORY_OK);
+    }
+    assert(space.region_count == 40u);
+    assert(apex_guest_address_space_check(&space, UINT64_C(0x700000000) +
+        39u * 0x1000u, 1u, APEX_GUEST_MEM_READ) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_check(&space, UINT64_C(0x700000000) +
+        39u * 0x1000u, 1u, APEX_GUEST_MEM_WRITE) ==
+        APEX_GUEST_MEMORY_ERR_ACCESS);
+    apex_guest_address_space_reset(&space);
+}
+
 static void test_invalid_memory_bind_cannot_access_guest(void) {
     ApexGuestAddressSpace space;
     A64Memory memory;
@@ -167,6 +187,7 @@ int main(void) {
     test_interpreter_reads_and_writes_sparse_guest_memory();
     test_jit_routes_sparse_memory_to_checked_interpreter();
     test_invalid_memory_bind_cannot_access_guest();
+    test_region_capacity_supports_multiple_native_libraries();
     puts("Sparse guest memory and AArch64 integration: all tests passed");
     return 0;
 }
