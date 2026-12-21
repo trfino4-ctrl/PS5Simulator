@@ -141,10 +141,12 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   uint8_t size_code=(uint8_t)((insn>>30)&3u);
   uint8_t vector=(uint8_t)((insn>>26)&1u), opc=(uint8_t)((insn>>22)&3u);
   uint8_t option=(uint8_t)((insn>>13)&7u), scaled=(uint8_t)((insn>>12)&1u);
-  if (vector || opc>1 ||
+  if (vector || (opc>1 && (size_code==3 || (opc==3 && size_code==2))) ||
+      (opc<2 && (opc>1 || (option!=2 && option!=3 && option!=6 && option!=7))) ||
       (option!=2 && option!=3 && option!=6 && option!=7))
    return A64_ERR_UNSUPPORTED;
-  op->opcode=opc==1?A64_OP_LDR:A64_OP_STR;
+  op->opcode=opc==1?A64_OP_LDR:(opc==0?A64_OP_STR:A64_OP_LDR_SIGNED);
+  op->result_width=opc==2?64:(opc==3?32:0);
   op->width=(uint8_t)(1u<<size_code);
   op->rd=(uint8_t)(insn&31u);
   op->rn=(uint8_t)((insn>>5)&31u);
@@ -163,11 +165,12 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   uint32_t imm9=(insn>>12)&UINT32_C(0x1ff);
   int32_t signed_imm=(imm9&UINT32_C(0x100))
       ? (int32_t)imm9-512 : (int32_t)imm9;
-  if (vector || opc>1 || mode==2)
+  if (vector || (opc>1 && (size_code==3 || (opc==3 && size_code==2))) || mode==2)
    return A64_ERR_UNSUPPORTED;
   if (mode!=0 && rn!=31 && rn==rt)
    return A64_ERR_UNSUPPORTED;
-  op->opcode=opc==1?A64_OP_LDR:A64_OP_STR;
+  op->opcode=opc==1?A64_OP_LDR:(opc==0?A64_OP_STR:A64_OP_LDR_SIGNED);
+  op->result_width=opc==2?64:(opc==3?32:0);
   op->width=(uint8_t)(1u<<size_code); op->rd=rt; op->rn=rn;
   op->shift_type=mode==3?1:(mode==1?2:0);
   op->immediate=(uint64_t)(int64_t)signed_imm;
@@ -203,9 +206,10 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
  if ((insn & UINT32_C(0x3b000000))==UINT32_C(0x39000000)) {
   uint8_t vector=(uint8_t)((insn>>26)&1u);
   uint8_t size_code=(uint8_t)((insn>>30)&3u), opc=(uint8_t)((insn>>22)&3u);
-  if (vector || opc>1) return A64_ERR_UNSUPPORTED;
+  if (vector || (opc>1 && (size_code==3 || (opc==3 && size_code==2)))) return A64_ERR_UNSUPPORTED;
   op->width=(uint8_t)(1u<<size_code);
-  op->opcode=opc==1?A64_OP_LDR:A64_OP_STR;
+  op->opcode=opc==1?A64_OP_LDR:(opc==0?A64_OP_STR:A64_OP_LDR_SIGNED);
+  op->result_width=opc==2?64:(opc==3?32:0);
   op->rd=(uint8_t)(insn&31u); op->rn=(uint8_t)((insn>>5)&31u);
   op->shift_type=0;
   op->immediate=(uint64_t)((insn>>10)&0xfffu) << size_code;
