@@ -2,6 +2,11 @@
 
 APEX uses [OrbisWeb](https://github.com/iHaiDeeZ/OrbisWeb) as its first real PS4 browser engine instead of drawing a fake browser screen. The source is pinned as a Git submodule at commit `fe99bc0cc7aa9cd86466762413559357101c5888`.
 
+## Install the browser companion
+
+OrbisWeb is not built into the APEX PKG. Install the separate official OrbisWeb package before using the APEX BROWSER page. The current upstream release identified for this integration is [OrbisWeb v1.10](https://github.com/iHaiDeeZ/OrbisWeb/releases/tag/v1.10); install `OrbisWeb-v01.10.pkg` using GoldHEN's Package Installer. The package uses title ID `WISP00001`, which is the ID APEX launches.
+
+After installation, open APEX → BROWSER and press X. If launch fails, APEX records the exact system-service result in `/data/apex/boot.log` and shows the return code in the BROWSER page. OrbisWeb's own UI and network logs are in `/data/Wisp/logs/`.
 ## Current integration
 
 - The APEX sidebar has a **BROWSER** page. Press **X** to launch the OrbisWeb companion app (title ID `WISP00001`) through PS4 System Service.
