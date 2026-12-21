@@ -48,8 +48,7 @@ static ApexGuestCpuCacheEntry *find_cached_block(
 
 static ApexGuestCpuStatus translate_and_cache_block(
     ApexGuestCpuRunner *runner, uint64_t guest_pc,
-    uint64_t remaining_budget, ApexGuestCpuStats *stats,
-    ApexGuestCpuCacheEntry **out_entry) {
+    uint64_t remaining_budget, ApexGuestCpuCacheEntry **out_entry) {
     uint8_t code[A64_MAX_BLOCK_OPS * 4u];
     size_t requested, fetched = 0u, code_size;
     uint64_t requested_instructions;
@@ -112,9 +111,8 @@ static ApexGuestCpuStatus translate_and_cache_block(
         if (jit_status == A64_JIT_OK) entry->jit_ready = 1u;
     }
 
-    if (stats != NULL) ++stats->cache_misses;
     *out_entry = entry;
-    return APEX_GUEST_CPU_HALTED; /* Internal success sentinel for cache fill. */
+    return APEX_GUEST_CPU_OK;
 }
 
 ApexGuestCpuStatus apex_guest_cpu_runner_init(
@@ -131,7 +129,7 @@ ApexGuestCpuStatus apex_guest_cpu_runner_init(
     apex_guest_address_space_bind_a64(space, &runner->memory);
     a64_jit_native_allocator(&runner->allocator);
     runner->initialized = 1u;
-    return APEX_GUEST_CPU_HALTED; /* Initialized successfully. */
+    return APEX_GUEST_CPU_OK;
 }
 
 void apex_guest_cpu_runner_destroy(ApexGuestCpuRunner *runner) {
@@ -175,11 +173,9 @@ ApexGuestCpuStatus apex_guest_cpu_run(
             ++stats->cache_hits;
         } else {
             ++stats->cache_misses;
-            /* translate_and_cache_block updates cache_misses on insertion. */
-            --stats->cache_misses;
             cache_status = translate_and_cache_block(
-                runner, current_pc, remaining, stats, &entry);
-            if (cache_status != APEX_GUEST_CPU_HALTED)
+                runner, current_pc, remaining, &entry);
+            if (cache_status != APEX_GUEST_CPU_OK)
                 return cache_status;
         }
 
