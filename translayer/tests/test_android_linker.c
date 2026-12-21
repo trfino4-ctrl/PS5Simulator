@@ -137,8 +137,86 @@ static void test_loaded_module_registry_and_resolution(void) {
     CHECK(apex_android_linker_add_loaded(NULL,provider,sizeof(provider),&info)
           ==APEX_LINKER_ERR_ARGUMENT,"null registry is rejected");
 }
+static void test_virtual_callout_exports_and_dependency_provider(void) {
+    ApexAndroidLinker linker;
+    ApexElfSymbol imported;
+    ApexElfInfo consumer;
+    uint64_t address = 0u;
+    char missing[APEX_ELF_NAME_CAPACITY];
+
+    memset(&consumer, 0, sizeof(consumer));
+    strcpy(consumer.soname, "libgame.so");
+    consumer.needed_count = 1u;
+    strcpy(consumer.needed[0], "liblog.so");
+
+    apex_android_linker_reset(&linker);
+    CHECK(apex_android_linker_add_callout(&linker, "liblog.so",
+          "__android_log_write", "", UINT64_C(0x7f0000000100)) ==
+          APEX_LINKER_OK, "virtual liblog export is registered");
+    CHECK(apex_android_linker_add_callout(&linker, "liblog.so",
+          "__android_log_write", "", UINT64_C(0x7f0000000100)) ==
+          APEX_LINKER_ERR_CALLOUT_DUPLICATE,
+          "duplicate virtual export is rejected");
+    CHECK(apex_android_linker_has_provider(&linker, "liblog.so") == 1,
+          "virtual SONAME counts as an available dependency provider");
+    CHECK(apex_android_linker_has_provider(&linker, "libmissing.so") == 0,
+          "unknown virtual SONAME is not reported as available");
+
+    CHECK(apex_android_linker_check_dependencies(&linker, &consumer, missing,
+          sizeof(missing)) == APEX_LINKER_OK,
+          "DT_NEEDED is satisfied by a virtual Android provider");
+
+    memset(&imported, 0, sizeof(imported));
+    strcpy(imported.name, "__android_log_write");
+    imported.binding = 1u;
+    imported.type = 2u;
+    CHECK(apex_android_linker_resolve(&linker, &imported, &address) == 1,
+          "unversioned native import resolves to registered host callout");
+    CHECK(address == UINT64_C(0x7f0000000100),
+          "unversioned callout returns its guest trampoline address");
+
+    strcpy(imported.version_library, "libc.so");
+    address = 99u;
+    CHECK(apex_android_linker_resolve(&linker, &imported, &address) == 0,
+          "same symbol name from a different SONAME does not bind");
+    CHECK(address == 0u, "failed virtual lookup clears output address");
+
+    CHECK(apex_android_linker_add_callout(&linker, "libc.so", "memcpy",
+          "LIBC", UINT64_C(0x7f0000000200)) == APEX_LINKER_OK,
+          "versioned virtual libc export is registered");
+    memset(&imported, 0, sizeof(imported));
+    strcpy(imported.name, "memcpy");
+    strcpy(imported.version_name, "LIBC");
+    strcpy(imported.version_library, "libc.so");
+    imported.binding = 1u;
+    imported.type = 2u;
+    address = 0u;
+    CHECK(apex_android_linker_resolve(&linker, &imported, &address) == 1,
+          "matching versioned import resolves to virtual libc export");
+    CHECK(address == UINT64_C(0x7f0000000200),
+          "versioned virtual import returns the exact guest address");
+
+    strcpy(imported.version_name, "LIBC_999");
+    address = 99u;
+    CHECK(apex_android_linker_resolve(&linker, &imported, &address) == 0,
+          "unknown virtual symbol version does not bind");
+    CHECK(address == 0u, "failed version lookup clears output address");
+
+    strcpy(consumer.needed[0], "libmissing.so");
+    CHECK(apex_android_linker_check_dependencies(&linker, &consumer, missing,
+          sizeof(missing)) == APEX_LINKER_ERR_DEPENDENCY,
+          "missing virtual provider still fails DT_NEEDED check");
+    CHECK(strcmp(missing, "libmissing.so") == 0,
+          "virtual dependency failure reports the missing SONAME");
+
+    CHECK(apex_android_linker_add_callout(NULL, "liblog.so", "f", "",
+          UINT64_C(0x7f0000000300)) == APEX_LINKER_ERR_ARGUMENT,
+          "null linker is rejected for virtual callout registration");
+}
+
 int main(void) {
     test_loaded_module_registry_and_resolution();
+    test_virtual_callout_exports_and_dependency_provider();
     if(failures){fprintf(stderr,"%d linker test(s) failed\n",failures);return 1;}
     puts("Android loaded-module symbol linker: all tests passed");
     return 0;
