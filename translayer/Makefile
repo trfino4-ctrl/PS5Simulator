@@ -105,8 +105,8 @@ $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni
 $(HOST_RUNTIME_TEST): src/android_runtime.c src/android_jni.c src/android_manifest.c src/apex_controls.c tests/test_android_runtime.c include/android_runtime.h include/android_jni.h include/android_manifest.h include/apex_controls.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_runtime.c src/android_jni.c src/android_manifest.c src/apex_controls.c tests/test_android_runtime.c -o $@
 
-$(HOST_MANIFEST_TEST): src/android_manifest.c src/android_runtime.c src/android_jni.c tests/test_android_manifest.c include/android_manifest.h include/android_runtime.h include/android_jni.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_manifest.c src/android_runtime.c src/android_jni.c tests/test_android_manifest.c -o $@
+$(HOST_MANIFEST_TEST): src/android_manifest.c src/android_runtime.c src/android_jni.c src/apex_controls.c tests/test_android_manifest.c include/android_manifest.h include/android_runtime.h include/android_jni.h include/apex_controls.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_manifest.c src/android_runtime.c src/android_jni.c src/apex_controls.c tests/test_android_manifest.c -o $@
 
 $(HOST_PROPERTIES_TEST): src/android_properties.c tests/test_android_properties.c include/android_properties.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_properties.c tests/test_android_properties.c -o $@
