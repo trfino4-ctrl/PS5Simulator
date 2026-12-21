@@ -242,11 +242,7 @@ static ApexGuestCpuCalloutAction callout_get_instance_proc_addr(
     if (!read_guest_string(space, state->x[1], name, sizeof(name), 0))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     guest_address = apex_android_vulkan_bridge_get_proc_address(bridge, name);
-    if (guest_address == 0u &&
-        resolve_host_function(bridge, instance, name) != NULL) {
-        int id = callout_id_for_name(name);
-        if (id >= 0) guest_address = bridge->guest_addresses[(uint32_t)id];
-    }
+    (void)instance;
     state->x[0] = guest_address;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
