@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.26
+VERSION     := 0.7.27
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 RUNTIME_MODULE_DIR ?= $(TOOLCHAIN)/bin/data/modules
@@ -18,7 +18,7 @@ CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 
 CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -Igraphics/Vulkan-Headers/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
-LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -lSceSystemService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
+LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -lSceSystemService -lSceSysmodule -lSceFreeType -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
 # Optional ps4-kit RADV + VideoOut WSI backend. Build its toolchain and Mesa
 # archives with tools/build_ps4kit_backend.sh, then set PS4_KIT_MESA=1.
@@ -231,8 +231,8 @@ sce_sys/about/right.sprx: package-assets/right.sprx
 	test -s $<
 	cp $< $@
 
-pkg.gp4: eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb
-	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
+pkg.gp4: eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb assets/fonts/Gontserrat-Regular.ttf assets/fonts/OFL.txt
+	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb assets/fonts/Gontserrat-Regular.ttf assets/fonts/OFL.txt"
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BINDIR)/PkgTool.Core pkg_build $< .
@@ -240,4 +240,4 @@ $(CONTENT_ID).pkg: pkg.gp4
 pkg: $(CONTENT_ID).pkg
 
 clean:
-	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.spv assets/shaders/triangle.frag.spv assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(CONTENT_ID).pkg
+	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.spv assets/shaders/triangle.frag.spv assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb assets/fonts/Gontserrat-Regular.ttf assets/fonts/OFL.txt $(CONTENT_ID).pkg
