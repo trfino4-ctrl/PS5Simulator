@@ -307,7 +307,7 @@ jobs:
 
           path = pathlib.Path("translayer/build/app.oelf")
           data = path.read_bytes()
-          if data[:4] != b"\\x7fELF" or len(data) < 64:
+          if data[:4] != b"\x7fELF" or len(data) < 64:
               raise SystemExit(f"{path}: missing ELF64 header")
           if data[4] != 2 or data[5] != 1:
               raise SystemExit(f"{path}: expected ELF64 little-endian OELF")
