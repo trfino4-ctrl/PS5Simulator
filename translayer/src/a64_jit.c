@@ -339,8 +339,11 @@ static void emit_bitfield(CodeWriter *w, const A64IROp *op) {
         if (width64) emit_u8(w, 0x48);
         emit_u8(w, 0x21); emit_u8(w, 0xc8); /* bot & wmask & tmask */
         if (width64) emit_u8(w, 0x48);
-        emit_u8(w, 0xc1); emit_u8(w, 0xfa);
-        emit_u8(w, op->condition); /* asr source,imms */
+        emit_u8(w, 0xc1); emit_u8(w, 0xea);
+        emit_u8(w, op->condition); /* lsr source,imms */
+        emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 0x01); /* isolate src[imms] */
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0xf7); emit_u8(w, 0xda); /* negate to form all-zero/all-one sign fill */
         emit_movabs_rcx(w, ~op->immediate2);
         if (width64) emit_u8(w, 0x48);
         emit_u8(w, 0x21); emit_u8(w, 0xca); /* top & ~tmask */
