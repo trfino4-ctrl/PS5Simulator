@@ -118,6 +118,49 @@ static void test_pc_relative_addresses_and_movn(void){
  CHECK(cpu.x[1]==UINT64_C(0x12348000),"ADRP uses page-aligned PC and page offset");
  CHECK(cpu.x[2]==UINT64_C(0xffffffffffffedcb),"MOVN inverts the selected 16-bit lane");
 }
+static void put64(uint8_t *p,uint64_t value){
+ size_t i;for(i=0;i<8;++i)p[i]=(uint8_t)(value>>(i*8u));
+}
+static uint64_t get64(const uint8_t *p){
+ uint64_t value=0;size_t i;for(i=0;i<8;++i)value|=(uint64_t)p[i]<<(i*8u);
+ return value;
+}
+static void test_ldp_stp_pairs(void){
+ const uint32_t ldp_offset[]={UINT32_C(0xa9410440)};
+ const uint32_t stp_pre[]={UINT32_C(0xa9bf10a3)};
+ const uint32_t ldp_post_w[]={UINT32_C(0x28c11d06)};
+ A64Block block;A64CpuState cpu;uint8_t bytes[64];A64Memory memory;
+ memset(bytes,0,sizeof(bytes));
+ memory.data=bytes;memory.guest_base=UINT64_C(0x4000);memory.size=sizeof(bytes);
+ put64(bytes+16,UINT64_C(0x1122334455667788));
+ put64(bytes+24,UINT64_C(0x8877665544332211));
+ memset(&cpu,0,sizeof(cpu));cpu.x[2]=UINT64_C(0x4000);
+ CHECK(translate_words(ldp_offset,1,0x6000,&block)==A64_OK,"LDP X offset translates");
+ CHECK(block.ops[0].opcode==A64_OP_LDP && block.ops[0].width==8,
+       "LDP X pair metadata is preserved");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"LDP X offset executes");
+ CHECK(cpu.x[0]==UINT64_C(0x1122334455667788) &&
+       cpu.x[1]==UINT64_C(0x8877665544332211),"LDP X loads both registers");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[3]=UINT64_C(0xaabbccddeeff0011);
+ cpu.x[4]=UINT64_C(0x1020304050607080);cpu.x[5]=UINT64_C(0x4020);
+ CHECK(translate_words(stp_pre,1,0x6100,&block)==A64_OK,"STP X pre-index translates");
+ CHECK(block.ops[0].shift_type==1,"STP pre-index mode is recorded");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"STP X pre-index executes");
+ CHECK(cpu.x[5]==UINT64_C(0x4010),"STP pre-index writes back signed address");
+ CHECK(get64(bytes+16)==UINT64_C(0xaabbccddeeff0011) &&
+       get64(bytes+24)==UINT64_C(0x1020304050607080),"STP writes both values");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[8]=UINT64_C(0x4000);
+ put32(bytes,UINT32_C(0x12345678));put32(bytes+4,UINT32_C(0xabcdef01));
+ CHECK(translate_words(ldp_post_w,1,0x6200,&block)==A64_OK,"LDP W post-index translates");
+ CHECK(block.ops[0].shift_type==2 && block.ops[0].width==4,
+       "LDP W post-index metadata is preserved");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"LDP W post-index executes");
+ CHECK(cpu.x[6]==UINT64_C(0x12345678) && cpu.x[7]==UINT64_C(0xabcdef01),
+       "LDP W zero-extends both loaded registers");
+ CHECK(cpu.x[8]==UINT64_C(0x4008),"LDP post-index updates base after loading");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -131,7 +174,7 @@ int main(void){
  test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
- test_error_reporting();
+ test_ldp_stp_pairs();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
