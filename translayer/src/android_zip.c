@@ -148,8 +148,10 @@ static int safe_listing_name(const uint8_t *raw, size_t length,
             component = i + 1u;
         }
     }
-    if (component >= checked) return 0;
-    {
+    if (component > checked) return 0;
+    if (component == checked) {
+        if (!directory) return 0;
+    } else {
         size_t part = checked - component;
         if ((part == 1u && raw[component] == '.') ||
             (part == 2u && raw[component] == '.' &&
