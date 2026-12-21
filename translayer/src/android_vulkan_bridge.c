@@ -840,9 +840,36 @@ static ApexGuestCpuCalloutAction callout_destroy_device(
                                guest_device, &device_value))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     device = (VkDevice)(uintptr_t)device_value;
+    {
+        uint32_t i;
+        PFN_vkUnmapMemory unmap_function =
+            (PFN_vkUnmapMemory)resolve_host_function(
+                bridge, bridge->instance, "vkUnmapMemory");
+        for (i = 0u; i < APEX_ANDROID_VULKAN_MAX_HANDLES; ++i) {
+            ApexAndroidVulkanHandle *memory_entry = &bridge->handles[i];
+            if (memory_entry->active &&
+                memory_entry->kind == APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY &&
+                memory_entry->owner_guest_handle == guest_device &&
+                memory_entry->mapped_guest_base != 0u) {
+                if (unmap_function == NULL) return APEX_GUEST_CPU_CALLOUT_ERROR;
+                unmap_function(device,
+                    (VkDeviceMemory)(uintptr_t)memory_entry->host_handle);
+                if (apex_guest_address_space_unmap(
+                        bridge->runner->space,
+                        memory_entry->mapped_guest_base,
+                        (size_t)memory_entry->mapped_size) !=
+                    APEX_GUEST_MEMORY_OK)
+                    return APEX_GUEST_CPU_CALLOUT_ERROR;
+                memory_entry->mapped_guest_base = 0u;
+                memory_entry->mapped_size = 0u;
+            }
+        }
+    }
     function(device, NULL);
     remove_owned_guest_handles(
         bridge, APEX_ANDROID_VULKAN_HANDLE_QUEUE, guest_device);
+    remove_owned_guest_handles(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_device);
     remove_guest_handle(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE, guest_device);
     state->x[0] = 0u;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
@@ -1177,7 +1204,7 @@ static ApexGuestCpuCalloutAction callout_mapped_memory_ranges(
     uint32_t i, count;
     VkResult result;
     PFN_vkVoidFunction raw_function;
-    if (guest_count > 64u || state->x[2] == 0u ||
+    if (guest_count > 64u ||
         !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
                                state->x[0], &device_value))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
@@ -1186,7 +1213,8 @@ static ApexGuestCpuCalloutAction callout_mapped_memory_ranges(
         state->x[0] = (uint64_t)(int64_t)VK_SUCCESS;
         return APEX_GUEST_CPU_CALLOUT_RETURN;
     }
-    if (!read_guest_bytes(space, state->x[2], guest_ranges,
+    if (state->x[2] == 0u ||
+        !read_guest_bytes(space, state->x[2], guest_ranges,
                           (size_t)count * sizeof(guest_ranges[0])))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     for (i = 0u; i < count; ++i) {
@@ -1201,7 +1229,8 @@ static ApexGuestCpuCalloutAction callout_mapped_memory_ranges(
         entry = find_guest_handle(
             bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,
             (uint64_t)(uintptr_t)guest_ranges[i].memory);
-        if (entry == NULL || entry->owner_guest_handle != state->x[0])
+        if (entry == NULL || entry->owner_guest_handle != state->x[0] ||
+            entry->mapped_guest_base == 0u)
             return APEX_GUEST_CPU_CALLOUT_ERROR;
         host_ranges[i] = guest_ranges[i];
         host_ranges[i].pNext = NULL;
