@@ -17,6 +17,13 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
+## Included in milestone 0.7.23
+
+- Added bounded DEX `invoke-virtual`, `invoke-super`, `invoke-direct`, `invoke-static` and `invoke-interface` dispatch in both 35c and range forms.
+- Calls are routed through an explicit runtime callback with validated method indexes, argument registers and ordered 32-bit argument words; the interpreter does not fabricate Java method results.
+- Added strict immediate `move-result` / `move-result-object` consumption and negative tests for missing dispatchers.
+- This is an ART-facing method-dispatch boundary, not a complete ART class/object model, verifier, exception engine, framework bootstrap or application launcher.
+
 ## Included in milestone 0.7.22
 
 - Added complete in-memory validation for standard DEX headers, Adler-32 checksums and map-list consistency.
@@ -365,7 +372,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.7.21**
+Package version: **0.7.23**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 

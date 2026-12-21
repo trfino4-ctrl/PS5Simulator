@@ -126,6 +126,8 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute_code_item(
     config.registers = registers;
     config.register_count = register_count;
     config.instruction_budget = instruction_budget;
+    config.invoke_callback = NULL;
+    config.invoke_user_data = NULL;
     status = apex_android_dex_vm_execute(&config, &result);
     free(code_units);
     *out_result = result;
@@ -533,7 +535,7 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
             case 0x74u: case 0x75u: case 0x76u:
             case 0x77u: case 0x78u: {
                 uint16_t method_idx, register_word;
-                uint32_t argument_count, arguments[5];
+                uint32_t argument_count, arguments[255];
                 uint32_t i, return_value = 0u;
                 uint8_t return_is_void = 1u;
                 int range_form = opcode >= 0x74u;
