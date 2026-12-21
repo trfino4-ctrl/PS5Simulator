@@ -22,6 +22,44 @@ static void update_nzcv(A64CpuState *state, uint64_t left, uint64_t right,
   flags|=UINT32_C(1)<<28;
  state->nzcv=flags;
 }
+static void update_nz_only(A64CpuState *state, uint64_t result, uint8_t width) {
+ uint64_t masked=result&width_mask(width);
+ uint32_t flags=0;
+ if (masked&(UINT64_C(1)<<(width-1))) flags|=UINT32_C(1)<<31;
+ if (masked==0) flags|=UINT32_C(1)<<30;
+ state->nzcv=flags; /* Logical operations clear C and V. */
+}
+static int highest_set_bit(uint32_t value) {
+ int bit=-1;
+ while(value) { value>>=1; ++bit; }
+ return bit;
+}
+static int decode_logical_immediate(uint8_t n, uint8_t immr, uint8_t imms,
+                                    uint8_t width, uint64_t *out) {
+ uint32_t selector=((uint32_t)n<<6)|((uint32_t)(~imms)&UINT32_C(0x3f));
+ int len=highest_set_bit(selector);
+ uint32_t esize,levels,s,r;
+ uint64_t element,element_mask,rotated,value=0;
+ uint32_t position;
+ if (!out || (width!=32 && width!=64) || (width==32 && n!=0) ||
+     len<1 || len>6)
+  return 0;
+ esize=UINT32_C(1)<<(uint32_t)len;
+ if (esize>width) return 0;
+ levels=esize-1u;
+ s=(uint32_t)imms&levels;
+ r=(uint32_t)immr&levels;
+ if (s==levels) return 0; /* all-ones element is reserved */
+ element=(UINT64_C(1)<<(s+1u))-1u;
+ element_mask=esize==64?UINT64_MAX:((UINT64_C(1)<<esize)-1u);
+ rotated=r?((element>>r)|(element<<(esize-r))):element;
+ rotated&=element_mask;
+ for(position=0;position<width;position+=esize)
+  value|=rotated<<position;
+ *out=value&width_mask(width);
+ return 1;
+}
+
 static int condition_holds(uint32_t nzcv, uint8_t condition) {
  int n=(int)((nzcv>>31)&1u), z=(int)((nzcv>>30)&1u);
  int c=(int)((nzcv>>29)&1u), v=(int)((nzcv>>28)&1u);
@@ -116,6 +154,23 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   op->width=sf?64:32; op->rd=(uint8_t)(insn&31u);
   op->shift_amount=(uint8_t)(hw*16u);
   op->immediate=(uint64_t)((insn>>5)&0xffffu);
+  return A64_OK;
+ }
+
+ /* Logical-immediate AND/ORR/EOR/ANDS. Expand the ARM bitmask immediate. */
+ if ((insn & UINT32_C(0x1f800000)) == UINT32_C(0x12000000)) {
+  uint8_t sf=(uint8_t)(insn>>31), opc=(uint8_t)((insn>>29)&3u);
+  uint8_t n=(uint8_t)((insn>>22)&1u);
+  uint8_t immr=(uint8_t)((insn>>16)&63u), imms=(uint8_t)((insn>>10)&63u);
+  uint8_t width=sf?64:32;
+  op->opcode=opc==0?A64_OP_AND_IMM:
+             (opc==1?A64_OP_ORR_IMM:
+              (opc==2?A64_OP_EOR_IMM:A64_OP_ANDS_IMM));
+  op->width=width;
+  op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);
+  if (!decode_logical_immediate(n,immr,imms,width,&op->immediate))
+   return A64_ERR_UNSUPPORTED;
   return A64_OK;
  }
 
@@ -393,6 +448,19 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     write_gpr(state,op->rd,op->width,0,result);
     break;
    }
+   case A64_OP_AND_IMM:
+   case A64_OP_ORR_IMM:
+   case A64_OP_EOR_IMM:
+   case A64_OP_ANDS_IMM:
+    left=read_gpr(state,op->rn,op->width,0);
+    right=op->immediate&width_mask(op->width);
+    result=op->opcode==A64_OP_AND_IMM || op->opcode==A64_OP_ANDS_IMM
+           ? (left&right)
+           : (op->opcode==A64_OP_ORR_IMM?(left|right):(left^right));
+    if (op->opcode==A64_OP_ANDS_IMM)
+     update_nz_only(state,result,op->width);
+    write_gpr(state,op->rd,op->width,0,result);
+    break;
    case A64_OP_AND:
    case A64_OP_ORR:
    case A64_OP_EOR:
@@ -541,7 +609,8 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
-  "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED"
+  "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED",
+  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
