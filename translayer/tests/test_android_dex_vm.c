@@ -48,7 +48,7 @@ static void test_move_formats_and_const16(void) {
 
 static void test_conditional_branch_taken_and_not_taken(void) {
     const uint16_t code[] = {
-        UINT16_C(0x0012), /* const/4 v0, #0 */
+        UINT16_C(0x0000), /* nop: v0 is supplied by each test path */
         UINT16_C(0x0038), UINT16_C(0x0004), /* if-eqz v0, +4 -> pc 5 (skip fall-through block) */
         UINT16_C(0x1112), /* const/4 v1, #1 */
         UINT16_C(0x010f), /* return v1 */
