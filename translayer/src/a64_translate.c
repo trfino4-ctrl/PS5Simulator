@@ -60,6 +60,36 @@ static int decode_logical_immediate(uint8_t n, uint8_t immr, uint8_t imms,
  return 1;
 }
 
+static int decode_bitfield_masks(uint8_t n, uint8_t immr, uint8_t imms,
+                                  uint8_t width, uint64_t *wmask_out,
+                                  uint64_t *tmask_out) {
+ uint32_t selector=((uint32_t)n<<6)|((uint32_t)(~imms)&UINT32_C(0x3f));
+ int len=highest_set_bit(selector);
+ uint32_t esize,levels,s,r,diff,position;
+ uint64_t element_mask,welem,telem,wrot,wmask=0,tmask=0;
+ if (!wmask_out || !tmask_out || (width!=32 && width!=64) ||
+     (width==32 && n!=0) || len<1 || len>6)
+  return 0;
+ esize=UINT32_C(1)<<(uint32_t)len;
+ if (esize>width) return 0;
+ levels=esize-1u;
+ s=(uint32_t)imms&levels;
+ r=(uint32_t)immr&levels;
+ diff=(s-r)&levels;
+ element_mask=esize==64?UINT64_MAX:((UINT64_C(1)<<esize)-1u);
+ welem=s==levels?element_mask:((UINT64_C(1)<<(s+1u))-1u);
+ telem=diff==levels?element_mask:((UINT64_C(1)<<(diff+1u))-1u);
+ wrot=r?((welem>>r)|(welem<<(esize-r))):welem;
+ wrot&=element_mask;
+ for(position=0;position<width;position+=esize) {
+  wmask|=wrot<<position;
+  tmask|=telem<<position;
+ }
+ *wmask_out=wmask&width_mask(width);
+ *tmask_out=tmask&width_mask(width);
+ return 1;
+}
+
 static int condition_holds(uint32_t nzcv, uint8_t condition) {
  int n=(int)((nzcv>>31)&1u), z=(int)((nzcv>>30)&1u);
  int c=(int)((nzcv>>29)&1u), v=(int)((nzcv>>28)&1u);
@@ -154,6 +184,27 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   op->width=sf?64:32; op->rd=(uint8_t)(insn&31u);
   op->shift_amount=(uint8_t)(hw*16u);
   op->immediate=(uint64_t)((insn>>5)&0xffffu);
+  return A64_OK;
+ }
+
+ /* Bitfield immediate SBFM/BFM/UBFM (including LSL/LSR/ASR aliases). */
+ if ((insn & UINT32_C(0x1f800000)) == UINT32_C(0x13000000)) {
+  uint8_t sf=(uint8_t)(insn>>31), opc=(uint8_t)((insn>>29)&3u);
+  uint8_t n=(uint8_t)((insn>>22)&1u);
+  uint8_t immr=(uint8_t)((insn>>16)&63u), imms=(uint8_t)((insn>>10)&63u);
+  uint8_t width=sf?64:32;
+  uint64_t wmask,tmask;
+  if (opc==3 || n!=sf ||
+      !decode_bitfield_masks(n,immr,imms,width,&wmask,&tmask))
+   return A64_ERR_UNSUPPORTED;
+  op->opcode=opc==0?A64_OP_SBFM:(opc==1?A64_OP_BFM:A64_OP_UBFM);
+  op->width=width;
+  op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);
+  op->shift_amount=(uint8_t)(immr&(width-1u));
+  op->condition=(uint8_t)(imms&(width-1u));
+  op->immediate=wmask;
+  op->immediate2=tmask;
   return A64_OK;
  }
 
@@ -448,6 +499,25 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     write_gpr(state,op->rd,op->width,0,result);
     break;
    }
+   case A64_OP_SBFM:
+   case A64_OP_BFM:
+   case A64_OP_UBFM: {
+    uint64_t source=read_gpr(state,op->rn,op->width,0);
+    uint8_t rotate=op->shift_amount;
+    uint64_t rotated=rotate?((source>>rotate)|(source<<(op->width-rotate))):source;
+    rotated&=width_mask(op->width);
+    if (op->opcode==A64_OP_UBFM) {
+     result=rotated&op->immediate2;
+    } else if (op->opcode==A64_OP_SBFM) {
+     uint64_t top=((source>>op->condition)&1u)?width_mask(op->width):0;
+     result=(top&~op->immediate2)|(rotated&op->immediate2);
+    } else {
+     left=read_gpr(state,op->rd,op->width,0);
+     result=(left&~op->immediate)|(rotated&op->immediate);
+    }
+    write_gpr(state,op->rd,op->width,0,result);
+    break;
+   }
    case A64_OP_AND_IMM:
    case A64_OP_ORR_IMM:
    case A64_OP_EOR_IMM:
@@ -610,7 +680,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
   "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED",
-  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM"
+  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
