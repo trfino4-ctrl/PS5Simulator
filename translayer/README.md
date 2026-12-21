@@ -17,6 +17,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
+## Included in milestone 0.7.25 — APEX visual shell and APK artwork
+
+- Redesigned the HOME screen, MY GAMES library, BROWSER hub and SETTINGS panels with the dark APEX card layout and purple/teal accents.
+- Game cards start with a neutral APK badge; APEX does not invent or download game-cover art.
+- APEX checks common launcher PNG names inside an APK (such as `ic_launcher.png`, `app_icon.png`, and `launcher_icon.png`) and displays a 64×64 scaled icon when found.
+- APKs using only adaptive-icon XML, vector XML, WebP, or unusual resource names still show the neutral badge; full Android resource-table icon resolution is not included yet.
+- The WebKit browser remains a separately launched OrbisWeb companion app; the BROWSER page is its APEX launch and download-routing hub, not an embedded web renderer.
+
 ## Included in milestone 0.7.24 — browser handoff
 
 - Added a BROWSER page to the PS4 UI. Pressing X asks System Service to launch the OrbisWeb companion app (title ID `WISP00001`).
