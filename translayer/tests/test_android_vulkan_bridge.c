@@ -196,6 +196,10 @@ static VkResult VKAPI_CALL fake_create_graphics_pipelines(
     assert(infos[0].pStages[0].stage==VK_SHADER_STAGE_VERTEX_BIT);
     assert(infos[0].pStages[0].module==TEST_SHADER_MODULE);
     assert(strcmp(infos[0].pStages[0].pName,"main")==0);
+    assert(infos[0].pStages[0].pSpecializationInfo != NULL);
+    assert(infos[0].pStages[0].pSpecializationInfo->mapEntryCount == 1u);
+    assert(infos[0].pStages[0].pSpecializationInfo->pMapEntries[0].constantID == 3u);
+    assert(*(const uint32_t *)infos[0].pStages[0].pSpecializationInfo->pData == 42u);
     assert(infos[0].layout==TEST_PIPELINE_LAYOUT);
     assert(infos[0].renderPass==TEST_RENDER_PASS);
     assert(infos[0].pVertexInputState && infos[0].pVertexInputState->vertexBindingDescriptionCount==1u);
@@ -1106,6 +1110,9 @@ int main(void) {
     {
         VkGraphicsPipelineCreateInfo graphics_info;
         VkPipelineShaderStageCreateInfo stage_info;
+        VkSpecializationInfo specialization_info;
+        VkSpecializationMapEntry specialization_entry;
+        uint32_t specialization_value = 42u;
         VkPipelineVertexInputStateCreateInfo vertex_state;
         VkVertexInputBindingDescription vertex_binding;
         VkVertexInputAttributeDescription vertex_attribute;
@@ -1146,6 +1153,16 @@ int main(void) {
         stage_info.stage=VK_SHADER_STAGE_VERTEX_BIT;
         stage_info.module=(VkShaderModule)(uintptr_t)shader_guest;
         stage_info.pName=(const char *)(uintptr_t)stage_name_addr;
+        memset(&specialization_info,0,sizeof(specialization_info));
+        specialization_entry.constantID=3u; specialization_entry.offset=0u; specialization_entry.size=sizeof(specialization_value);
+        specialization_info.mapEntryCount=1u;
+        specialization_info.pMapEntries=(const VkSpecializationMapEntry *)(uintptr_t)(TEST_GUEST_BASE+0x2A00u);
+        specialization_info.dataSize=sizeof(specialization_value);
+        specialization_info.pData=(const void *)(uintptr_t)(TEST_GUEST_BASE+0x2A40u);
+        stage_info.pSpecializationInfo=(const VkSpecializationInfo *)(uintptr_t)(TEST_GUEST_BASE+0x2A80u);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2A00u,&specialization_entry,sizeof(specialization_entry))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2A40u,&specialization_value,sizeof(specialization_value))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,TEST_GUEST_BASE+0x2A80u,&specialization_info,sizeof(specialization_info))==APEX_GUEST_MEMORY_OK);
         memset(&graphics_info,0,sizeof(graphics_info));
         graphics_info.sType=VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
         graphics_info.stageCount=1u;
