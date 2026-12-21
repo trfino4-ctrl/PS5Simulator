@@ -20,6 +20,8 @@ static int g_cmd_draw_called;
 static int g_cmd_draw_indexed_called;
 static int g_cmd_viewport_called;
 static int g_cmd_scissor_called;
+static int g_cmd_bind_pipeline_called;
+static const VkPipeline TEST_PIPELINE = (VkPipeline)(uintptr_t)UINT64_C(0xDADA);
 static int g_queue_submit_called;
 static int g_shader_module_created;
 static int g_descriptor_layout_created;
@@ -296,6 +298,14 @@ static void VKAPI_CALL fake_cmd_set_scissor(
     assert(command==TEST_COMMAND_BUFFER&&first==0u&&count==1u&&rects);
     assert(rects[0].extent.width==64u&&rects[0].extent.height==64u);
     ++g_cmd_scissor_called;}
+static void VKAPI_CALL fake_cmd_bind_pipeline(
+    VkCommandBuffer command, VkPipelineBindPoint bind_point, VkPipeline pipeline) {
+    assert(command == TEST_COMMAND_BUFFER);
+    assert(bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS);
+    assert(pipeline == TEST_PIPELINE);
+    ++g_cmd_bind_pipeline_called;
+}
+
 static VkResult VKAPI_CALL fake_queue_submit(
     VkQueue queue,uint32_t count,const VkSubmitInfo *submits,VkFence fence){
     assert(queue==TEST_QUEUE&&count==1u&&submits&&fence==VK_NULL_HANDLE);
@@ -390,6 +400,7 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
     if (strcmp(name, "vkCmdSetViewport") == 0) return (PFN_vkVoidFunction)fake_cmd_set_viewport;
     if (strcmp(name, "vkCmdSetScissor") == 0) return (PFN_vkVoidFunction)fake_cmd_set_scissor;
     if (strcmp(name, "vkQueueSubmit") == 0) return (PFN_vkVoidFunction)fake_queue_submit;
+    if (strcmp(name, "vkCmdBindPipeline") == 0) return (PFN_vkVoidFunction)fake_cmd_bind_pipeline;
     if (strcmp(name, "vkCreateShaderModule") == 0) return (PFN_vkVoidFunction)fake_create_shader_module;
     if (strcmp(name, "vkDestroyShaderModule") == 0) return (PFN_vkVoidFunction)fake_destroy_shader_module;
     if (strcmp(name, "vkCreateDescriptorSetLayout") == 0) return (PFN_vkVoidFunction)fake_create_descriptor_set_layout;
@@ -780,6 +791,26 @@ int main(void) {
     g_cmd_scissor_called=0;
     run_callout4(&runner,bridge.guest_addresses[41],(uint64_t)(uintptr_t)command_buffer,0u,1u,scissor_address);
     assert(runner.state.x[0]==0u&&g_cmd_scissor_called==1);
+    /* Pipeline binding resolves both opaque handles and enforces device ownership. */
+    {
+        uint32_t slot;
+        uint64_t pipeline_guest = UINT64_C(0xA000000000001234);
+        for (slot = 0u; slot < APEX_ANDROID_VULKAN_MAX_HANDLES; ++slot)
+            if (!bridge.handles[slot].active) break;
+        assert(slot < APEX_ANDROID_VULKAN_MAX_HANDLES);
+        bridge.handles[slot].guest_handle = pipeline_guest;
+        bridge.handles[slot].host_handle = (uint64_t)(uintptr_t)TEST_PIPELINE;
+        bridge.handles[slot].owner_guest_handle = (uint64_t)(uintptr_t)device;
+        bridge.handles[slot].kind = APEX_ANDROID_VULKAN_HANDLE_PIPELINE;
+        bridge.handles[slot].active = 1u;
+        g_cmd_bind_pipeline_called = 0;
+        run_callout4(&runner, bridge.guest_addresses[49],
+            (uint64_t)(uintptr_t)command_buffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_guest, 0u);
+        assert(runner.state.x[0] == 0u && g_cmd_bind_pipeline_called == 1);
+        memset(&bridge.handles[slot], 0, sizeof(bridge.handles[slot]));
+    }
+
     g_cmd_draw_called=0;
     run_callout6(&runner,bridge.guest_addresses[38],(uint64_t)(uintptr_t)command_buffer,3u,1u,0u,0u,0u);
     assert(runner.state.x[0]==0u&&g_cmd_draw_called==1);
