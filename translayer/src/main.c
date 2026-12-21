@@ -22,6 +22,7 @@ typedef unsigned int u_int;
 #include "android_elf.h"
 #include "android_package.h"
 #include "android_runtime.h"
+#include "graphics_gnm.h"
 
 /*
  * APEX TransLayer - PS4 native front-end and APK/XAPK inventory milestone.
@@ -38,7 +39,7 @@ typedef unsigned int u_int;
 #define MAX_PATH_LEN 384
 #define MAX_NAME_LEN 112
 #define MAX_VISIBLE 8
-#define PAGE_COUNT 5
+#define PAGE_COUNT 6
 
 typedef struct { uint8_t r, g, b; } Color;
 typedef struct {
@@ -74,6 +75,10 @@ typedef struct {
     int jit_test_done;
     int jit_test_ok;
     int jit_test_result;
+    int gpu_test_done;
+    int gpu_test_ok;
+    int gpu_test_result;
+    uint32_t gpu_command_bytes;
     char scan_message[72];
     PackageInfo packages[MAX_PACKAGES];
     ApexAndroidRuntime selected_runtime;
@@ -498,7 +503,7 @@ static void draw_header(int controller_connected) {
 }
 
 static void draw_sidebar(const AppState *app) {
-    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB"};
+    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB"};
     fill_rect(36, 142, 286, 884, C_PANEL);
     fill_rect(36, 142, 3, 884, C_ACCENT);
     draw_text("WORKSPACE", 64, 174, 2, C_MUTED);
@@ -741,7 +746,7 @@ static void draw_settings(int controller_connected) {
     draw_text("COPY APK / XAPK FILES TO ONE OF THESE", 1158, 566, 2, C_MUTED);
     draw_text("FOLDERS, THEN PRESS TRIANGLE TO RESCAN.", 1158, 602, 2, C_MUTED);
     draw_text("AARCH64 IR CORE: AVAILABLE", 1158, 710, 2, C_GREEN);
-    draw_text("GRAPHICS / ANDROID API BRIDGES: PLANNED", 1158, 756, 2, C_YELLOW);
+    draw_text("GNM GPU SUBMIT TEST: AVAILABLE", 1158, 756, 2, C_GREEN);
 }
 
 
@@ -813,9 +818,9 @@ static void draw_cpu_lab(const AppState *app) {
     draw_text("NATIVE X86-64 JIT: IMPLEMENTED", 1134, 488, 2, C_GREEN);
     draw_text("RW CODE BUFFER THEN RX SEAL (W^X)", 1134, 550, 1, C_WHITE);
     draw_text("ELF64 ARM64 INSPECT + PT_LOAD STAGER: BUILT", 1134, 598, 1, C_GREEN);
-    draw_text("R_AARCH64_RELATIVE RELA ONLY; SYMBOLS REJECTED", 1134, 642, 1, C_YELLOW);
-    draw_text("BIONIC / JNI / DYNAMIC LINKER: NOT IMPLEMENTED", 1134, 686, 1, C_YELLOW);
-    draw_text("VULKAN / OPENGL ES / AUDIO: NOT IMPLEMENTED", 1134, 730, 1, C_YELLOW);
+    draw_text("MULTI-MODULE ELF / RELOCATION: PARTIAL", 1134, 642, 1, C_YELLOW);
+    draw_text("GUEST BIONIC / JNI ABI: STILL INCOMPLETE", 1134, 686, 1, C_YELLOW);
+    draw_text("ANDROID VULKAN / OPENGL ES: NOT CONNECTED", 1134, 730, 1, C_YELLOW);
     
     if (!app->jit_test_done) {
         draw_text("PRESS X TO RUN NATIVE JIT SELF-TEST", 1134, 786, 1, C_ACCENT);
@@ -834,6 +839,63 @@ static void draw_cpu_lab(const AppState *app) {
               410, 950, 1, C_MUTED);
 }
 
+
+static void run_gnm_gpu_smoke(AppState *app) {
+    ApexGnmStatus status;
+
+    if (!app || app->gpu_test_done) return;
+    app->gpu_test_done = 1;
+    app->gpu_test_ok = 0;
+    app->gpu_test_result = APEX_GNM_ERR_ARGUMENT;
+    app->gpu_command_bytes = 0;
+
+    status = apex_gnm_run_submission_smoke(&app->gpu_command_bytes);
+    app->gpu_test_result = (int)status;
+    app->gpu_test_ok = (status == APEX_GNM_OK);
+}
+
+static void draw_gpu_lab(const AppState *app) {
+    draw_text("GPU LAB", 376, 154, 3, C_WHITE);
+    draw_text("DIRECT PS4 GNM COMMAND SUBMISSION BRING-UP", 378, 200, 2, C_MUTED);
+
+    draw_card(376, 248, 1480, 174, C_PANEL, C_GREEN);
+    draw_text("OPEN GNM ORBIS BACKEND: PINNED AND LINKED", 414, 286, 2, C_GREEN);
+    draw_text("REAL GNM DRIVER SUBMISSION PATH IS NOW TESTABLE", 414, 338, 2, C_WHITE);
+    draw_text("THIS TEST DOES NOT CLAIM ANDROID GAME GRAPHICS SUPPORT", 414, 374, 1, C_YELLOW);
+
+    draw_card(376, 454, 700, 390, C_PANEL, C_ACCENT);
+    draw_text("GPU COMMAND TEST SEQUENCE", 410, 488, 2, C_WHITE);
+    draw_text("1  ALLOCATE GARLIC DIRECT MEMORY", 410, 550, 1, C_ACCENT);
+    draw_text("2  BUILD A GNM DRAW COMMAND BUFFER", 410, 598, 1, C_ACCENT);
+    draw_text("3  EMIT DEFAULT STATE + ZERO DRAW", 410, 646, 1, C_ACCENT);
+    draw_text("4  SUBMIT + WAIT FOR EOP MARKER", 410, 694, 1, C_ACCENT);
+    draw_text("BOUNDED WAIT; GPU MEMORY IS RELEASED", 410, 768, 1, C_MUTED);
+
+    draw_card(1100, 454, 756, 390, C_PANEL, C_PURPLE);
+    draw_text("HARDWARE RESULT", 1134, 488, 2, C_WHITE);
+    if (!app->gpu_test_done) {
+        draw_text("NOT RUN", 1134, 550, 3, C_YELLOW);
+        draw_text("PRESS X TO RUN GPU SUBMISSION TEST", 1134, 640, 1, C_ACCENT);
+    } else if (app->gpu_test_ok) {
+        draw_text("GNM SUBMIT + EOP: PASSED", 1134, 550, 2, C_GREEN);
+        char bytes_text[48];
+        snprintf(bytes_text, sizeof(bytes_text), "COMMAND BYTES: %u", app->gpu_command_bytes);
+        draw_text(bytes_text, 1134, 606, 2, C_WHITE);
+    } else {
+        char status_text[48];
+        snprintf(status_text, sizeof(status_text), "GPU TEST ERROR: %d", app->gpu_test_result);
+        draw_text(status_text, 1134, 550, 2, C_RED);
+        draw_text(apex_gnm_status_string((ApexGnmStatus)app->gpu_test_result),
+                  1134, 606, 1, C_MUTED);
+    }
+
+    draw_card(376, 874, 1480, 108, C_PANEL, C_YELLOW);
+    draw_text("ZERO-COUNT DRAW ONLY: THIS DOES NOT RENDER PIXELS OR CREATE A GAME PIPELINE.",
+              410, 912, 1, C_WHITE);
+    draw_text("NEXT GRAPHICS STEP: RENDER TARGETS, SHADERS, DRAW AND PRESENT.",
+              410, 950, 1, C_MUTED);
+}
+
 static void render(const AppState *app, int controller_connected) {
     clear_screen(C_BG);
     draw_header(controller_connected);
@@ -842,7 +904,8 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 1) draw_library(app);
     else if (app->page == 2) draw_analyzer(app);
     else if (app->page == 3) draw_settings(controller_connected);
-    else draw_cpu_lab(app);
+    else if (app->page == 4) draw_cpu_lab(app);
+    else draw_gpu_lab(app);
     draw_footer();
 }
 
@@ -940,6 +1003,7 @@ int main(void) {
             else if (app.page == 1 && app.package_count > 0) app.page = 2;
             else if (app.page == 2) app.page = 1;
             else if (app.page == 4) run_jit_self_test(&app);
+            else if (app.page == 5) run_gnm_gpu_smoke(&app);
         }
 
         render(&app, connected);

@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.11
+VERSION     := 0.7.12
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -16,8 +16,8 @@ ZLIB_PS4_OBJECT := $(ZLIB_PS4_DIR)/zlib_combined.o
 CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 
-CFLAGS      := -x c++ -std=c++11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
-LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService $(TOOLCHAIN)/lib/crt1.o
+CFLAGS      := -x c++ -std=c++11 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
+LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
 HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude
@@ -55,7 +55,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)

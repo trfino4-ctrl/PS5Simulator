@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Prepare zlib for host tests and PS4 DEFLATE support
         shell: bash
@@ -43,6 +45,22 @@ jobs:
 
       - name: Test AArch64 decoder, IR, x86-64 JIT, Android ELF stager, control profiles, JNI registry, Android runtime lifecycle, AXML parser, manifest/runtime integration Android system properties Android logging Android asset file access and NDK AAsset and Bionic system-property, liblog compatibility and streaming APK ZIP/DEFLATE reader
         run: make -C translayer test
+
+      - name: Build OpenGNM PS4 command backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \\
+            --user root \\
+            -w /workspace \\
+            -v "$GITHUB_WORKSPACE/translayer:/workspace" \\
+            openorbisofficial/toolchain:latest \\
+            bash -euo pipefail -c '
+              test -f graphics/opengnm/config.orbis.mak
+              cp graphics/opengnm/config.orbis.mak graphics/opengnm/config.mak
+              make -C graphics/opengnm -j2
+              test -s graphics/opengnm/libopengnm.a
+            '
 
       - name: Build Linux x86-64 packaging utilities
         shell: bash

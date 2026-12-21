@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.11 foundation. The APK native-library dependency planner, multi-module ELF loader, sparse guest-memory mapping and bounded AArch64 CPU runner are present. This release adds an end-to-end loader-to-CPU test that maps a staged ARM64 ELF image into guest memory and executes a small guest function through the CPU runner/JIT. This validates the native execution plumbing only; Android application startup, complete Bionic/JNI ABI coverage, graphics/audio integration and full game compatibility are still not implemented.
+> Current status: milestone 0.7.12 foundation. The project now links a pinned OpenGNM Orbis backend and includes a PS4-only GNM command-submission smoke test. The test allocates Garlic direct memory, builds a bounded draw command buffer, submits it to the GNM driver and checks an end-of-pipe marker. It validates GPU command submission only: it does not render pixels or translate Android Vulkan/OpenGL ES calls. Android application startup, complete Bionic/JNI ABI coverage, graphics API translation, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,15 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.12
+
+- Added OpenGNM as a pinned Git submodule at `translayer/graphics/opengnm`, using its Orbis backend and firmware GNM driver forwarding.
+- The PS4 package build now compiles the OpenGNM static library and links it with the TransLayer executable and `libSceGnmDriver`.
+- Added a GPU Lab page with an explicit, user-triggered hardware smoke test.
+- The smoke test allocates bounded Garlic direct memory, prepares a GNM draw command buffer with default hardware state, emits a zero-count draw and an end-of-pipe marker, submits it with `sceGnmSubmitCommandBuffers`, calls `sceGnmSubmitDone`, then checks the marker with a fixed spin budget.
+- Every exit path releases the direct-memory mapping and allocation. The UI reports the exact stage if allocation, mapping, command creation, submission or GPU completion fails.
+- This is not a pixel-rendering test: no render target or shader pipeline is created, and no Android Vulkan/OpenGL ES guest calls are translated yet. It is the first hardware-facing GPU command-queue milestone.
 
 ## Included in milestone 0.7.11
 
@@ -388,5 +397,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
 
 ## Third-party code
+
+OpenGNM is included as a pinned MIT-licensed Git submodule; its upstream license remains in `graphics/opengnm/LICENSE`.
 
 The PS4 DEFLATE implementation links the OpenOrbis `zlib_partial` source snapshot pinned in the build workflow. Its upstream zlib copyright and license notices are preserved in that source distribution.
