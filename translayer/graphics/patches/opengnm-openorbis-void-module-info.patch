@@ -5,7 +5,6 @@ diff --git a/src/driver_orbis.c b/src/driver_orbis.c
  	OrbisKernelModule modules[128];
  	size_t available = 0;
 +	int result;
-+	int result;
 -	int result = sceKernelGetModuleList(
 -	    modules, uasize(modules), &available
 -	);
