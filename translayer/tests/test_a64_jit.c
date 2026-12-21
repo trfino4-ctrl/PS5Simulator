@@ -693,28 +693,36 @@ static void test_bitfield_immediates_jit(void) {
 
     block.count = 8;
     block.ops[0] = make_op(A64_OP_UBFM, 0, 1, 0, 64, UINT64_MAX,
-                           8, 63, 0xc000);
+                           0, 8, 0xc000);
+    block.ops[0].condition = 63;
     block.ops[0].immediate2 = UINT64_C(0x00ffffffffffffff);
     block.ops[1] = make_op(A64_OP_SBFM, 2, 3, 0, 64, UINT64_C(0xff),
-                           0, 7, 0xc004);
+                           0, 0, 0xc004);
+    block.ops[1].condition = 7;
     block.ops[1].immediate2 = UINT64_C(0xff);
     block.ops[2] = make_op(A64_OP_BFM, 4, 5, 0, 64, UINT64_C(0xff00),
-                           56, 7, 0xc008);
+                           0, 56, 0xc008);
+    block.ops[2].condition = 7;
     block.ops[2].immediate2 = UINT64_C(0xffff);
     block.ops[3] = make_op(A64_OP_UBFM, 7, 6, 0, 32, UINT32_MAX,
-                           8, 31, 0xc00c);
+                           0, 8, 0xc00c);
+    block.ops[3].condition = 31;
     block.ops[3].immediate2 = UINT64_C(0x00ffffff);
     block.ops[4] = make_op(A64_OP_SBFM, 9, 8, 0, 32, UINT64_C(0xff),
-                           0, 7, 0xc010);
+                           0, 0, 0xc010);
+    block.ops[4].condition = 7;
     block.ops[4].immediate2 = UINT64_C(0xff);
     block.ops[5] = make_op(A64_OP_BFM, 11, 10, 0, 32, UINT64_C(0xf8),
-                           29, 4, 0xc014);
+                           0, 29, 0xc014);
+    block.ops[5].condition = 4;
     block.ops[5].immediate2 = UINT64_C(0xff);
     block.ops[6] = make_op(A64_OP_UBFM, 12, 14, 0, 64,
-                           UINT64_C(0xffffffffffffff00), 56, 55, 0xc018);
+                           UINT64_C(0xffffffffffffff00), 0, 56, 0xc018);
+    block.ops[6].condition = 55;
     block.ops[6].immediate2 = UINT64_MAX;
     block.ops[7] = make_op(A64_OP_SBFM, 13, 14, 0, 64, UINT64_MAX,
-                           8, 63, 0xc01c);
+                           0, 8, 0xc01c);
+    block.ops[7].condition = 63;
     block.ops[7].immediate2 = UINT64_C(0x00ffffffffffffff);
 
     reference = state;
@@ -723,20 +731,6 @@ static void test_bitfield_immediates_jit(void) {
     CHECK(compile_and_run(&block, &state, NULL, &result),
           "bitfield JIT compiles");
     CHECK(result == A64_OK, "bitfield JIT returns normally");
-    fprintf(stderr,
-            "BITFIELD actual: x0=%016llx x2=%016llx x4=%016llx x7=%016llx "
-            "x9=%016llx x11=%016llx x12=%016llx x13=%016llx\\n",
-            (unsigned long long)state.x[0], (unsigned long long)state.x[2],
-            (unsigned long long)state.x[4], (unsigned long long)state.x[7],
-            (unsigned long long)state.x[9], (unsigned long long)state.x[11],
-            (unsigned long long)state.x[12], (unsigned long long)state.x[13]);
-    fprintf(stderr,
-            "BITFIELD reference: x0=%016llx x2=%016llx x4=%016llx x7=%016llx "
-            "x9=%016llx x11=%016llx x12=%016llx x13=%016llx\\n",
-            (unsigned long long)reference.x[0], (unsigned long long)reference.x[2],
-            (unsigned long long)reference.x[4], (unsigned long long)reference.x[7],
-            (unsigned long long)reference.x[9], (unsigned long long)reference.x[11],
-            (unsigned long long)reference.x[12], (unsigned long long)reference.x[13]);
     CHECK(state.x[0] == UINT64_C(0x008123456789abcd) &&
           state.x[2] == UINT64_C(0xffffffffffffff80) &&
           state.x[4] == UINT64_C(0x112233445566aa88) &&
