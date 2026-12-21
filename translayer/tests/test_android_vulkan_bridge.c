@@ -105,7 +105,7 @@ int main(void) {
     assert(apex_guest_address_space_write(
         &space, TEST_GUEST_BASE + 0x40u, function_name,
         sizeof(function_name)) == APEX_GUEST_MEMORY_OK);
-    run_callout(&runner, bridge.guest_addresses[0], VK_NULL_HANDLE,
+    run_callout(&runner, bridge.guest_addresses[0], 0u,
                 TEST_GUEST_BASE + 0x40u, 0u);
     assert(runner.state.x[0] == bridge.guest_addresses[3]);
 
