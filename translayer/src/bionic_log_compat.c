@@ -1,5 +1,7 @@
 #include "bionic_log_compat.h"
 
+#include <stddef.h>
+
 static int map_status(ApexAndroidLogStatus status) {
     return status == APEX_LOG_OK ? 0 : -1;
 }
