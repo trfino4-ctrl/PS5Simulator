@@ -602,6 +602,77 @@ static void test_signed_narrow_loads_jit(void) {
           state.x[24] == reference.x[24],
           "signed narrow-load JIT state matches interpreter");
 }
+static void test_logical_immediates_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_MAX;
+    state.x[3] = UINT64_C(0x1234);
+    state.x[5] = UINT64_C(0xffff);
+    state.x[7] = UINT64_MAX;
+    state.x[9] = UINT64_C(0x100);
+    state.x[11] = UINT64_MAX;
+    state.x[13] = UINT64_C(0x1234);
+
+    block.count = 7;
+    block.ops[0] = make_op(A64_OP_AND_IMM, 0, 1, 0, 64,
+                           UINT64_C(0xff00ff00ff00ff00), 0, 0, 0xb000);
+    block.ops[1] = make_op(A64_OP_ORR_IMM, 2, 3, 0, 32,
+                           UINT64_C(0x00ff00ff), 0, 0, 0xb004);
+    block.ops[2] = make_op(A64_OP_EOR_IMM, 4, 5, 0, 64,
+                           UINT64_C(0xaaaaaaaaaaaaaaaa), 0, 0, 0xb008);
+    block.ops[3] = make_op(A64_OP_ANDS_IMM, 6, 7, 0, 64,
+                           UINT64_C(0x8000000000000001), 0, 0, 0xb00c);
+    block.ops[4] = make_op(A64_OP_ANDS_IMM, 8, 9, 0, 32,
+                           UINT64_C(0x7f), 0, 0, 0xb010);
+    block.ops[5] = make_op(A64_OP_AND_IMM, 10, 11, 0, 64,
+                           UINT64_C(0x0000ffff0000ffff), 0, 0, 0xb014);
+    block.ops[6] = make_op(A64_OP_ORR_IMM, 12, 13, 0, 64,
+                           UINT64_C(0xffff0000ffff0000), 0, 0, 0xb018);
+
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == A64_OK,
+          "logical immediate interpreter executes");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "logical immediate JIT compiles");
+    CHECK(result == A64_OK, "logical immediate JIT returns normally");
+    CHECK(state.x[0] == UINT64_C(0xff00ff00ff00ff00) &&
+          state.x[2] == UINT64_C(0x00ff12ff) &&
+          state.x[4] == UINT64_C(0xaaaaaaaaaaaa5555) &&
+          state.x[6] == UINT64_C(0x8000000000000001) &&
+          state.x[8] == 0 &&
+          state.x[10] == UINT64_C(0x0000ffff0000ffff) &&
+          state.x[12] == UINT64_C(0xffff0000ffff1234),
+          "logical immediate JIT computes 32-bit and 64-bit results");
+    CHECK(state.nzcv == UINT32_C(0x40000000),
+          "ANDS W sets Z and clears C/V");
+    CHECK(state.x[0] == reference.x[0] && state.x[2] == reference.x[2] &&
+          state.x[4] == reference.x[4] && state.x[6] == reference.x[6] &&
+          state.x[8] == reference.x[8] && state.x[10] == reference.x[10] &&
+          state.x[12] == reference.x[12] && state.nzcv == reference.nzcv,
+          "logical immediate JIT matches interpreter state");
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_MAX;
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_ANDS_IMM, 6, 1, 0, 64,
+                           UINT64_C(0x8000000000000001), 0, 0, 0xb100);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == A64_OK,
+          "ANDS X reference executes");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "ANDS X JIT compiles");
+    CHECK(result == A64_OK && state.x[6] == UINT64_C(0x8000000000000001) &&
+          state.nzcv == UINT32_C(0x80000000),
+          "ANDS X sets N and clears Z,C,V");
+    CHECK(state.nzcv == reference.nzcv && state.x[6] == reference.x[6],
+          "ANDS X JIT flags and result match interpreter");
+}
 static void test_control_flow(void) {
     A64Block block;
     A64CpuState state;
@@ -769,6 +840,7 @@ int main(void) {
     test_literal_load_and_indirect_branch_jit();
     test_register_offset_load_store_jit();
     test_signed_narrow_loads_jit();
+    test_logical_immediates_jit();
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
