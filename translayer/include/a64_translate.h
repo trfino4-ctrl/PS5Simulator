@@ -24,7 +24,21 @@ typedef enum {
  A64_OP_SBFM, A64_OP_BFM, A64_OP_UBFM
 } A64IROpcode;
 typedef struct { uint64_t x[31]; uint64_t sp; uint64_t pc; uint32_t nzcv; } A64CpuState;
-typedef struct { uint8_t *data; uint64_t guest_base; size_t size; } A64Memory;
+typedef int (*A64MemoryValidateFn)(void *context, uint64_t address,
+                                   size_t size, int is_write);
+typedef int (*A64MemoryReadFn)(void *context, uint64_t address,
+                               uint8_t width, uint64_t *out_value);
+typedef int (*A64MemoryWriteFn)(void *context, uint64_t address,
+                                uint8_t width, uint64_t value);
+typedef struct {
+ uint8_t *data;
+ uint64_t guest_base;
+ size_t size;
+ A64MemoryValidateFn validate;
+ A64MemoryReadFn read;
+ A64MemoryWriteFn write;
+ void *context;
+} A64Memory;
 typedef struct {
  /* LDP/STP: rm=Rt2, shift_type=offset=0, pre=1, post=2.
   * LDR literal: shift_type=1 marks sign-extending LDRSW.
