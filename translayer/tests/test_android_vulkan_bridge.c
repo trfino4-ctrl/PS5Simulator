@@ -16,6 +16,11 @@ static int g_create_image_called;
 static int g_create_command_pool_called;
 static int g_allocate_command_buffers_called;
 static int g_begin_command_buffer_called;
+static int g_cmd_draw_called;
+static int g_cmd_draw_indexed_called;
+static int g_cmd_viewport_called;
+static int g_cmd_scissor_called;
+static int g_queue_submit_called;
 static const VkCommandPool TEST_COMMAND_POOL =
     (VkCommandPool)(uintptr_t)UINT64_C(0xAAAA);
 static const VkCommandBuffer TEST_COMMAND_BUFFER =
@@ -218,6 +223,37 @@ static VkResult VKAPI_CALL fake_end_command_buffer(VkCommandBuffer b){
 static VkResult VKAPI_CALL fake_reset_command_buffer(VkCommandBuffer b,VkCommandBufferResetFlags f){
     assert(b==TEST_COMMAND_BUFFER&&f==0u);return VK_SUCCESS;}
 
+
+static void VKAPI_CALL fake_cmd_draw(
+    VkCommandBuffer command,uint32_t vertex_count,uint32_t instance_count,
+    uint32_t first_vertex,uint32_t first_instance){
+    assert(command==TEST_COMMAND_BUFFER&&vertex_count==3u&&instance_count==1u);
+    assert(first_vertex==0u&&first_instance==0u);++g_cmd_draw_called;}
+static void VKAPI_CALL fake_cmd_draw_indexed(
+    VkCommandBuffer command,uint32_t index_count,uint32_t instance_count,
+    uint32_t first_index,int32_t vertex_offset,uint32_t first_instance){
+    assert(command==TEST_COMMAND_BUFFER&&index_count==6u&&instance_count==1u);
+    assert(first_index==0u&&vertex_offset==-2&&first_instance==0u);
+    ++g_cmd_draw_indexed_called;}
+static void VKAPI_CALL fake_cmd_set_viewport(
+    VkCommandBuffer command,uint32_t first,uint32_t count,const VkViewport *viewports){
+    assert(command==TEST_COMMAND_BUFFER&&first==0u&&count==1u&&viewports);
+    assert(viewports[0].width==64.0f&&viewports[0].height==64.0f);
+    ++g_cmd_viewport_called;}
+static void VKAPI_CALL fake_cmd_set_scissor(
+    VkCommandBuffer command,uint32_t first,uint32_t count,const VkRect2D *rects){
+    assert(command==TEST_COMMAND_BUFFER&&first==0u&&count==1u&&rects);
+    assert(rects[0].extent.width==64u&&rects[0].extent.height==64u);
+    ++g_cmd_scissor_called;}
+static VkResult VKAPI_CALL fake_queue_submit(
+    VkQueue queue,uint32_t count,const VkSubmitInfo *submits,VkFence fence){
+    assert(queue==TEST_QUEUE&&count==1u&&submits&&fence==VK_NULL_HANDLE);
+    assert(submits[0].sType==VK_STRUCTURE_TYPE_SUBMIT_INFO);
+    assert(submits[0].waitSemaphoreCount==0u&&submits[0].signalSemaphoreCount==0u);
+    assert(submits[0].commandBufferCount==1u);
+    assert(submits[0].pCommandBuffers[0]==TEST_COMMAND_BUFFER);
+    ++g_queue_submit_called;return VK_SUCCESS;}
+
 static void run_callout6(
     ApexGuestCpuRunner *runner, uint64_t address, uint64_t x0,
     uint64_t x1, uint64_t x2, uint64_t x3, uint64_t x4, uint64_t x5) {
@@ -298,6 +334,11 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
     if (strcmp(name, "vkBeginCommandBuffer") == 0) return (PFN_vkVoidFunction)fake_begin_command_buffer;
     if (strcmp(name, "vkEndCommandBuffer") == 0) return (PFN_vkVoidFunction)fake_end_command_buffer;
     if (strcmp(name, "vkResetCommandBuffer") == 0) return (PFN_vkVoidFunction)fake_reset_command_buffer;
+    if (strcmp(name, "vkCmdDraw") == 0) return (PFN_vkVoidFunction)fake_cmd_draw;
+    if (strcmp(name, "vkCmdDrawIndexed") == 0) return (PFN_vkVoidFunction)fake_cmd_draw_indexed;
+    if (strcmp(name, "vkCmdSetViewport") == 0) return (PFN_vkVoidFunction)fake_cmd_set_viewport;
+    if (strcmp(name, "vkCmdSetScissor") == 0) return (PFN_vkVoidFunction)fake_cmd_set_scissor;
+    if (strcmp(name, "vkQueueSubmit") == 0) return (PFN_vkVoidFunction)fake_queue_submit;
     return NULL;
 }
 
@@ -360,6 +401,14 @@ int main(void) {
     VkCommandBufferAllocateInfo command_allocate_info;
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     VkCommandBufferBeginInfo command_begin_info;
+    const uint64_t viewport_address = TEST_GUEST_BASE + 0xF00u;
+    const uint64_t scissor_address = TEST_GUEST_BASE + 0xF20u;
+    const uint64_t command_tokens_address = TEST_GUEST_BASE + 0xF40u;
+    const uint64_t submit_info_address = TEST_GUEST_BASE + 0xF60u;
+    VkViewport viewport;
+    VkRect2D scissor;
+    uint64_t command_token_for_submit;
+    VkSubmitInfo submit_info;
     const uint64_t buffer_info_address = TEST_GUEST_BASE + 0xC00u;
     const uint64_t buffer_output_address = TEST_GUEST_BASE + 0xC40u;
     const uint64_t buffer_requirements_address = TEST_GUEST_BASE + 0xC60u;
@@ -643,7 +692,42 @@ int main(void) {
     g_begin_command_buffer_called=0;
     run_callout4(&runner,bridge.guest_addresses[35],(uint64_t)(uintptr_t)command_buffer,command_begin_info_address,0u,0u);
     assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS&&g_begin_command_buffer_called==1);
+
+    memset(&viewport,0,sizeof(viewport));
+    viewport.width=64.0f; viewport.height=64.0f; viewport.maxDepth=1.0f;
+    memset(&scissor,0,sizeof(scissor));
+    scissor.extent.width=64u; scissor.extent.height=64u;
+    assert(apex_guest_address_space_write(&space,viewport_address,&viewport,sizeof(viewport))==APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_write(&space,scissor_address,&scissor,sizeof(scissor))==APEX_GUEST_MEMORY_OK);
+    g_cmd_viewport_called=0;
+    run_callout4(&runner,bridge.guest_addresses[40],(uint64_t)(uintptr_t)command_buffer,0u,1u,viewport_address);
+    assert(runner.state.x[0]==0u&&g_cmd_viewport_called==1);
+    g_cmd_scissor_called=0;
+    run_callout4(&runner,bridge.guest_addresses[41],(uint64_t)(uintptr_t)command_buffer,0u,1u,scissor_address);
+    assert(runner.state.x[0]==0u&&g_cmd_scissor_called==1);
+    g_cmd_draw_called=0;
+    run_callout6(&runner,bridge.guest_addresses[38],(uint64_t)(uintptr_t)command_buffer,3u,1u,0u,0u,0u);
+    assert(runner.state.x[0]==0u&&g_cmd_draw_called==1);
+    g_cmd_draw_indexed_called=0;
+    run_callout6(&runner,bridge.guest_addresses[39],(uint64_t)(uintptr_t)command_buffer,6u,1u,0u,(uint64_t)(int64_t)-2,0u);
+    assert(runner.state.x[0]==0u&&g_cmd_draw_indexed_called==1);
+
     run_callout4(&runner,bridge.guest_addresses[36],(uint64_t)(uintptr_t)command_buffer,0u,0u,0u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
+    command_token_for_submit=(uint64_t)(uintptr_t)command_buffer;
+    assert(apex_guest_address_space_write(&space,command_tokens_address,
+        &command_token_for_submit,sizeof(command_token_for_submit))==APEX_GUEST_MEMORY_OK);
+    memset(&submit_info,0,sizeof(submit_info));
+    submit_info.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit_info.commandBufferCount=1u;
+    submit_info.pCommandBuffers=(const VkCommandBuffer *)(uintptr_t)command_tokens_address;
+    assert(apex_guest_address_space_write(&space,submit_info_address,
+        &submit_info,sizeof(submit_info))==APEX_GUEST_MEMORY_OK);
+    g_queue_submit_called=0;
+    run_callout4(&runner,bridge.guest_addresses[42],(uint64_t)(uintptr_t)queue,
+        1u,submit_info_address,0u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS&&g_queue_submit_called==1);
+    run_callout(&runner,bridge.guest_addresses[15],(uint64_t)(uintptr_t)queue,0u,0u);
     assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
     run_callout4(&runner,bridge.guest_addresses[37],(uint64_t)(uintptr_t)command_buffer,0u,0u,0u);
     assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
