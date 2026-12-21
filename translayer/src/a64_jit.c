@@ -147,6 +147,8 @@ static void emit_guest_read(CodeWriter *w, uint8_t reg, uint8_t width,
         else if (host_reg == X_RCX) {
             emit_u8(w, 0x31);
             emit_u8(w, 0xc9);
+        } else if (host_reg == X_RDX) {
+            emit_u8(w, 0x31); emit_u8(w, 0xd2);
         } else if (host_reg == X_R10) {
             emit_u8(w, 0x45); emit_u8(w, 0x31); emit_u8(w, 0xd2);
         } else {
@@ -285,6 +287,65 @@ static void emit_logical(CodeWriter *w, const A64IROp *op) {
         emit_u8(w, 0x09); emit_u8(w, 0xc8);
     } else if (op->opcode == A64_OP_EOR) {
         emit_u8(w, 0x31); emit_u8(w, 0xc8);
+    } else {
+        w->failed = 1;
+        return;
+    }
+    emit_guest_write_rax(w, op->rd, 0);
+}
+
+static void emit_bitfield(CodeWriter *w, const A64IROp *op) {
+    int width64 = op->width == 64;
+    if (op->opcode == A64_OP_BFM) {
+        /* Rotate and mask the source, then merge into the old destination. */
+        emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+        if (op->shift_amount != 0) {
+            if (width64) emit_u8(w, 0x48);
+            emit_u8(w, 0xc1); emit_u8(w, 0xc8);
+            emit_u8(w, op->shift_amount); /* ror rax/eax,imm */
+        }
+        emit_movabs_rcx(w, op->immediate);
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* and rax/eax,rcx/ecx */
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx/edx = bot */
+        emit_guest_read(w, op->rd, op->width, 0, X_RAX);
+        emit_movabs_rcx(w, ~op->immediate);
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* preserve bits outside wmask */
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x09); emit_u8(w, 0xd0); /* or rax/eax,rdx/edx */
+    } else if (op->opcode == A64_OP_UBFM) {
+        emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+        if (op->shift_amount != 0) {
+            if (width64) emit_u8(w, 0x48);
+            emit_u8(w, 0xc1); emit_u8(w, 0xc8);
+            emit_u8(w, op->shift_amount);
+        }
+        emit_movabs_rcx(w, op->immediate2);
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* bot & tmask */
+    } else if (op->opcode == A64_OP_SBFM) {
+        /* RDX keeps the unrotated source for the arithmetic sign fill. */
+        emit_guest_read(w, op->rn, op->width, 0, X_RDX);
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x89); emit_u8(w, 0xd0); /* rax/eax = source */
+        if (op->shift_amount != 0) {
+            if (width64) emit_u8(w, 0x48);
+            emit_u8(w, 0xc1); emit_u8(w, 0xc8);
+            emit_u8(w, op->shift_amount); /* ror bot */
+        }
+        emit_movabs_rcx(w, op->immediate2);
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* bot & tmask */
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0xc1); emit_u8(w, 0xfa);
+        emit_u8(w, op->condition); /* asr source,imms */
+        emit_movabs_rcx(w, ~op->immediate2);
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x21); emit_u8(w, 0xca); /* top & ~tmask */
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x09); emit_u8(w, 0xd0); /* merge top and bot */
     } else {
         w->failed = 1;
         return;
@@ -677,6 +738,18 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_add_sub_reg(w, op);
+                break;
+            case A64_OP_SBFM:
+            case A64_OP_BFM:
+            case A64_OP_UBFM:
+                if ((op->width != 32 && op->width != 64) ||
+                    op->shift_amount >= op->width ||
+                    op->condition >= op->width ||
+                    (op->width == 32 &&
+                     ((op->immediate >> 32) != 0 || (op->immediate2 >> 32) != 0)))
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_bitfield(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
                 break;
             case A64_OP_AND_IMM:
             case A64_OP_ORR_IMM:
