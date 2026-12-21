@@ -95,6 +95,8 @@ typedef struct {
     int scan_dirs_failed;
     int scan_regular_files_seen;
     int scan_apk_candidates;
+    int scan_entry_errors;
+    int scan_last_error;
     int jit_test_done;
     int jit_test_ok;
     int jit_test_result;
@@ -676,7 +678,11 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
         written = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
         if (written < 0 || (size_t)written >= sizeof(child)) continue;
         /* lstat prevents a user-controlled symlink from escaping the import root. */
-        if (lstat(child, &st) != 0) continue;
+        if (lstat(child, &st) != 0) {
+            if (app->scan_entry_errors < 0x7fff) app->scan_entry_errors++;
+            if (app->scan_last_error == 0) app->scan_last_error = errno ? errno : EIO;
+            continue;
+        }
         if (S_ISREG(st.st_mode)) {
             if (app->scan_regular_files_seen < 0x7fff)
                 app->scan_regular_files_seen++;
@@ -707,6 +713,8 @@ static void scan_packages(AppState *app) {
     app->scan_dirs_failed = 0;
     app->scan_regular_files_seen = 0;
     app->scan_apk_candidates = 0;
+    app->scan_entry_errors = 0;
+    app->scan_last_error = 0;
 
     /* /data/apks is the user-facing drop folder on the PS4. Preserve access errors. */
     if (mkdir("/data/apks", 0777) != 0 && errno != EEXIST)
@@ -746,6 +754,10 @@ static void scan_packages(AppState *app) {
     } else if (app->scan_apk_candidates > 0) {
         snprintf(app->scan_message, sizeof(app->scan_message),
                  "%d APK FILES FOUND BUT COULD NOT BE READ", app->scan_apk_candidates);
+    } else if (app->scan_entry_errors > 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "SCAN ACCESS ERROR %d - %d ENTRIES",
+                 app->scan_last_error, app->scan_entry_errors);
     } else {
         snprintf(app->scan_message, sizeof(app->scan_message),
                  "NO APK / XAPK FOUND - %d FILES SCANNED",
