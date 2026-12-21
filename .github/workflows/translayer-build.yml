@@ -37,7 +37,7 @@ jobs:
             translayer/graphics/opengnm \
             translayer/graphics/opengnm-psbc \
             translayer/graphics/vulkan-ps4 \
-            translayer/graphics/Vulkan-Headers \\
+            translayer/graphics/Vulkan-Headers \
             translayer/upstream/ps4-kit
 
       - name: Verify pinned Android runtime and graphics upstreams
