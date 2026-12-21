@@ -182,6 +182,24 @@ static VkResult VKAPI_CALL fake_invalidate_mapped_memory_ranges(
 
 
 
+static VkResult VKAPI_CALL fake_create_graphics_pipelines(
+    VkDevice d, VkPipelineCache cache, uint32_t count,
+    const VkGraphicsPipelineCreateInfo *infos,
+    const VkAllocationCallbacks *allocator, VkPipeline *out) {
+    assert(d==TEST_DEVICE && cache==VK_NULL_HANDLE && count==1u && allocator==NULL);
+    assert(infos && infos[0].sType==VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+    assert(infos[0].stageCount==1u && infos[0].pStages);
+    assert(infos[0].pStages[0].stage==VK_SHADER_STAGE_VERTEX_BIT);
+    assert(infos[0].pStages[0].module==TEST_SHADER_MODULE);
+    assert(strcmp(infos[0].pStages[0].pName,"main")==0);
+    assert(infos[0].layout==TEST_PIPELINE_LAYOUT);
+    assert(infos[0].renderPass==(VkRenderPass)(uintptr_t)UINT64_C(0xE0E0));
+    *out=TEST_PIPELINE; return VK_SUCCESS;
+}
+static void VKAPI_CALL fake_destroy_pipeline(
+    VkDevice d,VkPipeline p,const VkAllocationCallbacks *a) {
+    assert(d==TEST_DEVICE && p==TEST_PIPELINE && a==NULL);
+}
 static VkResult VKAPI_CALL fake_create_shader_module(
     VkDevice d, const VkShaderModuleCreateInfo *i,
     const VkAllocationCallbacks *a, VkShaderModule *out) {
@@ -401,6 +419,8 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
     if (strcmp(name, "vkCmdSetScissor") == 0) return (PFN_vkVoidFunction)fake_cmd_set_scissor;
     if (strcmp(name, "vkQueueSubmit") == 0) return (PFN_vkVoidFunction)fake_queue_submit;
     if (strcmp(name, "vkCmdBindPipeline") == 0) return (PFN_vkVoidFunction)fake_cmd_bind_pipeline;
+    if (strcmp(name, "vkCreateGraphicsPipelines") == 0) return (PFN_vkVoidFunction)fake_create_graphics_pipelines;
+    if (strcmp(name, "vkDestroyPipeline") == 0) return (PFN_vkVoidFunction)fake_destroy_pipeline;
     if (strcmp(name, "vkCreateShaderModule") == 0) return (PFN_vkVoidFunction)fake_create_shader_module;
     if (strcmp(name, "vkDestroyShaderModule") == 0) return (PFN_vkVoidFunction)fake_destroy_shader_module;
     if (strcmp(name, "vkCreateDescriptorSetLayout") == 0) return (PFN_vkVoidFunction)fake_create_descriptor_set_layout;
@@ -962,6 +982,65 @@ int main(void) {
     run_callout4(&runner, bridge.guest_addresses[46],
         (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)descriptor_layout, 0u, 0u);
     assert(runner.state.x[0] == 0u);
+
+    /* Create a graphics pipeline from guest stage/layout/render-pass handles. */
+    {
+        VkGraphicsPipelineCreateInfo graphics_info;
+        VkPipelineShaderStageCreateInfo stage_info;
+        VkPipeline graphics_pipeline = VK_NULL_HANDLE;
+        uint64_t graphics_info_addr=TEST_GUEST_BASE+0x1C00u;
+        uint64_t stage_info_addr=TEST_GUEST_BASE+0x1D00u;
+        uint64_t stage_name_addr=TEST_GUEST_BASE+0x1E00u;
+        uint64_t graphics_out_addr=TEST_GUEST_BASE+0x1F00u;
+        uint64_t shader_guest=0u, layout_guest=0u, render_guest=UINT64_C(0xA000000000009999);
+        uint32_t slot;
+        for(slot=0u;slot<APEX_ANDROID_VULKAN_MAX_HANDLES;++slot)
+            if(!bridge.handles[slot].active)break;
+        assert(slot<APEX_ANDROID_VULKAN_MAX_HANDLES);
+        bridge.handles[slot].guest_handle=render_guest;
+        bridge.handles[slot].host_handle=UINT64_C(0xE0E0);
+        bridge.handles[slot].owner_guest_handle=(uint64_t)(uintptr_t)device;
+        bridge.handles[slot].kind=APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS;
+        bridge.handles[slot].active=1u;
+        /* Recreate minimal shader and layout handles for the pipeline test. */
+        for(slot=0u;slot<APEX_ANDROID_VULKAN_MAX_HANDLES;++slot)
+            if(!bridge.handles[slot].active)break;
+        bridge.handles[slot].guest_handle=UINT64_C(0xA000000000001111);
+        bridge.handles[slot].host_handle=(uint64_t)(uintptr_t)TEST_SHADER_MODULE;
+        bridge.handles[slot].owner_guest_handle=(uint64_t)(uintptr_t)device;
+        bridge.handles[slot].kind=APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE;
+        bridge.handles[slot].active=1u; shader_guest=bridge.handles[slot].guest_handle;
+        for(slot=0u;slot<APEX_ANDROID_VULKAN_MAX_HANDLES;++slot)
+            if(!bridge.handles[slot].active)break;
+        bridge.handles[slot].guest_handle=UINT64_C(0xA000000000002222);
+        bridge.handles[slot].host_handle=(uint64_t)(uintptr_t)TEST_PIPELINE_LAYOUT;
+        bridge.handles[slot].owner_guest_handle=(uint64_t)(uintptr_t)device;
+        bridge.handles[slot].kind=APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT;
+        bridge.handles[slot].active=1u; layout_guest=bridge.handles[slot].guest_handle;
+        memset(&stage_info,0,sizeof(stage_info));
+        stage_info.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage_info.stage=VK_SHADER_STAGE_VERTEX_BIT;
+        stage_info.module=(VkShaderModule)(uintptr_t)shader_guest;
+        stage_info.pName=(const char *)(uintptr_t)stage_name_addr;
+        memset(&graphics_info,0,sizeof(graphics_info));
+        graphics_info.sType=VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        graphics_info.stageCount=1u;
+        graphics_info.pStages=(const VkPipelineShaderStageCreateInfo *)(uintptr_t)stage_info_addr;
+        graphics_info.layout=(VkPipelineLayout)(uintptr_t)layout_guest;
+        graphics_info.renderPass=(VkRenderPass)(uintptr_t)render_guest;
+        graphics_info.basePipelineIndex=-1;
+        assert(apex_guest_address_space_write(&space,stage_name_addr,"main",5u)==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,stage_info_addr,&stage_info,sizeof(stage_info))==APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space,graphics_info_addr,&graphics_info,sizeof(graphics_info))==APEX_GUEST_MEMORY_OK);
+        run_callout6(&runner,bridge.guest_addresses[50],(uint64_t)(uintptr_t)device,0u,1u,
+            graphics_info_addr,0u,graphics_out_addr);
+        assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
+        assert(apex_guest_address_space_read(&space,graphics_out_addr,&graphics_pipeline,sizeof(graphics_pipeline))==APEX_GUEST_MEMORY_OK);
+        assert((uint64_t)(uintptr_t)graphics_pipeline!=(uint64_t)(uintptr_t)TEST_PIPELINE);
+        run_callout4(&runner,bridge.guest_addresses[51],(uint64_t)(uintptr_t)device,
+            (uint64_t)(uintptr_t)graphics_pipeline,0u,0u);
+        assert(runner.state.x[0]==0u);
+    }
 
     run_callout(&runner, bridge.guest_addresses[16],
         (uint64_t)(uintptr_t)device, device_wait_name_address, 0u);
