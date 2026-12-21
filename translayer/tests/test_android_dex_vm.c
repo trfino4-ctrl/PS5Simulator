@@ -208,7 +208,7 @@ static void test_budget_and_unsupported_fail_closed(void) {
            APEX_ANDROID_DEX_VM_ERR_BUDGET);
     assert(result.instructions_executed == 3u);
     assert(run(invoke, 1u, registers, 1u, 3u, &result) ==
-           APEX_ANDROID_DEX_VM_ERR_OPCODE);
+           APEX_ANDROID_DEX_VM_ERR_INVOKE);
     assert(result.unsupported_opcode == 0x6eu);
 }
 
