@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.21 with a bounded DEX integer-interpreter foundation plus APK boot preflight and DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.22 with APK-backed DEX image loading, full in-memory DEX map/checksum validation, class/method resolution and a bounded integer interpreter, plus APK boot preflight, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.22
+
+- Added complete in-memory validation for standard DEX headers, Adler-32 checksums and map-list consistency.
+- Added bounded extraction of a selected `classes.dex`, `classes2.dex`, etc. entry from an APK, with ZIP CRC verification and a caller-supplied memory budget.
+- Loaded DEX images can now resolve a class descriptor and method name, then pass the resolved method's code item to the integer interpreter.
+- Added tests that build a small APK, load its real ZIP entry, resolve a method by name and execute its DEX code, plus checksum and memory-budget failure tests.
+- This remains a small DEX execution foundation. It does not yet implement ART's class loader, object model, method invocation, JNI transitions, exception handling, Android framework classes or application lifecycle execution.
 
 ## Included in milestone 0.7.21
 

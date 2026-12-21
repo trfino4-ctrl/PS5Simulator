@@ -179,6 +179,53 @@ static int validate_map_list(const uint8_t *data, size_t data_size,
     return 1;
 }
 
+
+static void adler32_update(uint32_t *a, uint32_t *b, const uint8_t *data, size_t size);
+
+ApexAndroidDexStatus apex_android_dex_inspect_buffer(
+    const uint8_t *dex_data, size_t dex_size,
+    ApexAndroidDexInfo *out_info) {
+    ApexAndroidDexInfo info;
+    ApexAndroidDexStatus status;
+    uint32_t map_offset, map_count, adler_a = 1u, adler_b = 0u;
+    uint64_t map_bytes;
+    uint32_t stored_checksum;
+    uint32_t computed_checksum;
+
+    if (out_info != NULL) memset(out_info, 0, sizeof(*out_info));
+    if (dex_data == NULL || out_info == NULL)
+        return APEX_ANDROID_DEX_ERR_ARGUMENT;
+
+    status = apex_android_dex_inspect_header(
+        dex_data, APEX_ANDROID_DEX_HEADER_SIZE, dex_size, &info);
+    if (status != APEX_ANDROID_DEX_OK) return status;
+    if (info.file_size != dex_size)
+        return APEX_ANDROID_DEX_ERR_SIZE;
+
+    stored_checksum = read_u32(dex_data + 8u);
+    adler32_update(&adler_a, &adler_b, dex_data + 12u, dex_size - 12u);
+    computed_checksum = (adler_b << 16) | adler_a;
+    if (computed_checksum != stored_checksum)
+        return APEX_ANDROID_DEX_ERR_CHECKSUM;
+
+    map_offset = info.map_offset;
+    if (map_offset < APEX_ANDROID_DEX_HEADER_SIZE ||
+        (uint64_t)map_offset > (uint64_t)dex_size ||
+        4u > (uint64_t)dex_size - map_offset)
+        return APEX_ANDROID_DEX_ERR_MAP;
+    map_count = read_u32(dex_data + map_offset);
+    if (map_count == 0u || map_count > DEX_MAX_MAP_ITEMS)
+        return APEX_ANDROID_DEX_ERR_MAP;
+    map_bytes = 4u + (uint64_t)map_count * 12u;
+    if (map_bytes > (uint64_t)dex_size - map_offset ||
+        !validate_map_list(dex_data + map_offset, (size_t)map_bytes,
+                           map_offset, dex_size, dex_data))
+        return APEX_ANDROID_DEX_ERR_MAP;
+
+    *out_info = info;
+    return APEX_ANDROID_DEX_OK;
+}
+
 static int capture_map_chunk(uint64_t chunk_start, const uint8_t *chunk,
     size_t chunk_size, uint32_t map_offset, uint64_t file_size,
     uint8_t map_count_header[4], size_t *map_header_bytes,

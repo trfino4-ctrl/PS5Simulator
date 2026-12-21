@@ -38,6 +38,12 @@ typedef struct {
     uint32_t data_size, data_offset;
 } ApexAndroidDexInfo;
 typedef struct {
+    uint8_t *data;
+    size_t size;
+    ApexAndroidDexInfo info;
+} ApexAndroidDexImage;
+
+typedef struct {
     uint32_t method_idx;
     uint32_t class_idx;
     uint32_t proto_idx;
@@ -70,6 +76,22 @@ ApexAndroidDexStatus apex_android_dex_find_method_by_name(
 ApexAndroidDexStatus apex_android_dex_find_method_by_index(
     const uint8_t *dex_data, size_t dex_size, uint32_t method_idx,
     ApexAndroidDexMethodInfo *out_info);
+
+/* Validate a complete in-memory DEX including Adler-32 and map_list. */
+ApexAndroidDexStatus apex_android_dex_inspect_buffer(
+    const uint8_t *dex_data, size_t dex_size,
+    ApexAndroidDexInfo *out_info);
+
+/* Load and validate one classes*.dex entry from an APK. max_bytes is mandatory. */
+ApexAndroidDexStatus apex_android_dex_image_open_apk_entry(
+    const char *apk_path, const char *entry_name, uint64_t max_bytes,
+    ApexAndroidDexImage *out_image);
+void apex_android_dex_image_close(ApexAndroidDexImage *image);
+ApexAndroidDexStatus apex_android_dex_image_find_method(
+    const ApexAndroidDexImage *image, const char *class_descriptor,
+    const char *method_name, uint32_t prototype_idx,
+    ApexAndroidDexMethodInfo *out_info);
+
 ApexAndroidDexStatus apex_android_dex_inspect_apk(
     const char *apk_path, ApexAndroidDexArchiveInfo *out_info);
 const char *apex_android_dex_status_string(ApexAndroidDexStatus status);
