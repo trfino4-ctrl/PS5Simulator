@@ -16,7 +16,8 @@ typedef enum {
     APEX_LINKER_ERR_ARGUMENT = -800,
     APEX_LINKER_ERR_LIMIT = -801,
     APEX_LINKER_ERR_DUPLICATE = -802,
-    APEX_LINKER_ERR_MODULE = -803
+    APEX_LINKER_ERR_MODULE = -803,
+    APEX_LINKER_ERR_DEPENDENCY = -804
 } ApexAndroidLinkerStatus;
 
 /*
@@ -44,6 +45,9 @@ ApexAndroidLinkerStatus apex_android_linker_add_loaded(
     const ApexElfInfo *loaded_info);
 int apex_android_linker_resolve(void *context, const ApexElfSymbol *imported,
     uint64_t *out_guest_address);
+ApexAndroidLinkerStatus apex_android_linker_check_dependencies(
+    const ApexAndroidLinker *linker, const ApexElfInfo *module,
+    char *missing_soname, size_t missing_capacity);
 const char *apex_android_linker_status_string(ApexAndroidLinkerStatus status);
 
 #ifdef __cplusplus
