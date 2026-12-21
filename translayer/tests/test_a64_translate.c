@@ -394,6 +394,71 @@ static void test_signed_narrow_loads(void){
         "reserved signed-load destination width is rejected");
  }
 }
+static void test_logical_immediates(void){
+ const uint32_t code[]={
+  UINT32_C(0x92089c20), /* AND X0,X1,#0xff00ff00ff00ff00 */
+  UINT32_C(0x32009c62), /* ORR W2,W3,#0x00ff00ff */
+  UINT32_C(0xd201f0a4), /* EOR X4,X5,#0xaaaaaaaaaaaaaaaa */
+  UINT32_C(0xf24104e6), /* ANDS X6,X7,#0x8000000000000001 */
+  UINT32_C(0x72001928), /* ANDS W8,W9,#0x7f */
+  UINT32_C(0x92003d6a), /* AND X10,X11,#0x0000ffff0000ffff */
+  UINT32_C(0xb2103dac)  /* ORR X12,X13,#0xffff0000ffff0000 */
+ };
+ const uint32_t invalid[]={UINT32_C(0x9240fc20)};
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=UINT64_MAX;
+ cpu.x[3]=UINT64_C(0x1234);
+ cpu.x[5]=UINT64_C(0xffff);
+ cpu.x[7]=UINT64_MAX;
+ cpu.x[9]=UINT64_C(0x100);
+ cpu.x[11]=UINT64_MAX;
+ cpu.x[13]=UINT64_C(0x1234);
+ CHECK(translate_words(code,7,UINT64_C(0xb000),&block)==A64_OK,
+       "logical immediate encodings translate");
+ CHECK(block.count==7,"logical immediate block keeps every instruction");
+ CHECK(block.ops[0].opcode==A64_OP_AND_IMM &&
+       block.ops[0].immediate==UINT64_C(0xff00ff00ff00ff00),
+       "AND logical bitmask expands exactly");
+ CHECK(block.ops[1].opcode==A64_OP_ORR_IMM &&
+       block.ops[1].immediate==UINT64_C(0x00ff00ff),
+       "ORR W logical bitmask expands exactly");
+ CHECK(block.ops[2].opcode==A64_OP_EOR_IMM &&
+       block.ops[2].immediate==UINT64_C(0xaaaaaaaaaaaaaaaa),
+       "EOR logical bitmask expands exactly");
+ CHECK(block.ops[3].opcode==A64_OP_ANDS_IMM && block.ops[3].width==64,
+       "ANDS X logical immediate metadata is correct");
+ CHECK(block.ops[4].opcode==A64_OP_ANDS_IMM && block.ops[4].width==32,
+       "ANDS W logical immediate metadata is correct");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "logical immediate interpreter executes");
+ CHECK(cpu.x[0]==UINT64_C(0xff00ff00ff00ff00),
+       "AND X applies repeated 16-bit mask");
+ CHECK(cpu.x[2]==UINT64_C(0x00ff12ff),
+       "ORR W masks result to 32 bits");
+ CHECK(cpu.x[4]==UINT64_C(0xaaaaaaaaaaaa5555),
+       "EOR X applies rotated bitmask");
+ CHECK(cpu.x[6]==UINT64_C(0x8000000000000001),
+       "ANDS X writes the bitmask result");
+ CHECK(cpu.x[8]==0,"ANDS W writes zero and zero-extends");
+ CHECK(cpu.x[10]==UINT64_C(0x0000ffff0000ffff),
+       "AND X handles a repeated 32-bit mask");
+ CHECK(cpu.x[12]==UINT64_C(0xffff0000ffff1234),
+       "ORR X merges a rotated repeated mask");
+ CHECK(cpu.nzcv==UINT32_C(0x40000000),
+       "ANDS W sets Z and clears N,C,V");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[1]=UINT64_MAX;cpu.x[7]=UINT64_MAX;
+ CHECK(translate_words(&code[3],1,UINT64_C(0xb100),&block)==A64_OK,
+       "single ANDS X instruction translates");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "single ANDS X instruction executes");
+ CHECK(cpu.x[6]==UINT64_C(0x8000000000000001) &&
+       cpu.nzcv==UINT32_C(0x80000000),
+       "ANDS X sets N and clears Z,C,V");
+
+ CHECK(translate_words(invalid,1,UINT64_C(0xb200),&block)==A64_ERR_UNSUPPORTED,
+       "reserved all-ones logical-immediate encoding is rejected");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -409,7 +474,7 @@ int main(void){
  test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();
  test_literal_load_and_indirect_branches();test_register_offset_load_store();
- test_signed_narrow_loads();test_error_reporting();
+ test_signed_narrow_loads();test_logical_immediates();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
