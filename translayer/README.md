@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.6.8 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.6.9 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,16 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.6.9
+
+- Added a bounded registry for up to 32 already-loaded AArch64 ELF modules, keyed by unique SONAME.
+- The resolver searches validated dynamic symbol tables and returns guest addresses computed from each module's load bias.
+- Only defined global/weak symbols with default/protected visibility and NOTYPE/OBJECT/FUNC type are eligible.
+- Duplicate SONAMEs, unvalidated/unloaded modules, invalid symbol records and address overflow are rejected.
+- Versioned imports deliberately fail closed: provider DT_VERDEF parsing is not implemented yet.
+- The registry borrows the original ELF byte buffers; callers must keep them alive while registered.
+- This is symbol-scope infrastructure only. It does not discover/load DT_NEEDED files, map guest memory, run constructors, or provide ARM64-to-host call trampolines.
 
 ## Included in milestone 0.6.8
 
@@ -263,7 +273,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.6.8**
+Package version: **0.6.9**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -290,6 +300,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.6.6 | APK/XAPK AndroidManifest.xml extraction and AXML metadata parsing | Added; resource resolution and split-manifest merging pending |
 | 0.6.7 | Initialize Android runtime directly from parsed package metadata | Added; guest ABI and native app launch pending |
 | 0.6.8 | PS4 Library selection feeds validated manifest metadata into runtime session | Added; native loading and app launch pending |
+| 0.6.9 | Bounded loaded-module ELF symbol registry and guest-address resolver | Added; dependency loading and version definitions pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
@@ -310,7 +321,10 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/a64_translate.c — AArch64 decoder and IR execution engine.
 - translayer/src/a64_jit.c — x86-64 code emitter and JIT block lifecycle.
 - translayer/src/a64_jit_memory.c — native RW-to-RX executable-memory provider.
-- translayer/src/android_elf.c — bounded AArch64 ELF64 inspector, RELA/RELR stager and symbol resolver.
+- translayer/src/android_elf.c — bounded AArch64 ELF64 inspector, RELA/RELR stager and relocation resolver.
+- translayer/src/android_linker.c — bounded loaded-module symbol registry and guest-address resolver.
+- translayer/include/android_linker.h — loaded-module registry and resolver API.
+- translayer/tests/test_android_linker.c — module registration, symbol lookup and fail-closed tests.
 - translayer/src/android_package.c — streaming APK/XAPK inventory, compressed nested split staging and bounded AndroidManifest.xml extraction/AXML parsing (512 MiB split, 4 MiB manifest caps).
 - translayer/src/android_zip.c — bounded ZIP32 stored/DEFLATE member reader with CRC and data-descriptor checks.
 - translayer/include/android_zip.h — archive and entry streaming API.

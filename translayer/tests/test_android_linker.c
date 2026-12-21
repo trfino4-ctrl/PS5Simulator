@@ -1,0 +1,117 @@
+#include "android_linker.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define FILE_SIZE 0x700u
+#define DYNAMIC_OFFSET 0x180u
+#define HASH_OFFSET 0x280u
+#define SYMBOL_OFFSET 0x300u
+#define STRING_OFFSET 0x360u
+#define VERSION_OFFSET 0x3a0u
+#define VERSION_NEED_OFFSET 0x3a8u
+#define RELA_OFFSET 0x440u
+#define JMP_OFFSET 0x470u
+
+static int failures;
+#define CHECK(c, m) do { if (!(c)) { \
+    fprintf(stderr, "FAIL: %s (line %d)\n", m, __LINE__); ++failures; \
+} } while (0)
+
+static void put16(uint8_t *p, uint16_t v) {
+    p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8);
+}
+static void put32(uint8_t *p, uint32_t v) {
+    p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8);
+    p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24);
+}
+static void put64(uint8_t *p, uint64_t v) {
+    put32(p,(uint32_t)v); put32(p+4,(uint32_t)(v>>32));
+}
+static void dynamic(uint8_t *f,unsigned i,uint64_t tag,uint64_t value) {
+    put64(f+DYNAMIC_OFFSET+i*16u,tag);
+    put64(f+DYNAMIC_OFFSET+i*16u+8u,value);
+}
+static void make_module(uint8_t f[FILE_SIZE]) {
+    static const char strings[]="\0external_fn\0internal_data\0LIBC\0libc.so\0";
+    uint8_t *ph,*dyn; unsigned i;
+    memset(f,0,FILE_SIZE);
+    f[0]=0x7f;f[1]='E';f[2]='L';f[3]='F';f[4]=2;f[5]=1;f[6]=1;
+    put16(f+16,3);put16(f+18,183);put32(f+20,1);put64(f+32,64);
+    put16(f+52,64);put16(f+54,56);put16(f+56,2);
+    ph=f+64;put32(ph,1);put32(ph+4,7);put64(ph+32,FILE_SIZE);
+    put64(ph+40,0x800);put64(ph+48,0x1000);
+    ph+=56;put32(ph,2);put32(ph+4,6);put64(ph+8,DYNAMIC_OFFSET);
+    put64(ph+16,DYNAMIC_OFFSET);put64(ph+32,240);put64(ph+40,240);put64(ph+48,8);
+    dyn=f+DYNAMIC_OFFSET;
+    {
+        const uint64_t tags[15][2]={{5,STRING_OFFSET},{10,sizeof(strings)},
+          {6,SYMBOL_OFFSET},{11,24},{UINT64_C(0x6ffffef5),HASH_OFFSET},
+          {UINT64_C(0x6ffffff0),VERSION_OFFSET},
+          {UINT64_C(0x6ffffffe),VERSION_NEED_OFFSET},
+          {UINT64_C(0x6fffffff),1},{7,RELA_OFFSET},{8,48},{9,24},
+          {23,JMP_OFFSET},{2,24},{20,7},{0,0}};
+        for(i=0;i<15;i++){put64(dyn+i*16,tags[i][0]);put64(dyn+i*16+8,tags[i][1]);}
+    }
+    put32(f+HASH_OFFSET,1);put32(f+HASH_OFFSET+4,1);
+    put32(f+HASH_OFFSET+8,1);put32(f+HASH_OFFSET+12,5);
+    put32(f+HASH_OFFSET+24,1);put32(f+HASH_OFFSET+28,0);
+    put32(f+HASH_OFFSET+32,1);
+    put32(f+SYMBOL_OFFSET+24,1);f[SYMBOL_OFFSET+28]=0x12;
+    put32(f+SYMBOL_OFFSET+48,13);f[SYMBOL_OFFSET+52]=0x11;
+    put16(f+SYMBOL_OFFSET+54,0xfff1);put64(f+SYMBOL_OFFSET+56,0x7770);
+    put64(f+SYMBOL_OFFSET+64,8);
+    memcpy(f+STRING_OFFSET,strings,sizeof(strings));
+    put16(f+VERSION_OFFSET+2,2);put16(f+VERSION_OFFSET+4,1);
+    put16(f+VERSION_NEED_OFFSET,1);put16(f+VERSION_NEED_OFFSET+2,1);
+    put32(f+VERSION_NEED_OFFSET+4,32);put32(f+VERSION_NEED_OFFSET+8,16);
+    put32(f+VERSION_NEED_OFFSET+16,0);put16(f+VERSION_NEED_OFFSET+22,2);
+    put32(f+VERSION_NEED_OFFSET+24,27);
+    put64(f+RELA_OFFSET,0x600);put64(f+RELA_OFFSET+8,(UINT64_C(2)<<32)|257u);
+    put64(f+RELA_OFFSET+16,4);
+    put64(f+RELA_OFFSET+24,0x608);put64(f+RELA_OFFSET+32,(UINT64_C(1)<<32)|1025u);
+    put64(f+JMP_OFFSET,0x610);put64(f+JMP_OFFSET+8,(UINT64_C(1)<<32)|1026u);
+}
+static void test_loaded_module_registry_and_resolution(void) {
+    uint8_t provider[FILE_SIZE]; ApexElfInfo info;
+    ApexAndroidLinker linker; ApexElfSymbol imported; uint64_t address=0;
+    make_module(provider);
+    CHECK(apex_elf_inspect(provider,sizeof(provider),&info)==APEX_ELF_OK,
+          "provider ELF metadata inspected");
+    info.loaded=1; info.load_bias=UINT64_C(0x200000);
+    /* Convert symbol 1 into an exported, unversioned function. */
+    put16(provider+SYMBOL_OFFSET+30,1);
+    put16(provider+VERSION_OFFSET+2,1);
+    CHECK(apex_elf_inspect(provider,sizeof(provider),&info)==APEX_ELF_OK,
+          "export provider remains valid after fixture adjustment");
+    info.loaded=1;info.load_bias=UINT64_C(0x200000);
+    memset(&imported,0,sizeof(imported));
+    strcpy(imported.name,"external_fn");imported.binding=1;imported.type=2;
+    apex_android_linker_reset(&linker);
+    CHECK(apex_android_linker_add_loaded(&linker,provider,sizeof(provider),&info)
+          ==APEX_LINKER_OK,"validated loaded module is registered");
+    CHECK(linker.count==1,"module count advances");
+    CHECK(apex_android_linker_resolve(&linker,&imported,&address)==1,
+          "unversioned import resolves from loaded module");
+    CHECK(address==UINT64_C(0x200000),"symbol address is load bias plus value");
+    CHECK(apex_android_linker_add_loaded(&linker,provider,sizeof(provider),&info)
+          ==APEX_LINKER_ERR_DUPLICATE,"duplicate SONAME is rejected");
+
+    strcpy(imported.version_name,"LIBC");strcpy(imported.version_library,"libc.so");
+    address=99;
+    CHECK(apex_android_linker_resolve(&linker,&imported,&address)==0,
+          "versioned import fails closed without DT_VERDEF support");
+    CHECK(address==0,"failed lookup clears output address");
+
+    info.loaded=0;
+    CHECK(apex_android_linker_add_loaded(&linker,provider,sizeof(provider),&info)
+          ==APEX_LINKER_ERR_MODULE,"unloaded module cannot be registered");
+    CHECK(apex_android_linker_add_loaded(NULL,provider,sizeof(provider),&info)
+          ==APEX_LINKER_ERR_ARGUMENT,"null registry is rejected");
+}
+int main(void) {
+    test_loaded_module_registry_and_resolution();
+    if(failures){fprintf(stderr,"%d linker test(s) failed\n",failures);return 1;}
+    puts("Android loaded-module symbol linker: all tests passed");
+    return 0;
+}

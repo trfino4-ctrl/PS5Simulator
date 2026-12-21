@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.6.8
+VERSION     := 0.6.9
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -38,6 +38,7 @@ HOST_AASSET_ZIP_TEST := $(INTDIR)/android_aasset_zip_tests
 HOST_PROPERTY_COMPAT_TEST := $(INTDIR)/bionic_properties_compat_tests
 HOST_BIONIC_LOG_TEST := $(INTDIR)/bionic_log_compat_tests
 HOST_ZIP_TEST := $(INTDIR)/android_zip_tests
+HOST_LINKER_TEST := $(INTDIR)/android_linker_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -100,10 +101,13 @@ $(HOST_PROPERTY_COMPAT_TEST): src/bionic_properties_compat.c src/android_propert
 $(HOST_BIONIC_LOG_TEST): src/bionic_log_compat.c src/android_log.c tests/test_bionic_log_compat.c include/bionic_log_compat.h include/android_log.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/bionic_log_compat.c src/android_log.c tests/test_bionic_log_compat.c -o $@
 
+$(HOST_LINKER_TEST): src/android_linker.c src/android_elf.c tests/test_android_linker.c include/android_linker.h include/android_elf.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_linker.c src/android_elf.c tests/test_android_linker.c -o $@
+
 $(HOST_ZIP_TEST): src/android_zip.c tests/test_android_zip.c include/android_zip.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_zip.c tests/test_android_zip.c -lz -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST)
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
@@ -121,6 +125,7 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_PROPERTY_COMPAT_TEST)
 	./$(HOST_BIONIC_LOG_TEST)
 	./$(HOST_ZIP_TEST)
+	./$(HOST_LINKER_TEST)
 
 $(ZLIB_PS4_DIR):
 	mkdir -p $@
