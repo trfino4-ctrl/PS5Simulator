@@ -55,7 +55,8 @@ enum {
     APEX_VK_CALLOUT_CREATE_DESCRIPTOR_SET_LAYOUT = 45,
     APEX_VK_CALLOUT_DESTROY_DESCRIPTOR_SET_LAYOUT = 46,
     APEX_VK_CALLOUT_CREATE_PIPELINE_LAYOUT = 47,
-    APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT = 48
+    APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT = 48,
+    APEX_VK_CALLOUT_CMD_BIND_PIPELINE = 49
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -91,7 +92,8 @@ static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
     "vkCmdSetScissor", "vkQueueSubmit",
     "vkCreateShaderModule", "vkDestroyShaderModule",
     "vkCreateDescriptorSetLayout", "vkDestroyDescriptorSetLayout",
-    "vkCreatePipelineLayout", "vkDestroyPipelineLayout"
+    "vkCreatePipelineLayout", "vkDestroyPipelineLayout",
+    "vkCmdBindPipeline"
 };
 
 static int read_guest_bytes(
@@ -1890,6 +1892,39 @@ static ApexGuestCpuCalloutAction callout_cmd_dynamic_state(
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
+static ApexGuestCpuCalloutAction callout_cmd_bind_pipeline(
+    ApexAndroidVulkanBridge *b, A64CpuState *st) {
+    uint64_t cb_value = 0u, pipeline_value = 0u;
+    ApexAndroidVulkanHandle *command_entry, *pool_entry, *pipeline_entry;
+    PFN_vkCmdBindPipeline fn = (PFN_vkCmdBindPipeline)
+        resolve_host_function(b, b->instance, "vkCmdBindPipeline");
+    if (fn == NULL ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,
+                               st->x[0], &cb_value) ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE,
+                               st->x[2], &pipeline_value))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    command_entry = find_guest_handle(
+        b, APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER, st->x[0]);
+    pipeline_entry = find_guest_handle(
+        b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE, st->x[2]);
+    if (command_entry == NULL || pipeline_entry == NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    pool_entry = find_guest_handle(
+        b, APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,
+        command_entry->owner_guest_handle);
+    if (pool_entry == NULL ||
+        pool_entry->owner_guest_handle != pipeline_entry->owner_guest_handle ||
+        (st->x[1] != VK_PIPELINE_BIND_POINT_GRAPHICS &&
+         st->x[1] != VK_PIPELINE_BIND_POINT_COMPUTE))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkCommandBuffer)(uintptr_t)cb_value,
+       (VkPipelineBindPoint)st->x[1],
+       (VkPipeline)(uintptr_t)pipeline_value);
+    st->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction callout_queue_submit(
     ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
     enum { MAX_SUBMITS=16u, MAX_COMMANDS_PER_SUBMIT=64u };
@@ -2040,6 +2075,7 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
         case APEX_VK_CALLOUT_DESTROY_DESCRIPTOR_SET_LAYOUT: return callout_destroy_descriptor_set_layout(bridge,state);
         case APEX_VK_CALLOUT_CREATE_PIPELINE_LAYOUT: return callout_create_pipeline_layout(bridge,state,space);
         case APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT: return callout_destroy_pipeline_layout(bridge,state);
+        case APEX_VK_CALLOUT_CMD_BIND_PIPELINE: return callout_cmd_bind_pipeline(bridge,state);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }
