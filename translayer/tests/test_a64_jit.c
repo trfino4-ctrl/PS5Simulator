@@ -813,7 +813,7 @@ static void test_tbz_tbnz_jit(void) {
     memset(&state, 0, sizeof(state));
     block.count = 1;
     block.terminal = 1;
-    block.ops[0] = make_op(A64_OP_CBZ, 0, 0, 0, 64,
+    block.ops[0] = make_op(A64_OP_CBZ, 0, 0, 0, 32,
                            UINT64_C(0x9200), 1, 5, 0x9100);
     reference = state;
     CHECK(a64_execute_block(&block, &reference, NULL) == 1,
