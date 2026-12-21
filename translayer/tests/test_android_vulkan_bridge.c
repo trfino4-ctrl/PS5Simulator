@@ -29,6 +29,7 @@ static int g_descriptor_layout_created;
 static int g_pipeline_layout_created;
 static int g_render_pass_created;
 static int g_render_pass_destroyed;
+static uint64_t g_test_render_guest_handle;
 static const VkShaderModule TEST_SHADER_MODULE = (VkShaderModule)(uintptr_t)UINT64_C(0xABCD);
 static const VkDescriptorSetLayout TEST_DESCRIPTOR_LAYOUT = (VkDescriptorSetLayout)(uintptr_t)UINT64_C(0xBCDE);
 static const VkPipelineLayout TEST_PIPELINE_LAYOUT = (VkPipelineLayout)(uintptr_t)UINT64_C(0xCDEF);
@@ -1065,9 +1066,7 @@ int main(void) {
         assert(apex_guest_address_space_read(&space, output_addr, &render_guest, sizeof(render_guest)) == APEX_GUEST_MEMORY_OK);
         assert(render_guest != (uint64_t)(uintptr_t)TEST_RENDER_PASS);
         assert(g_render_pass_created == 1);
-        run_callout4(&runner, bridge.guest_addresses[53], (uint64_t)(uintptr_t)device,
-            render_guest, 0u, 0u);
-        assert(runner.state.x[0] == 0u && g_render_pass_destroyed == 1);
+        g_test_render_guest_handle = render_guest;
     }
 
     /* Create a graphics pipeline from guest stage/layout/render-pass handles. */
@@ -1079,16 +1078,9 @@ int main(void) {
         uint64_t stage_info_addr=TEST_GUEST_BASE+0x1D00u;
         uint64_t stage_name_addr=TEST_GUEST_BASE+0x1E00u;
         uint64_t graphics_out_addr=TEST_GUEST_BASE+0x1F00u;
-        uint64_t shader_guest=0u, layout_guest=0u, render_guest=UINT64_C(0xA000000000009999);
+        uint64_t shader_guest=0u, layout_guest=0u, render_guest=g_test_render_guest_handle;
         uint32_t slot;
-        for(slot=0u;slot<APEX_ANDROID_VULKAN_MAX_HANDLES;++slot)
-            if(!bridge.handles[slot].active)break;
-        assert(slot<APEX_ANDROID_VULKAN_MAX_HANDLES);
-        bridge.handles[slot].guest_handle=render_guest;
-        bridge.handles[slot].host_handle=UINT64_C(0xE0E0);
-        bridge.handles[slot].owner_guest_handle=(uint64_t)(uintptr_t)device;
-        bridge.handles[slot].kind=APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS;
-        bridge.handles[slot].active=1u;
+        assert(render_guest != 0u);
         /* Recreate minimal shader and layout handles for the pipeline test. */
         for(slot=0u;slot<APEX_ANDROID_VULKAN_MAX_HANDLES;++slot)
             if(!bridge.handles[slot].active)break;
@@ -1127,6 +1119,9 @@ int main(void) {
         run_callout4(&runner,bridge.guest_addresses[51],(uint64_t)(uintptr_t)device,
             (uint64_t)(uintptr_t)graphics_pipeline,0u,0u);
         assert(runner.state.x[0]==0u);
+        run_callout4(&runner, bridge.guest_addresses[53], (uint64_t)(uintptr_t)device,
+            render_guest, 0u, 0u);
+        assert(runner.state.x[0] == 0u && g_render_pass_destroyed == 1);
     }
 
     run_callout(&runner, bridge.guest_addresses[16],
