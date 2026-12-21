@@ -292,6 +292,25 @@ static void emit_logical(CodeWriter *w, const A64IROp *op) {
     emit_guest_write_rax(w, op->rd, 0);
 }
 
+static void emit_logical_immediate(CodeWriter *w, const A64IROp *op) {
+    int set_flags = op->opcode == A64_OP_ANDS_IMM;
+    emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+    emit_movabs_rcx(w, op->immediate);
+    if (op->width == 64) emit_u8(w, 0x48);
+    if (op->opcode == A64_OP_AND_IMM || set_flags) {
+        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* and rax/eax,rcx/ecx */
+    } else if (op->opcode == A64_OP_ORR_IMM) {
+        emit_u8(w, 0x09); emit_u8(w, 0xc8); /* or rax/eax,rcx/ecx */
+    } else if (op->opcode == A64_OP_EOR_IMM) {
+        emit_u8(w, 0x31); emit_u8(w, 0xc8); /* xor rax/eax,rcx/ecx */
+    } else {
+        w->failed = 1;
+        return;
+    }
+    emit_guest_write_rax(w, op->rd, 0);
+    if (set_flags) emit_store_nzcv_from_host_flags(w, 0);
+}
+
 static void emit_add_signed_offset(CodeWriter *w, uint64_t encoded_offset);
 
 static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
@@ -658,6 +677,15 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_add_sub_reg(w, op);
+                break;
+            case A64_OP_AND_IMM:
+            case A64_OP_ORR_IMM:
+            case A64_OP_EOR_IMM:
+            case A64_OP_ANDS_IMM:
+                if (op->width != 32 && op->width != 64)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_logical_immediate(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
                 break;
             case A64_OP_AND:
             case A64_OP_ORR:
