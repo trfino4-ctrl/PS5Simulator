@@ -2,7 +2,6 @@
 
 #include <assert.h>
 #include <stdint.h>
-#include <stdio.h>
 
 static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
     uint32_t *registers, uint32_t register_count, uint32_t budget,
@@ -52,18 +51,13 @@ static void test_conditional_branch_taken_and_not_taken(void) {
         UINT16_C(0x0038), UINT16_C(0x0004), /* if-eqz v0, +4 -> pc 5 (skip fall-through block) */
         UINT16_C(0x1112), /* const/4 v1, #1 */
         UINT16_C(0x010f), /* return v1 */
-        UINT16_C(0x9112), /* const/4 v1, #9 */
+        UINT16_C(0x0113), UINT16_C(0x0009), /* const/16 v1, #9 */
         UINT16_C(0x010f)
     };
     uint32_t registers[2] = {0u, 0u};
     ApexAndroidDexVmResult result;
     assert(run(code, (uint32_t)(sizeof(code) / sizeof(code[0])),
         registers, 2u, 32u, &result) == APEX_ANDROID_DEX_VM_OK);
-    if (result.return_value != 9u) {
-        (void)fprintf(stderr, "branch debug: return=%u v0=%u v1=%u pc=%u steps=%u\\n",
-            result.return_value, registers[0], registers[1],
-            result.final_pc, result.instructions_executed);
-    }
     assert(result.return_value == 9u);
 
     registers[0] = 1u;
@@ -98,7 +92,7 @@ static void test_literal_arithmetic_and_signed_shift(void) {
 
 static void test_division_by_zero_and_register_bounds(void) {
     const uint16_t divide[] = {
-        UINT16_C(0x0912), /* const/4 v0, #-7 */
+        UINT16_C(0x9012), /* const/4 v0, #-7 */
         UINT16_C(0x0012), /* const/4 v1, #0 */
         UINT16_C(0x0293), UINT16_C(0x0100), /* div-int v2, v0, v1 */
         UINT16_C(0x020f)
