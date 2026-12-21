@@ -59,6 +59,10 @@ jobs:
           check_gitlink translayer/graphics/vulkan-ps4 f4d940b723771b3fe637e8ac0704bb5d6ab19622
           check_gitlink translayer/graphics/Vulkan-Headers b32b336a4e540ca06c830c48deee337b6f5bca20
           check_gitlink translayer/upstream/ps4-kit 9c4db0d987978a6f8220df19c1b2b7f4ca25ffb1
+          check_gitlink translayer/browser/orbisweb fe99bc0cc7aa9cd86466762413559357101c5888
+          grep -Fq 'url = https://github.com/iHaiDeeZ/OrbisWeb.git' .gitmodules
+          grep -Fq 'download_folder=/data/apks' translayer/src/main.c
+          grep -Fq 'sceSystemServiceLaunchApp("WISP00001"' translayer/src/main.c
           grep -Fq 'url = https://github.com/iHaiDeeZ/ps4-kit.git' .gitmodules
           test -f translayer/graphics/vulkan-ps4/Makefile.orbis
           test -f translayer/graphics/Vulkan-Headers/include/vulkan/vulkan.h
