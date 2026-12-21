@@ -133,6 +133,28 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* Integer register-offset LDR/STR.
+  * Extend options: UXTW(2), UXTX(3), SXTW(6), SXTX(7).
+  * SIMD and signed-load opc variants are kept unsupported.
+  */
+ if ((insn & UINT32_C(0x3b200c00)) == UINT32_C(0x38200800)) {
+  uint8_t size_code=(uint8_t)((insn>>30)&3u);
+  uint8_t vector=(uint8_t)((insn>>26)&1u), opc=(uint8_t)((insn>>22)&3u);
+  uint8_t option=(uint8_t)((insn>>13)&7u), scaled=(uint8_t)((insn>>12)&1u);
+  if (vector || opc>1 ||
+      (option!=2 && option!=3 && option!=6 && option!=7))
+   return A64_ERR_UNSUPPORTED;
+  op->opcode=opc==1?A64_OP_LDR:A64_OP_STR;
+  op->width=(uint8_t)(1u<<size_code);
+  op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);
+  op->rm=(uint8_t)((insn>>16)&31u);
+  op->shift_type=3;
+  op->condition=option;
+  op->shift_amount=scaled?size_code:0;
+  return A64_OK;
+ }
+
  /* Integer unscaled-immediate and pre/post-index LDR/STR. */
  if ((insn & UINT32_C(0x3b200000)) == UINT32_C(0x38000000)) {
   uint8_t vector=(uint8_t)((insn>>26)&1u), size_code=(uint8_t)(insn>>30);
@@ -394,13 +416,33 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
    case A64_OP_STR: {
     size_t off;
     uint64_t base=read_gpr(state,op->rn,64,1), address, writeback=0;
-    if (op->shift_type>2) return A64_ERR_INTERNAL;
-    if (op->shift_type==2) {
+    if (op->shift_type==3) {
+     uint64_t index;
+     int signed_offset=(op->condition==6 || op->condition==7);
+     if (op->condition==2 || op->condition==6)
+      index=read_gpr(state,op->rm,32,0);
+     else if (op->condition==3 || op->condition==7)
+      index=read_gpr(state,op->rm,64,0);
+     else
+      return A64_ERR_INTERNAL;
+     if (op->condition==6)
+      index=(uint64_t)(int64_t)(int32_t)(uint32_t)index;
+     index <<= op->shift_amount;
+     if (signed_offset) {
+      if (!add_signed_address(base,index,&address)) return A64_ERR_MEMORY;
+     } else {
+      if (base>UINT64_MAX-index) return A64_ERR_MEMORY;
+      address=base+index;
+     }
+    } else {
+     if (op->shift_type>2) return A64_ERR_INTERNAL;
+     if (op->shift_type==2) {
      address=base;
      if (!add_signed_address(base,op->immediate,&writeback)) return A64_ERR_MEMORY;
     } else {
      if (!add_signed_address(base,op->immediate,&address)) return A64_ERR_MEMORY;
      writeback=address;
+     }
     }
     if (!memory_range(memory,address,op->width,&off)) return A64_ERR_MEMORY;
     if (op->opcode==A64_OP_LDR) {
@@ -410,7 +452,8 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
      result=read_gpr(state,op->rd,op->width==8?64:32,0);
      write_memory_le(memory->data+off,op->width,result);
     }
-    if (op->shift_type!=0) write_gpr(state,op->rn,64,1,writeback);
+    if (op->shift_type==1 || op->shift_type==2)
+     write_gpr(state,op->rn,64,1,writeback);
     break;
    }
    case A64_OP_LDP:
