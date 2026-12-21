@@ -46,6 +46,8 @@ enum {
 #define DT_VERSYM UINT64_C(0x6ffffff0)
 #define DT_VERNEED UINT64_C(0x6ffffffe)
 #define DT_VERNEEDNUM UINT64_C(0x6fffffff)
+#define DT_VERDEF UINT64_C(0x6ffffffc)
+#define DT_VERDEFNUM UINT64_C(0x6ffffffd)
 #define DT_ANDROID_RELR UINT64_C(0x6fffe000)
 #define DT_ANDROID_RELRSZ UINT64_C(0x6fffe001)
 #define DT_ANDROID_RELRENT UINT64_C(0x6fffe003)
@@ -58,6 +60,7 @@ enum {
 #define ELF_STB_WEAK 2u
 #define ELF_MAX_VERNEED 64u
 #define ELF_MAX_VERNAUX 128u
+#define ELF_MAX_VERDEF 128u
 
 #define ELF_HEADER_SIZE 64u
 #define ELF_PROGRAM_HEADER_SIZE 56u
@@ -200,10 +203,11 @@ static ApexElfStatus derive_symbol_count(const uint8_t *f,size_t n,
 }
 static ApexElfStatus inspect_symbols(const uint8_t *f,size_t n,ApexElfInfo *info,
  uint64_t symtab,uint64_t syment,uint64_t hash,uint64_t gnu,uint64_t versym,
- uint64_t verneed,uint64_t vnnum,int hv,int hvn) {
+ uint64_t verneed,uint64_t vnnum,uint64_t verdef,uint64_t vdnum,
+ int hv,int hvn,int hvd) {
     uint64_t bytes,off;uint32_t i;ApexElfStatus st;
     if(!symtab) {
-        if(hv||hvn||versym||verneed||vnnum)return APEX_ELF_ERR_FORMAT;
+        if(hv||hvn||hvd||versym||verneed||vnnum||verdef||vdnum)return APEX_ELF_ERR_FORMAT;
         return APEX_ELF_OK;
     }
     if(syment!=24u||!info->strtab_size)return APEX_ELF_ERR_FORMAT;
@@ -225,6 +229,13 @@ static ApexElfStatus inspect_symbols(const uint8_t *f,size_t n,ApexElfInfo *info
            !read_virtual(f,n,info,verneed,b,16))return APEX_ELF_ERR_RANGE;
         info->verneed_vaddr=verneed;info->verneed_count=(uint32_t)vnnum;
         info->has_verneed=1;
+    }
+    if(hvd||vdnum) {
+        uint8_t b[20];
+        if(!verdef||!vdnum||vdnum>ELF_MAX_VERDEF||
+           !read_virtual(f,n,info,verdef,b,20))return APEX_ELF_ERR_RANGE;
+        info->verdef_vaddr=verdef;info->verdef_count=(uint32_t)vdnum;
+        info->has_verdef=1;
     }
     for(i=1;i<info->symbol_count;i++) {
         uint8_t b[24];
@@ -337,7 +348,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     uint64_t dynamic_vaddr = 0;
     uint64_t dynamic_size = 0;
     uint64_t strtab=0,strsz=0,symtab=0,syment=0,hash=0,gnu_hash=0;
-    uint64_t versym=0,verneed=0,verneednum=0;
+    uint64_t versym=0,verneed=0,verneednum=0,verdef=0,verdefnum=0;
     uint64_t soname_index=UINT64_MAX,needed_indices[APEX_ELF_MAX_NEEDED];
     uint32_t needed_count=0,i;
     uint64_t rela=0,relasz=0,relaent=ELF_RELA_ENTRY_SIZE;
@@ -346,7 +357,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     uint64_t relr=0,relrent=8,android_relr=0,android_relrsz=0;
     uint64_t android_relrent=8,android_relrcount=0;
     int has_rel=0,has_relr=0,has_android_rel=0,has_android_rela=0;
-    int have_symtab=0,have_syment=0,have_versym=0,have_verneed=0;
+    int have_symtab=0,have_syment=0,have_versym=0,have_verneed=0,have_verdef=0;
     int have_android_relr=0;
     int dynamic_terminated=0;
 
@@ -498,6 +509,8 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
                 case DT_VERSYM: versym=value;have_versym=1;break;
                 case DT_VERNEED: verneed=value;have_verneed=1;break;
                 case DT_VERNEEDNUM: verneednum=value;break;
+                case DT_VERDEF: verdef=value;have_verdef=1;break;
+                case DT_VERDEFNUM: verdefnum=value;break;
                 case DT_SONAME: soname_index=value;break;
                 case DT_RELA: rela = value; break;
                 case DT_RELASZ: relasz = value; break;
@@ -546,9 +559,9 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
             ApexElfStatus st;
             if(!have_syment)return APEX_ELF_ERR_FORMAT;
             st=inspect_symbols(file,file_size,&info,symtab,syment,hash,gnu_hash,
-                               versym,verneed,verneednum,have_versym,have_verneed);
+                               versym,verneed,verneednum,verdef,verdefnum,have_versym,have_verneed,have_verdef);
             if(st!=APEX_ELF_OK)return st;
-        } else if(have_syment||hash||gnu_hash)return APEX_ELF_ERR_FORMAT;
+        } else if(have_syment||hash||gnu_hash||have_versym||have_verneed||have_verdef||verneednum||verdefnum)return APEX_ELF_ERR_FORMAT;
 
         if(have_android_relr&&has_relr) {
             if(android_relr!=relr||android_relrsz!=relrsz||android_relrent!=relrent)
