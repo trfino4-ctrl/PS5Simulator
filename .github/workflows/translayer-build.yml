@@ -203,7 +203,7 @@ jobs:
               "$tool" pkg_validate --verbose "$pkg"
 
               # pkg_listentries reports PKG metadata records, not files inside the
-              # game's inner PFS. Keep metadata checks here, then extract the PFS
+              # inner game PFS. Keep metadata checks here, then extract the PFS
               # and verify the actual executable and shader asset paths.
               "$tool" pkg_listentries "$pkg" | tee /tmp/translayer-pkg-entries.txt
               grep -q ICON0_PNG /tmp/translayer-pkg-entries.txt
