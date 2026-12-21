@@ -171,10 +171,13 @@ ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
         memcpy(module->file_name, planned->file_name,
                strlen(planned->file_name) + 1u);
 
-        status = read_module_file(staging_directory, planned->file_name,
-                                  (uint8_t **)&module->file_bytes,
-                                  &module->file_size);
-        if (status != APEX_NATIVE_LOAD_OK) goto failed;
+        {
+            uint8_t *file_bytes = NULL;
+            status = read_module_file(staging_directory, planned->file_name,
+                                      &file_bytes, &module->file_size);
+            if (status != APEX_NATIVE_LOAD_OK) goto failed;
+            module->file_bytes = file_bytes;
+        }
         if (module->file_size > APEX_ANDROID_NATIVE_MAX_TOTAL_SIZE -
                                     total_file_bytes) {
             status = APEX_NATIVE_LOAD_ERR_LIMIT;
