@@ -45,6 +45,8 @@ typedef struct {
  * so intra-APK symbol references can resolve across the complete DT_NEEDED map.
  * guest_start/end are guest virtual addresses only: this API does not mmap
  * executable memory, run constructors, create ABI trampolines or execute code.
+ * The linker-aware create variant borrows external module buffers from the
+ * platform linker; the source platform linker must outlive the resulting map.
  */
 typedef struct {
     uint32_t module_count;
