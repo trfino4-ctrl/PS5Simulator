@@ -2,6 +2,7 @@
 
 #include <limits.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -481,10 +482,16 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                     status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
                     break;
                 }
-                if (compare_condition(opcode, config->registers[high], 0u) &&
-                    !branch_target(config, pc, sign_extend16(raw_offset),
-                                   &next_pc))
-                    status = APEX_ANDROID_DEX_VM_ERR_BRANCH;
+                if (compare_condition(opcode, config->registers[high], 0u)) {
+                    if (!branch_target(config, pc, sign_extend16(raw_offset),
+                                       &next_pc))
+                        status = APEX_ANDROID_DEX_VM_ERR_BRANCH;
+                }
+                (void)fprintf(stderr,
+                    "DEXVM ifz pc=%u opcode=%02x reg=%u value=%08x offset=%d next=%u status=%d\\n",
+                    pc, (unsigned)opcode, (unsigned)high,
+                    config->registers[high], (int)sign_extend16(raw_offset),
+                    next_pc, (int)status);
                 break;
             }
 
