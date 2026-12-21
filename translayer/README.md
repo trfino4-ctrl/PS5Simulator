@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.21 with a bounded DEX integer-interpreter foundation plus APK boot preflight and DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.21
+
+- Added an isolated, bounded Dalvik/DEX interpreter slice for 32-bit integer moves, constants, arithmetic, shifts, conditional branches and returns.
+- Execution uses caller-owned guest registers, validated code-unit bounds, explicit register/branch/division errors, and a hard instruction budget to stop runaway loops.
+- Unsupported operations such as invoke, object/array access, exceptions, wide values and floating point fail closed with the opcode recorded for diagnostics.
+- Added host tests for arithmetic, moves, signed shifts, branch paths, invalid registers, divide-by-zero, unsupported opcodes and instruction-budget exhaustion.
+- This is the first execution-engine slice, not a complete ART runtime and not yet connected to DEX class/method resolution, code_item extraction, JNI invocation, Android framework startup or the APK Boot launch path. APKs must not be reported as launched based on this interpreter test alone.
 
 ## Included in milestone 0.7.20
 
@@ -349,7 +357,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.7.15**
+Package version: **0.7.21**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
