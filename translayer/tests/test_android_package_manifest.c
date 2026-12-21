@@ -136,28 +136,6 @@ static void build_minimal_dex(uint8_t dex[128]) {
     put32(dex+120u,1u); put32(dex+124u,0u);
     put32(dex+8u,adler32_test(dex+12u,116u));
 }
-static size_t build_zip_two(uint8_t *out,size_t cap,
-    const char *name1,const uint8_t *payload1,size_t size1,uint16_t method1,
-    const char *name2,const uint8_t *payload2,size_t size2,uint16_t method2) {
-    uint8_t zip1[16384],zip2[16384]; size_t n1,n2,e1,e2,c1,c2,s1,s2,l1,l2,cd,pos;
-    n1=build_zip_one(zip1,sizeof(zip1),name1,payload1,size1,method1,0);
-    n2=build_zip_one(zip2,sizeof(zip2),name2,payload2,size2,method2,0);
-    if(!n1||!n2||n1<22u||n2<22u)return 0u;
-    e1=n1-22u;e2=n2-22u;c1=get32(zip1+e1+16u);c2=get32(zip2+e2+16u);
-    s1=get32(zip1+e1+12u);s2=get32(zip2+e2+12u);l1=c1;l2=c2;
-    cd=l1+l2;
-    if(cd>cap||s1>cap-cd||s2>cap-cd-s1||22u>cap-cd-s1-s2)return 0u;
-    memcpy(out,zip1,l1);memcpy(out+l1,zip2,l2);
-    memcpy(out+cd,zip1+c1,s1);
-    memcpy(out+cd+s1,zip2+c2,s2);
-    /* The second central-directory record now follows the first local member. */
-    put32(out+cd+s1+42u,(uint32_t)(l1+get32(zip2+c2+42u)));
-    pos=cd+s1+s2;memset(out+pos,0,22u);
-    put32(out+pos,UINT32_C(0x06054b50));
-    put16(out+pos+8u,2u);put16(out+pos+10u,2u);
-    put32(out+pos+12u,(uint32_t)(s1+s2));put32(out+pos+16u,(uint32_t)cd);
-    return pos+22u;
-}
 static void test_dex_header_and_archive_validation(void) {
     uint8_t dex[128],bad[128],apk[32768];size_t apk_size;
     ApexAndroidDexInfo info;ApexAndroidDexArchiveInfo archive_info;
