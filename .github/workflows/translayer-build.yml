@@ -200,9 +200,16 @@ jobs:
             # GL_INVALID_ENUM token without including a GL token header.
             # Define the Khronos value only for this isolated PS4 cross-build.
             sed -i "s/-DHAVE_SYSCONF=1/-DHAVE_SYSCONF=1 -DGL_INVALID_ENUM=0x0500/" graphics/opengnm-psbc/config.orbis.mak
-            make -C graphics/opengnm-psbc -f Makefile.orbis -j2
+            # OpenOrbis' Ubuntu 20.04 image ships versioned llvm-ar-12, but
+            # the upstream PSBC and Vulkan makefiles request an unversioned
+            # llvm-ar executable. Resolve the real archiver once and pass it
+            # explicitly to both make invocations.
+            AR_BIN="$(command -v llvm-ar || command -v llvm-ar-12 || command -v ar)"
+            test -n "$AR_BIN"
+            echo "Using archiver: $AR_BIN"
+            make -C graphics/opengnm-psbc -f Makefile.orbis -j2 AR="$AR_BIN"
             test -s graphics/opengnm-psbc/libpsbc.orbis.a
-            make -C graphics/vulkan-ps4 -f Makefile.orbis -j2
+            make -C graphics/vulkan-ps4 -f Makefile.orbis -j2 AR="$AR_BIN"
             test -s graphics/vulkan-ps4/libvulkan_ps4.a
             test -s graphics/vulkan-ps4/libvulkan_ps4.so
           '
