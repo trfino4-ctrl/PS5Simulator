@@ -86,6 +86,26 @@ static void test_cbz_cbnz(void){
  CHECK(a64_execute_block(&block,&cpu,NULL)==1,"CBNZ exits block");
  CHECK(cpu.pc==0x8ffc,"CBNZ sign-extends backward branch");
 }
+static void test_adds_and_conditional_branch(void){
+ const uint32_t add_branch[]={UINT32_C(0xb1000420),UINT32_C(0x54000040)};
+ const uint32_t sub_branch[]={UINT32_C(0xf1000420),UINT32_C(0x54000044)};
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=UINT64_MAX;
+ CHECK(translate_words(add_branch,2,0xa000,&block)==A64_OK,
+       "ADDS immediate and B.EQ translate");
+ CHECK(block.count==2 && block.terminal==1,"B.cond terminates the translated block");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"ADDS/B.EQ executes");
+ CHECK(cpu.x[0]==0,"ADDS writes the zero result");
+ CHECK(cpu.nzcv==UINT32_C(0x60000000),"ADDS sets Z and C for unsigned wraparound");
+ CHECK(cpu.pc==UINT64_C(0xa00c),"B.EQ uses the conditional PC-relative target");
+ memset(&cpu,0,sizeof(cpu));
+ CHECK(translate_words(sub_branch,2,0xb000,&block)==A64_OK,
+       "SUBS immediate and B.MI translate");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"SUBS/B.MI executes");
+ CHECK(cpu.x[0]==UINT64_MAX,"SUBS wraps a 64-bit underflow");
+ CHECK(cpu.nzcv==UINT32_C(0x80000000),"SUBS sets N and clears C on borrow");
+ CHECK(cpu.pc==UINT64_C(0xb00c),"B.MI takes the negative-result branch");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -97,7 +117,8 @@ static void test_error_reporting(void){
 }
 int main(void){
  test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
- test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();test_error_reporting();
+ test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
+ test_adds_and_conditional_branch();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
