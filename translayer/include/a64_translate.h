@@ -26,6 +26,8 @@ typedef struct { uint8_t *data; uint64_t guest_base; size_t size; } A64Memory;
 typedef struct {
  /* LDP/STP: rm=Rt2, shift_type=offset=0, pre=1, post=2.
   * LDR literal: shift_type=1 marks sign-extending LDRSW.
+  * LDR/STR register-offset: shift_type=3, rm=index, condition=option,
+  * and shift_amount is the optional scale (0 to log2(access width)).
   */
  uint8_t opcode, rd, rn, rm, width, shift_type, shift_amount, condition;
  uint64_t immediate, pc;
