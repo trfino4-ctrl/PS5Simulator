@@ -143,7 +143,8 @@ static int find_file_name(const ApexAndroidDependencyPlan *plan,
 
 static ApexAndroidDependencyStatus visit_dependencies(
     ApexAndroidDependencyPlan *plan, uint8_t index,
-    uint8_t state[APEX_ANDROID_DEPS_MAX_MODULES]) {
+    uint8_t state[APEX_ANDROID_DEPS_MAX_MODULES],
+    const ApexAndroidLinker *platform_linker) {
     ApexAndroidDependencyNode *node;
     uint32_t i;
     if (index >= plan->discovered_count) return APEX_DEPS_ERR_ELF;
@@ -162,6 +163,11 @@ static ApexAndroidDependencyStatus visit_dependencies(
         if (!safe_module_name(needed)) return APEX_DEPS_ERR_ELF;
         provider = find_soname(plan, needed);
         if (provider < 0) {
+            if (apex_android_linker_has_provider(platform_linker, needed)) {
+                node->needed_provider[i] =
+                    (uint8_t)APEX_ANDROID_DEPS_EXTERNAL_PROVIDER;
+                continue;
+            }
             if (plan->missing_dependency_count == 0u) {
                 memcpy(plan->first_missing_from_soname, node->elf.soname,
                        strlen(node->elf.soname) + 1u);
@@ -178,7 +184,8 @@ static ApexAndroidDependencyStatus visit_dependencies(
         }
         if (state[provider] == 0u) {
             ApexAndroidDependencyStatus status =
-                visit_dependencies(plan, (uint8_t)provider, state);
+                visit_dependencies(plan, (uint8_t)provider, state,
+                                   platform_linker);
             if (status != APEX_DEPS_OK) return status;
         }
     }
@@ -191,8 +198,9 @@ static ApexAndroidDependencyStatus visit_dependencies(
     return APEX_DEPS_OK;
 }
 
-ApexAndroidDependencyStatus apex_android_native_build_dependency_plan(
+ApexAndroidDependencyStatus apex_android_native_build_dependency_plan_with_linker(
     const char *staging_directory, const char *root_file_name,
+    const ApexAndroidLinker *platform_linker,
     ApexAndroidDependencyPlan *out_plan) {
     struct stat directory_stat;
     DIR *directory = NULL;
@@ -282,11 +290,18 @@ ApexAndroidDependencyStatus apex_android_native_build_dependency_plan(
     memset(visit_state, 0, sizeof(visit_state));
     {
         ApexAndroidDependencyStatus status = visit_dependencies(
-            out_plan, (uint8_t)root_index, visit_state);
+            out_plan, (uint8_t)root_index, visit_state, platform_linker);
         if (status != APEX_DEPS_OK) return status;
     }
     return out_plan->missing_dependency_count == 0u ?
         APEX_DEPS_OK : APEX_DEPS_ERR_MISSING;
+}
+
+ApexAndroidDependencyStatus apex_android_native_build_dependency_plan(
+    const char *staging_directory, const char *root_file_name,
+    ApexAndroidDependencyPlan *out_plan) {
+    return apex_android_native_build_dependency_plan_with_linker(
+        staging_directory, root_file_name, NULL, out_plan);
 }
 
 const char *apex_android_dependency_status_string(
