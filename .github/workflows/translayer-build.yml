@@ -357,6 +357,7 @@ jobs:
               test -s "$extracted/uroot/eboot.bin"
               test -s "$extracted/uroot/sce_module/libc.prx"
               test -s "$extracted/uroot/sce_module/libSceFios2.prx"
+              test -s "$extracted/uroot/sce_sys/about/right.sprx"
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
               echo "PKG filesystem verified: eboot.bin, OpenOrbis runtime modules and both GNM shader binaries are present."

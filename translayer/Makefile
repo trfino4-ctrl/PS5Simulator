@@ -226,8 +226,13 @@ sce_module/libSceFios2.prx: $(RUNTIME_MODULE_DIR)/libSceFios2.prx
 	test -s $<
 	cp $< $@
 
-pkg.gp4: eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb
-	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
+sce_sys/about/right.sprx: package-assets/right.sprx
+	mkdir -p sce_sys/about
+	test -s $<
+	cp $< $@
+
+pkg.gp4: eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb
+	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BINDIR)/PkgTool.Core pkg_build $< .
@@ -235,4 +240,4 @@ $(CONTENT_ID).pkg: pkg.gp4
 pkg: $(CONTENT_ID).pkg
 
 clean:
-	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.spv assets/shaders/triangle.frag.spv assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(CONTENT_ID).pkg
+	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_module/libc.prx sce_module/libSceFios2.prx sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.spv assets/shaders/triangle.frag.spv assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(CONTENT_ID).pkg
