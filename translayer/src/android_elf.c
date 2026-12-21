@@ -14,6 +14,7 @@ enum {
     EM_AARCH64 = 183,
     PT_LOAD = 1,
     PT_DYNAMIC = 2,
+    PT_TLS = 7,
     PF_X = 1,
     DT_NULL = 0,
     DT_NEEDED = 1,
@@ -367,6 +368,8 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     uint64_t dynamic_vaddr = 0;
     uint64_t dynamic_size = 0;
     uint64_t init_vaddr = 0, init_array_vaddr = 0, init_array_size = 0;
+    uint64_t tls_offset = 0, tls_vaddr = 0, tls_file_size = 0;
+    uint64_t tls_memory_size = 0, tls_alignment = 1;
     uint64_t strtab=0,strsz=0,symtab=0,syment=0,hash=0,gnu_hash=0;
     uint64_t versym=0,verneed=0,verneednum=0,verdef=0,verdefnum=0;
     uint64_t soname_index=UINT64_MAX,needed_indices[APEX_ELF_MAX_NEEDED];
@@ -381,6 +384,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     int have_android_relr=0;
     int dynamic_terminated=0;
     int have_init=0, have_init_array=0, have_init_array_size=0;
+    int have_tls=0;
 
     if (!file || !out) return APEX_ELF_ERR_ARGUMENT;
     memset(&info, 0, sizeof(info));
@@ -465,6 +469,14 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
             dynamic_size = p_filesz;
             info.dynamic_vaddr = p_vaddr;
             info.dynamic_size = p_filesz;
+        } else if (p_type == PT_TLS) {
+            if (have_tls) return APEX_ELF_ERR_FORMAT;
+            have_tls = 1;
+            tls_offset = p_offset;
+            tls_vaddr = p_vaddr;
+            tls_file_size = p_filesz;
+            tls_memory_size = p_memsz;
+            tls_alignment = p_align > 1u ? p_align : 1u;
         }
     }
 
@@ -491,6 +503,25 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
         if (!vaddr_in_segments(&info, segment->virtual_address,
                                segment->memory_size))
             return APEX_ELF_ERR_RANGE;
+    }
+
+    if (have_tls) {
+        uint64_t mapped_tls_offset = 0u;
+        if (tls_file_size > tls_memory_size)
+            return APEX_ELF_ERR_RANGE;
+        if (tls_memory_size != 0u &&
+            !vaddr_in_segments(&info, tls_vaddr, tls_memory_size))
+            return APEX_ELF_ERR_RANGE;
+        if (tls_file_size != 0u &&
+            (!vaddr_to_file_offset(&info, tls_vaddr, tls_file_size,
+                                   &mapped_tls_offset) ||
+             mapped_tls_offset != tls_offset))
+            return APEX_ELF_ERR_RANGE;
+        info.has_tls = 1u;
+        info.tls_vaddr = tls_vaddr;
+        info.tls_file_size = tls_file_size;
+        info.tls_memory_size = tls_memory_size;
+        info.tls_alignment = tls_alignment;
     }
 
     if (info.has_dynamic) {
@@ -1049,6 +1080,47 @@ ApexElfStatus apex_elf_get_init_functions(const ApexElfInfo *info,
             out_functions[written++] = function;
         }
     }
+    return APEX_ELF_OK;
+}
+
+ApexElfStatus apex_elf_get_tls_template(const ApexElfInfo *info,
+    const uint8_t *image, size_t image_capacity,
+    uint8_t *out_template, size_t template_capacity, size_t *out_size) {
+    uint64_t image_offset;
+    size_t file_size, memory_size;
+
+    if (out_size != NULL) *out_size = 0u;
+    if (info == NULL || image == NULL || out_size == NULL || !info->loaded)
+        return APEX_ELF_ERR_ARGUMENT;
+    if (!info->has_tls) return APEX_ELF_ERR_FORMAT;
+    if (info->image_size > (uint64_t)image_capacity)
+        return APEX_ELF_ERR_BUFFER_TOO_SMALL;
+    if (info->tls_file_size > info->tls_memory_size)
+        return APEX_ELF_ERR_FORMAT;
+    if (info->tls_file_size > (uint64_t)SIZE_MAX ||
+        info->tls_memory_size > (uint64_t)SIZE_MAX)
+        return APEX_ELF_ERR_LIMIT;
+    if (info->tls_vaddr < info->min_vaddr)
+        return APEX_ELF_ERR_FORMAT;
+
+    file_size = (size_t)info->tls_file_size;
+    memory_size = (size_t)info->tls_memory_size;
+    *out_size = memory_size;
+    if (memory_size > template_capacity ||
+        (memory_size != 0u && out_template == NULL))
+        return APEX_ELF_ERR_BUFFER_TOO_SMALL;
+
+    image_offset = info->tls_vaddr - info->min_vaddr;
+    if (image_offset > info->image_size ||
+        info->tls_memory_size > info->image_size - image_offset ||
+        info->tls_memory_size > (uint64_t)image_capacity ||
+        !vaddr_in_segments(info, info->tls_vaddr, info->tls_memory_size))
+        return APEX_ELF_ERR_RANGE;
+
+    if (file_size != 0u)
+        memmove(out_template, image + (size_t)image_offset, file_size);
+    if (memory_size > file_size)
+        memset(out_template + file_size, 0, memory_size - file_size);
     return APEX_ELF_OK;
 }
 

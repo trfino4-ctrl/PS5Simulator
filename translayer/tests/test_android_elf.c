@@ -103,6 +103,134 @@ static void make_init_fixture(uint8_t file[FIXTURE_SIZE]) {
     put64(file + 0x2b0u, UINT64_C(0x100200));
 }
 
+static void make_tls_fixture(uint8_t file[FIXTURE_SIZE]) {
+    uint8_t *ph;
+    unsigned i;
+    make_fixture(file);
+    put16(file + 56u, 3u);
+    ph = file + 64u + 2u * 56u;
+    put32(ph, 7u);             /* PT_TLS */
+    put32(ph + 4u, 4u);        /* PF_R */
+    put64(ph + 8u, 0x120u);
+    put64(ph + 16u, 0x120u);
+    put64(ph + 32u, 8u);
+    put64(ph + 40u, 24u);
+    put64(ph + 48u, 8u);
+    for (i = 0u; i < 8u; ++i) file[0x120u + i] = (uint8_t)(0xa0u + i);
+}
+
+static void test_tls_metadata_and_template(void) {
+    uint8_t file[FIXTURE_SIZE], image[0x400];
+    uint8_t tls_template[24], too_small[23], bss_template[16];
+    ApexElfInfo info;
+    size_t tls_size = 0u;
+    unsigned i;
+
+    make_tls_fixture(file);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "valid PT_TLS metadata is accepted");
+    CHECK(info.has_tls && info.tls_vaddr == 0x120u &&
+          info.tls_file_size == 8u && info.tls_memory_size == 24u &&
+          info.tls_alignment == 8u,
+          "PT_TLS template bounds and effective alignment are retained");
+    CHECK(apex_elf_load_image(file, sizeof(file), UINT64_C(0x100000),
+          image, sizeof(image), &info) == APEX_ELF_OK,
+          "ELF containing PT_TLS is staged");
+    memset(tls_template, 0xcc, sizeof(tls_template));
+    CHECK(apex_elf_get_tls_template(&info, image, sizeof(image),
+          tls_template, sizeof(tls_template), &tls_size) == APEX_ELF_OK,
+          "relocated TLS initialization template is materialized");
+    CHECK(tls_size == sizeof(tls_template),
+          "TLS materializer reports p_memsz");
+    for (i = 0u; i < 8u; ++i)
+        CHECK(tls_template[i] == (uint8_t)(0xa0u + i),
+              "TLS file-backed template bytes are preserved");
+    for (i = 8u; i < sizeof(tls_template); ++i)
+        CHECK(tls_template[i] == 0u,
+              "TLS p_memsz tail is zero-filled");
+
+    memset(too_small, 0xcc, sizeof(too_small));
+    tls_size = 0u;
+    CHECK(apex_elf_get_tls_template(&info, image, sizeof(image),
+          too_small, sizeof(too_small), &tls_size) ==
+          APEX_ELF_ERR_BUFFER_TOO_SMALL,
+          "undersized TLS destination is rejected");
+    CHECK(tls_size == sizeof(tls_template) && too_small[0] == 0xcc &&
+          too_small[sizeof(too_small) - 1u] == 0xcc,
+          "TLS capacity failure reports required size without partial writes");
+
+    /* A TLS block with no file initializer consists entirely of zero-fill. */
+    make_tls_fixture(file);
+    put64(file + 64u + 2u * 56u + 8u, FIXTURE_SIZE);
+    put64(file + 64u + 2u * 56u + 16u, 0x300u);
+    put64(file + 64u + 2u * 56u + 32u, 0u);
+    put64(file + 64u + 2u * 56u + 40u, 16u);
+    put64(file + 64u + 2u * 56u + 48u, 1u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "BSS-only PT_TLS metadata is accepted");
+    CHECK(apex_elf_load_image(file, sizeof(file), UINT64_C(0x100000),
+          image, sizeof(image), &info) == APEX_ELF_OK,
+          "BSS-only TLS image is staged");
+    memset(bss_template, 0xcc, sizeof(bss_template));
+    tls_size = 0u;
+    CHECK(apex_elf_get_tls_template(&info, image, sizeof(image),
+          bss_template, sizeof(bss_template), &tls_size) == APEX_ELF_OK &&
+          tls_size == sizeof(bss_template),
+          "BSS-only TLS template is materialized");
+    for (i = 0u; i < sizeof(bss_template); ++i)
+        CHECK(bss_template[i] == 0u, "BSS-only TLS data is zero-filled");
+
+    make_fixture(file);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "ELF without PT_TLS remains accepted");
+    CHECK(apex_elf_load_image(file, sizeof(file), UINT64_C(0x100000),
+          image, sizeof(image), &info) == APEX_ELF_OK,
+          "ELF without PT_TLS can still be staged");
+    CHECK(apex_elf_get_tls_template(&info, image, sizeof(image),
+          tls_template, sizeof(tls_template), &tls_size) == APEX_ELF_ERR_FORMAT,
+          "TLS materializer rejects images without PT_TLS");
+}
+
+static void test_rejects_malformed_tls_metadata(void) {
+    uint8_t file[FIXTURE_SIZE];
+    ApexElfInfo info;
+    uint8_t *ph;
+
+    make_tls_fixture(file);
+    ph = file + 64u + 2u * 56u;
+    put64(ph + 40u, 4u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
+          "PT_TLS p_filesz greater than p_memsz is rejected");
+
+    make_tls_fixture(file);
+    ph = file + 64u + 2u * 56u;
+    put64(ph + 8u, 0x128u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
+          "PT_TLS file offset must match its PT_LOAD mapping");
+
+    make_tls_fixture(file);
+    ph = file + 64u + 2u * 56u;
+    put64(ph + 16u, 0x3f0u);
+    put64(ph + 8u, FIXTURE_SIZE);
+    put64(ph + 32u, 0u);
+    put64(ph + 40u, 0x20u);
+    put64(ph + 48u, 1u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
+          "PT_TLS memory range outside PT_LOAD is rejected");
+
+    make_tls_fixture(file);
+    ph = file + 64u + 2u * 56u;
+    put64(ph + 48u, 3u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_FORMAT,
+          "PT_TLS alignment must be zero, one or a power of two");
+
+    make_tls_fixture(file);
+    put16(file + 56u, 4u);
+    memcpy(file + 64u + 3u * 56u, ph, 56u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_FORMAT,
+          "duplicate PT_TLS program headers are rejected");
+}
+
 static uint64_t get64(const uint8_t *p) {
     return (uint64_t)p[0] | ((uint64_t)p[1] << 8) |
            ((uint64_t)p[2] << 16) | ((uint64_t)p[3] << 24) |
@@ -433,6 +561,8 @@ int main(void) {
     test_inspection_and_relative_load();
     test_init_function_metadata_and_collection();
     test_rejects_malformed_init_metadata();
+    test_tls_metadata_and_template();
+    test_rejects_malformed_tls_metadata();
     test_rejects_bad_headers_and_ranges();
     test_rejects_unsupported_relocations_without_writing();
     test_relocation_type_inventory();
