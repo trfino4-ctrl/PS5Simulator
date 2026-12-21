@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sys/time.h>
 
 /* The bundled OpenOrbis headers use BSD aliases hidden by this SDK sysroot. */
 typedef unsigned short u_short;
@@ -104,6 +105,10 @@ typedef struct {
     int browser_settings_result;
     int browser_launch_result;
     uint8_t browser_launch_attempted;
+    uint8_t fps_visible;
+    uint32_t fps_window_frames;
+    uint64_t fps_window_start_us;
+    int fps_value;
 } AppState;
 
 static const Color C_BG       = {  8,  12,  20};
@@ -637,6 +642,7 @@ static void draw_footer(void) {
     draw_text("O  BACK", 610, 1054, 2, C_MUTED);
     draw_text("TRIANGLE  RESCAN", 780, 1054, 2, C_MUTED);
     draw_text("L1 / R1  SWITCH PAGE", 1080, 1054, 2, C_MUTED);
+    draw_text("L3  FPS COUNTER", 1450, 1054, 2, C_ACCENT);
 }
 
 static void draw_overview(const AppState *app, int controller_connected) {
@@ -1156,6 +1162,31 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 5) draw_gpu_lab(app);
     else draw_browser(app);
     draw_footer();
+    if (app->fps_visible) {
+        char fps_text[32];
+        snprintf(fps_text, sizeof(fps_text), "FPS: %d", app->fps_value);
+        fill_rect(1670, 126, 186, 48, C_PANEL2);
+        fill_rect(1670, 126, 4, 48, C_ACCENT);
+        draw_text(fps_text, 1690, 143, 2, C_ACCENT);
+    }
+}
+
+static void update_fps_counter(AppState *app) {
+    struct timeval now;
+    if (!app || gettimeofday(&now, NULL) != 0) return;
+    uint64_t now_us = (uint64_t)now.tv_sec * 1000000ull + (uint64_t)now.tv_usec;
+    if (app->fps_window_start_us == 0) {
+        app->fps_window_start_us = now_us;
+        app->fps_window_frames = 0;
+        return;
+    }
+    app->fps_window_frames++;
+    uint64_t elapsed_us = now_us - app->fps_window_start_us;
+    if (elapsed_us >= 500000ull) {
+        app->fps_value = (int)(((uint64_t)app->fps_window_frames * 1000000ull + elapsed_us / 2ull) / elapsed_us);
+        app->fps_window_frames = 0;
+        app->fps_window_start_us = now_us;
+    }
 }
 
 static void change_page(AppState *app, int delta) {
@@ -1242,6 +1273,7 @@ int main(void) {
             change_page(&app, -1);
         if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
             change_page(&app, 1);
+        if (pressed & ORBIS_PAD_BUTTON_L3) app.fps_visible = (uint8_t)!app.fps_visible;
         if (pressed & ORBIS_PAD_BUTTON_L1) change_page(&app, -1);
         if (pressed & ORBIS_PAD_BUTTON_R1) change_page(&app, 1);
         if (app.page == 1 &&
@@ -1271,6 +1303,7 @@ int main(void) {
             else if (app.page == 6) launch_orbisweb(&app, user_id);
         }
 
+        update_fps_counter(&app);
         render(&app, connected);
         if (app.page == 5 && app.gpu_test_done && app.gpu_test_ok) {
             uint32_t command_bytes = 0;
