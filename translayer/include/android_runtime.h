@@ -4,6 +4,7 @@
 #include "android_jni.h"
 #include "android_manifest.h"
 #include "android_properties.h"
+#include "android_log.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -64,6 +65,7 @@ typedef struct {
     ApexJniRegistry jni_registry;
     ApexManifestInfo manifest;
     ApexAndroidPropertyStore properties;
+    ApexAndroidLogger logger;
 } ApexAndroidRuntime;
 
 ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,

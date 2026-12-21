@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.5.7 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.5.8 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.5.8
+
+- Per-session Android logging wrapper with Android-compatible priority values (VERBOSE through FATAL; SILENT disables output).
+- Supports raw message writes and printf-style formatting through a host-provided sink callback.
+- Applies minimum-priority filtering, bounds tag/message buffers, marks truncated records, and tracks emitted/dropped messages.
+- Host tests cover priorities, formatting, filtering, truncation, missing sink and invalid arguments.
+- This is an internal logging layer, not yet exported as Bionic `__android_log_write` / `__android_log_print` symbols. Log transport to the PS4 UI/file/network still needs a concrete sink.
 
 ## Included in milestone 0.5.7
 
@@ -164,7 +172,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.5.7**
+Package version: **0.5.8**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -211,6 +219,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_properties.c — bounded Android system-property storage and read API.
 - translayer/include/android_properties.h — Android property store and read interfaces.
 - translayer/tests/test_android_properties.c — property validation, capacity and read tests.
+- translayer/src/android_log.c — bounded Android-compatible priority/filter/format logging.
+- translayer/include/android_log.h — logging records, sink and session API.
+- translayer/tests/test_android_log.c — priority, formatting, truncation and sink tests.
 - translayer/src/android_manifest.c — bounded compiled Android XML manifest parser.
 - translayer/include/android_manifest.h — manifest metadata structures and parser API.
 - translayer/tests/test_android_manifest.c — AXML metadata, malformed-input and runtime integration tests.
