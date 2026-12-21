@@ -208,6 +208,39 @@ static void test_control_flow(void) {
     CHECK(state.pc == UINT64_C(0x6004), "RET branches to X30");
 }
 
+static void test_cbz_cbnz_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    block.count = 1;
+    block.terminal = 1;
+    block.ops[0] = make_op(A64_OP_CBZ, 0, 0, 0, 64, UINT64_C(0x9000), 0, 0, 0x8000);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == 1,
+          "CBZ reference exits");
+    CHECK(compile_and_run(&block, &state, NULL, &result), "CBZ JIT compiles");
+    CHECK(result == 1 && state.pc == UINT64_C(0x9000),
+          "CBZ JIT takes zero branch");
+    CHECK(state.pc == reference.pc, "CBZ JIT matches reference");
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    block.count = 1;
+    block.terminal = 1;
+    block.ops[0] = make_op(A64_OP_CBNZ, 0, 1, 0, 32, UINT64_C(0xa000), 0, 0, 0x8100);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == 1,
+          "CBNZ reference exits");
+    CHECK(compile_and_run(&block, &state, NULL, &result), "CBNZ JIT compiles");
+    CHECK(result == 1 && state.pc == UINT64_C(0x8104),
+          "CBNZ JIT preserves fallthrough when zero");
+    CHECK(state.pc == reference.pc, "CBNZ JIT matches reference");
+}
+
 static void test_rejects_unsupported_and_invalid(void) {
     A64Block block;
     A64CpuState state;
@@ -237,6 +270,7 @@ int main(void) {
     test_shifted_logical_and_zero_register();
     test_memory_load_store_and_bounds();
     test_control_flow();
+    test_cbz_cbnz_jit();
     test_rejects_unsupported_and_invalid();
 
     if (failures != 0) {
