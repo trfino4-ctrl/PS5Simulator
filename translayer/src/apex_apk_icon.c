@@ -178,7 +178,7 @@ int apex_apk_icon_load(const char *apk_path,
     }
     /* Launcher resources are normally near the start of APK ZIP directories.
        Bound the search so large game archives do not stall the UI. */
-    for (uint32_t i = 0; i < count && i < 512u; ++i) {
+    for (uint32_t i = 0; i < count && i < 128u; ++i) {
         ApexZipEntryInfo info;
         if (apex_zip_archive_entry_info(archive, i, &info) != APEX_ZIP_OK ||
             info.is_directory || info.uncompressed_size > ICON_FILE_LIMIT) continue;
