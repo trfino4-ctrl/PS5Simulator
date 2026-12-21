@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,6 +114,8 @@ static const Color C_PURPLE   = {145, 128, 255};
 static const Color C_GREEN    = { 75, 218, 151};
 static const Color C_YELLOW   = {235, 190,  92};
 static const Color C_RED      = {240, 113, 121};
+
+extern "C" int sceSysmoduleLoadModuleInternal(uint32_t id);
 
 static int g_video = -1;
 static void *g_video_mem = NULL;
