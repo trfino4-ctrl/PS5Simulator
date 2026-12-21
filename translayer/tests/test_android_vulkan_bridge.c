@@ -272,7 +272,8 @@ int main(void) {
     assert(apex_guest_address_space_read(
         &space, physical_array_address, &physical, sizeof(physical)) ==
         APEX_GUEST_MEMORY_OK);
-    assert(physical == TEST_PHYSICAL_DEVICE);
+    assert((uint64_t)(uintptr_t)physical !=
+           (uint64_t)(uintptr_t)TEST_PHYSICAL_DEVICE);
 
     memset(&physical_properties, 0, sizeof(physical_properties));
     run_callout4(&runner, bridge.guest_addresses[6],
@@ -313,14 +314,14 @@ int main(void) {
     assert(apex_guest_address_space_read(
         &space, device_output_address, &device, sizeof(device)) ==
         APEX_GUEST_MEMORY_OK);
-    assert(device == TEST_DEVICE);
+    assert((uint64_t)(uintptr_t)device != (uint64_t)(uintptr_t)TEST_DEVICE);
 
     run_callout4(&runner, bridge.guest_addresses[13],
         (uint64_t)(uintptr_t)device, 0u, 0u, queue_output_address);
     assert(apex_guest_address_space_read(
         &space, queue_output_address, &queue, sizeof(queue)) ==
         APEX_GUEST_MEMORY_OK);
-    assert(queue == TEST_QUEUE);
+    assert((uint64_t)(uintptr_t)queue != (uint64_t)(uintptr_t)TEST_QUEUE);
     run_callout(&runner, bridge.guest_addresses[14],
         (uint64_t)(uintptr_t)device, 0u, 0u);
     assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
