@@ -19,3 +19,6 @@
 [submodule "translayer/graphics/Vulkan-Headers"]
 	path = translayer/graphics/Vulkan-Headers
 	url = https://github.com/KhronosGroup/Vulkan-Headers.git
+[submodule "translayer/upstream/ps4-kit"]
+	path = translayer/upstream/ps4-kit
+	url = https://github.com/iHaiDeeZ/ps4-kit.git

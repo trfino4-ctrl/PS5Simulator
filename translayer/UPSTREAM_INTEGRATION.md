@@ -99,3 +99,22 @@ Do not copy or vendor code from this repository until its actual license and pro
 ## Important non-goal
 
 This plan does not promise that every Android game will run. Games may require Google Play Services, DRM, anti-cheat, proprietary codecs, device-specific drivers, unsupported ARM64 instructions, or APIs that cannot be reproduced on PS4. Compatibility must be reported per game and per tested firmware.
+
+
+## Candidate 4: ps4-kit — shared PS4 runtime and RADV platform stack (MIT)
+
+- Upstream: https://github.com/iHaiDeeZ/ps4-kit
+- Pinned source commit: 9c4db0d987978a6f8220df19c1b2b7f4ca25ffb1 (2026-12-09)
+- License: MIT; upstream README also records separate notices for Mesa patches and bundled dlmalloc.
+- APEX path: `translayer/upstream/ps4-kit`.
+- Source is attached as a Git submodule at the immutable commit above. The repository has no `.gitmodules` file at that revision, so no nested submodules are required for the initial source attachment.
+
+### Why it is a strong candidate
+
+The project provides a PS4-specific OpenOrbis toolchain/CMake setup, runtime and allocator, thread-safe stdio and file/network wrappers, crash diagnostics, Mesa 26.0.8 RADV patch series, a VideoOut Vulkan presenter, and PKG/FTP scripts. It documents use on PS4 hardware and is a closer platform match than Android-hosted runtimes.
+
+### Integration boundary
+
+This is source attachment only. The APEX project currently builds through its own Makefile and has its own allocator, guest memory model, linker flags, GNM renderer, and package pipeline. ps4-kit's CMake toolchain, CRT replacement, malloc/pthread/mmap wraps, heap and VideoOut WSI must not be enabled wholesale: they may conflict with APEX's existing runtime and guest-memory assumptions. The RADV patch series also downloads the Mesa 26.0.8 source separately during its build; the submodule does not itself contain a prebuilt PS4 Vulkan library.
+
+Before using any part of ps4-kit in APEX, compare the public APIs and linker symbols against the current APEX runtime, then select non-conflicting components. The initial submodule is intentionally not initialized by normal CI and is not compiled or linked into the PKG yet. Do not treat its presence as Vulkan or runtime support.
