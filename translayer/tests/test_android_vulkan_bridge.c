@@ -225,8 +225,14 @@ static VkResult VKAPI_CALL fake_create_render_pass(
     assert(i->pAttachments[0].format == VK_FORMAT_R8G8B8A8_UNORM);
     assert(i->subpassCount == 1u && i->pSubpasses != NULL);
     assert(i->pSubpasses[0].pipelineBindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS);
+    assert(i->pSubpasses[0].inputAttachmentCount == 1u);
+    assert(i->pSubpasses[0].pInputAttachments[0].attachment == 0u);
     assert(i->pSubpasses[0].colorAttachmentCount == 1u);
     assert(i->pSubpasses[0].pColorAttachments[0].attachment == 0u);
+    assert(i->pSubpasses[0].pResolveAttachments[0].attachment == 0u);
+    assert(i->pSubpasses[0].pDepthStencilAttachment->attachment == 0u);
+    assert(i->pSubpasses[0].preserveAttachmentCount == 1u);
+    assert(i->pSubpasses[0].pPreserveAttachments[0] == 0u);
     assert(i->dependencyCount == 1u && i->pDependencies != NULL);
     ++g_render_pass_created; *out = TEST_RENDER_PASS; return VK_SUCCESS;
 }
@@ -1025,7 +1031,8 @@ int main(void) {
     /* Render-pass arrays are copied from guest memory and handles stay opaque. */
     {
         VkAttachmentDescription attachment;
-        VkAttachmentReference color_ref;
+        VkAttachmentReference color_ref, input_ref, resolve_ref, depth_ref;
+        uint32_t preserve_ref = 0u;
         VkSubpassDescription subpass;
         VkSubpassDependency dependency;
         VkRenderPassCreateInfo render_info;
@@ -1034,6 +1041,10 @@ int main(void) {
         uint64_t color_addr = TEST_GUEST_BASE + 0x2300u;
         uint64_t subpass_addr = TEST_GUEST_BASE + 0x2400u;
         uint64_t dependency_addr = TEST_GUEST_BASE + 0x2500u;
+        uint64_t input_addr = TEST_GUEST_BASE + 0x2640u;
+        uint64_t resolve_addr = TEST_GUEST_BASE + 0x2680u;
+        uint64_t depth_addr = TEST_GUEST_BASE + 0x26C0u;
+        uint64_t preserve_addr = TEST_GUEST_BASE + 0x2700u;
         uint64_t output_addr = TEST_GUEST_BASE + 0x2600u;
         uint64_t render_guest = 0u;
         memset(&attachment, 0, sizeof(attachment));
@@ -1048,10 +1059,17 @@ int main(void) {
         memset(&color_ref, 0, sizeof(color_ref));
         color_ref.attachment = 0u;
         color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        input_ref = color_ref; resolve_ref = color_ref; depth_ref = color_ref;
         memset(&subpass, 0, sizeof(subpass));
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.inputAttachmentCount = 1u;
+        subpass.pInputAttachments = (const VkAttachmentReference *)(uintptr_t)input_addr;
         subpass.colorAttachmentCount = 1u;
         subpass.pColorAttachments = (const VkAttachmentReference *)(uintptr_t)color_addr;
+        subpass.pResolveAttachments = (const VkAttachmentReference *)(uintptr_t)resolve_addr;
+        subpass.pDepthStencilAttachment = (const VkAttachmentReference *)(uintptr_t)depth_addr;
+        subpass.preserveAttachmentCount = 1u;
+        subpass.pPreserveAttachments = (const uint32_t *)(uintptr_t)preserve_addr;
         memset(&dependency, 0, sizeof(dependency));
         dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
         dependency.dstSubpass = 0u;
@@ -1068,6 +1086,10 @@ int main(void) {
         render_info.pDependencies = (const VkSubpassDependency *)(uintptr_t)dependency_addr;
         assert(apex_guest_address_space_write(&space, attachment_addr, &attachment, sizeof(attachment)) == APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space, color_addr, &color_ref, sizeof(color_ref)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, input_addr, &input_ref, sizeof(input_ref)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, resolve_addr, &resolve_ref, sizeof(resolve_ref)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, depth_addr, &depth_ref, sizeof(depth_ref)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, preserve_addr, &preserve_ref, sizeof(preserve_ref)) == APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space, subpass_addr, &subpass, sizeof(subpass)) == APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space, dependency_addr, &dependency, sizeof(dependency)) == APEX_GUEST_MEMORY_OK);
         assert(apex_guest_address_space_write(&space, info_addr, &render_info, sizeof(render_info)) == APEX_GUEST_MEMORY_OK);
