@@ -232,7 +232,7 @@ ApexZipStatus apex_zip_archive_entry_info(ApexZipArchive *a,
                 break;
             }
             memcpy(out_info->name, name, name_length);
-            out_info->name[name_length] = '\\0';
+            out_info->name[name_length] = '\0';
             out_info->compression_method = method;
             out_info->general_purpose_flags = flags;
             out_info->crc32 = u32(h + 16);
