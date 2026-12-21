@@ -269,6 +269,8 @@ static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
     if (set_flags) emit_store_nzcv_from_host_flags(w, subtract);
 }
 
+static void emit_condition_boolean(CodeWriter *w, uint8_t condition);
+
 static void emit_csel(CodeWriter *w, const A64IROp *op) {
     int width64 = op->width == 64;
 
