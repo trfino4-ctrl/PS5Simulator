@@ -249,7 +249,6 @@ static ApexGnmStatus load_pixel_shader(void) {
     memcpy(gpu_code, code, code_size);
     g_renderer.pixel_shader = (GnmPsShader *)g_renderer.pixel_metadata;
     gnmPsRegsSetAddress(&g_renderer.pixel_shader->registers, gpu_code);
-    g_renderer.pixel_shader->registers.spibaryccntl = 0;
     free(file_data);
     return APEX_GNM_OK;
 }
