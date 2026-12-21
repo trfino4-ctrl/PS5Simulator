@@ -58,6 +58,52 @@ jobs:
           set -euo pipefail
           docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c 'test -f graphics/opengnm/config.orbis.mak && cp graphics/opengnm/config.orbis.mak graphics/opengnm/config.mak && sed -i "s/-std=c11/-std=c11 -D_BSD_SOURCE/" graphics/opengnm/config.mak && make -C graphics/opengnm CC=clang -j2 && test -s graphics/opengnm/libopengnm.a'
 
+      - name: Build PS4 shader compiler and compile GNM triangle shaders
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y glslc libvulkan-dev python3-mako
+          mkdir -p translayer/graphics/SPIRV-Headers/include/spirv
+          ln -sfn "$GITHUB_WORKSPACE/translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml" \\
+            "$GITHUB_WORKSPACE/translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml"
+
+          cat > translayer/graphics/opengnm-psbc/config.mak <<'EOF'
+          OPENGNM_INCLUDE=../opengnm/include
+          SHARED_FLAGS=-Iinclude/ -Ilibpsbc/ -I../opengnm/include -I/usr/include -Isrc/ -Isrc/amd -Isrc/amd/common -Isrc/amd/common/nir -Isrc/amd/compiler -Isrc/amd/vulkan -Isrc/amd/vulkan/nir -Isrc/vulkan/runtime -Isrc/vulkan/runtime/bvh -Isrc/vulkan/util -Isrc/compiler -Isrc/compiler/nir -Isrc/compiler/spirv -Isrc/gallium/include -Isrc/mesa -Isrc/mesa/main -Isrc/util -Icmd/psbc -Iinclude/mesa -D_XOPEN_SOURCE=500 -DUTIL_ARCH_LITTLE_ENDIAN=1 -DUTIL_ARCH_BIG_ENDIAN=0 -DHAVE_STRUCT_TIMESPEC=1 -DHAVE_PTHREAD=1 -DHAVE_SYSCONF=1
+          CC=gcc
+          CXX=g++
+          LD=g++
+          AR=ar
+          PYTHON=python3
+          CFLAGS=-std=gnu11 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -include strings.h
+          CXXFLAGS=-std=c++17 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -include strings.h
+          LDFLAGS=-lm -pthread -ldl
+          EOF
+
+          ln -sfn src/compiler/spirv/spir-v.xml translayer/graphics/opengnm-psbc/../SPIRV-Headers/include/spirv/spir-v.xml
+          make -C translayer/graphics/opengnm-psbc -j2
+          test -x translayer/graphics/opengnm-psbc/opengnm-psbc
+
+          glslc -fshader-stage=vertex translayer/assets/shaders/triangle.vert.glsl -o translayer/assets/shaders/triangle.vert.spv
+          glslc -fshader-stage=fragment translayer/assets/shaders/triangle.frag.glsl -o translayer/assets/shaders/triangle.frag.spv
+          translayer/graphics/opengnm-psbc/opengnm-psbc -s vertex -f translayer/assets/shaders/triangle.vert.spv -o translayer/assets/shaders/triangle.vert.sb -4
+          translayer/graphics/opengnm-psbc/opengnm-psbc -s fragment -f translayer/assets/shaders/triangle.frag.spv -o translayer/assets/shaders/triangle.frag.sb -4
+
+          python3 - <<'PY'
+          import pathlib, struct
+          for name, expected in (("triangle.vert.sb", 1), ("triangle.frag.sb", 2)):
+              path = pathlib.Path("translayer/assets/shaders") / name
+              data = path.read_bytes()
+              assert len(data) >= 0x24 + 0x10 + 0x08 + 8, f"{name}: truncated shader"
+              magic = struct.unpack_from("<I", data, 0x24)[0]
+              stage = data[0x24 + 8]
+              assert magic == 0x72646853, f"{name}: GNM shader magic missing"
+              assert stage == expected, f"{name}: wrong GNM shader stage {stage}"
+              assert data[0x24 + 0x10 + 0x08 + 4:0x24 + 0x10 + 0x08 + 8] == b"\\xff\\xff\\xff\\xff", f"{name}: shader code offset table is invalid"
+              print(f"{name}: {len(data)} bytes, GNM stage {stage}, header valid")
+          PY
+
       - name: Build Linux x86-64 packaging utilities
         shell: bash
         run: |
