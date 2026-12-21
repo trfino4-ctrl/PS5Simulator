@@ -246,6 +246,58 @@ static void test_literal_load_and_indirect_branches(void){
  CHECK(cpu.pc==UINT64_C(0xabcdef0123456789) && cpu.x[30]==UINT64_C(0x7104),
        "BLR Xn branches and writes X30 link address");
 }
+static void test_register_offset_load_store(void){
+ const uint32_t code[]={
+  UINT32_C(0xf8626820), /* LDR X0,[X1,X2] UXTX */
+  UINT32_C(0xf8657883), /* LDR X3,[X4,X5,LSL #3] */
+  UINT32_C(0xb86858e6), /* LDR W6,[X7,W8,UXTW #2] */
+  UINT32_C(0xf86bd949), /* LDR X9,[X10,W11,SXTW #3] */
+  UINT32_C(0xf82e69ac)  /* STR X12,[X13,X14] */
+ };
+ A64Block block;A64CpuState cpu;uint8_t bytes[128];A64Memory memory;
+ memset(bytes,0,sizeof(bytes));
+ memory.data=bytes;memory.guest_base=UINT64_C(0x4000);memory.size=sizeof(bytes);
+ put64(bytes+8,UINT64_C(0x1111222233334444));
+ put64(bytes+32,UINT64_C(0x2222333344445555));
+ put32(bytes+60,UINT32_C(0xaabbccdd));
+ put64(bytes+48,UINT64_C(0x3333444455556666));
+ memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=UINT64_C(0x4000);cpu.x[2]=8;
+ cpu.x[4]=UINT64_C(0x4010);cpu.x[5]=2;
+ cpu.x[7]=UINT64_C(0x4030);cpu.x[8]=3;
+ cpu.x[10]=UINT64_C(0x4040);cpu.x[11]=UINT64_C(0xfffffffe);
+ cpu.x[12]=UINT64_C(0x4444555566667777);
+ cpu.x[13]=UINT64_C(0x4050);cpu.x[14]=8;
+ CHECK(translate_words(code,5,UINT64_C(0x8000),&block)==A64_OK,
+       "register-offset LDR/STR encodings translate");
+ CHECK(block.count==5,"register-offset block retains every operation");
+ CHECK(block.ops[0].shift_type==3 && block.ops[0].condition==3,
+       "UXTX register offset metadata is preserved");
+ CHECK(block.ops[1].shift_amount==3 && block.ops[1].condition==3,
+       "LSL-scaled register offset metadata is preserved");
+ CHECK(block.ops[2].shift_amount==2 && block.ops[2].condition==2,
+       "UXTW register offset metadata is preserved");
+ CHECK(block.ops[3].shift_amount==3 && block.ops[3].condition==6,
+       "SXTW register offset metadata is preserved");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,
+       "register-offset LDR/STR block executes");
+ CHECK(cpu.x[0]==UINT64_C(0x1111222233334444),
+       "UXTX offset load reads the base plus X index");
+ CHECK(cpu.x[3]==UINT64_C(0x2222333344445555),
+       "LSL-scaled offset load scales the X index");
+ CHECK(cpu.x[6]==UINT64_C(0xaabbccdd),
+       "UXTW scaled offset load zero-extends the W index");
+ CHECK(cpu.x[9]==UINT64_C(0x3333444455556666),
+       "SXTW scaled offset load sign-extends the W index");
+ CHECK(get64(bytes+88)==UINT64_C(0x4444555566667777),
+       "register-offset STR writes to base plus X index");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[1]=UINT64_C(0x4078);cpu.x[2]=8;
+ CHECK(translate_words(code,1,UINT64_C(0x8100),&block)==A64_OK,
+       "register-offset out-of-range load translates");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_ERR_MEMORY,
+       "register-offset out-of-range load is rejected");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -260,7 +312,8 @@ int main(void){
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();
- test_literal_load_and_indirect_branches();test_error_reporting();
+ test_literal_load_and_indirect_branches();test_register_offset_load_store();
+ test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
