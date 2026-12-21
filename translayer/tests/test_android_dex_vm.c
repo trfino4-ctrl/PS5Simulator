@@ -82,7 +82,11 @@ static void test_invoke_static_and_range_dispatch(void) {
     fixture.expected_arguments[0] = 4u;
     fixture.expected_arguments[1] = 9u;
     fixture.calls = 0u;
+    /* The range-form test starts with its own register inputs, not the
+       result register left behind by the preceding invoke test. */
     registers[0] = 0u;
+    registers[1] = 4u;
+    registers[2] = 9u;
     config.code_units = range_code;
     config.code_unit_count = (uint32_t)(sizeof(range_code) / sizeof(range_code[0]));
     config.register_count = 3u;
