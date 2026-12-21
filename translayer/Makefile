@@ -65,7 +65,7 @@ $(HOST_CONTROL_TEST): src/apex_controls.c tests/test_apex_controls.c include/ape
 	$(HOST_CC) $(HOST_CFLAGS) src/apex_controls.c tests/test_apex_controls.c -o $@
 
 $(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android_package.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c tests/test_android_package.c -lz -o $@
+	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package.c -lz -o $@
 
 $(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package_manifest.c -lz -o $@
