@@ -131,7 +131,8 @@ static const uint8_t FONT[36][7] = {
 };
 
 static uint32_t rgba(Color c) {
-    return 0x80000000u | ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | c.b;
+    /* VideoOut A8B8G8R8 expects little-endian RGBA bytes. */
+    return 0xff000000u | ((uint32_t)c.b << 16) | ((uint32_t)c.g << 8) | c.r;
 }
 
 static void fill_rect(int x, int y, int w, int h, Color c) {

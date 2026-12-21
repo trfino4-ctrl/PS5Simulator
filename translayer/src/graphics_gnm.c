@@ -269,7 +269,8 @@ static ApexGnmStatus init_render_targets(
     create_info.height = height;
     create_info.pitch = width;
     create_info.numslices = 1;
-    create_info.colorfmt = GNM_FMT_B8G8R8A8_SRGB;
+    /* Match VideoOut A8B8G8R8_SRGB: framebuffer memory is RGBA byte order. */
+    create_info.colorfmt = GNM_FMT_R8G8B8A8_SRGB;
     create_info.colortilemodehint = GNM_TM_DISPLAY_LINEAR_ALIGNED;
     create_info.mingpumode = gnmGpuMode();
     create_info.numsamples = 1;
