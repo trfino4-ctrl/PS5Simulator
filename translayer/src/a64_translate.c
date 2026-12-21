@@ -9,6 +9,41 @@ static uint32_t load_u32_le(const uint8_t *p) {
 static uint64_t width_mask(uint8_t width) {
  return width == 32 ? UINT64_C(0xffffffff) : UINT64_MAX;
 }
+static void update_nzcv(A64CpuState *state, uint64_t left, uint64_t right,
+                         uint64_t result, uint8_t width, int subtract) {
+ uint64_t mask=width_mask(width), sign=UINT64_C(1)<<(width-1);
+ uint32_t flags=0;
+ left&=mask; right&=mask; result&=mask;
+ if (result&sign) flags|=UINT32_C(1)<<31;
+ if (result==0) flags|=UINT32_C(1)<<30;
+ if (subtract ? left>=right : left>mask-right) flags|=UINT32_C(1)<<29;
+ if (subtract ? (((left^right)&(left^result)&sign)!=0)
+              : (((~(left^right))&(left^result)&sign)!=0))
+  flags|=UINT32_C(1)<<28;
+ state->nzcv=flags;
+}
+static int condition_holds(uint32_t nzcv, uint8_t condition) {
+ int n=(int)((nzcv>>31)&1u), z=(int)((nzcv>>30)&1u);
+ int c=(int)((nzcv>>29)&1u), v=(int)((nzcv>>28)&1u);
+ switch (condition) {
+  case 0: return z;
+  case 1: return !z;
+  case 2: return c;
+  case 3: return !c;
+  case 4: return n;
+  case 5: return !n;
+  case 6: return v;
+  case 7: return !v;
+  case 8: return c&&!z;
+  case 9: return !c||z;
+  case 10: return n==v;
+  case 11: return n!=v;
+  case 12: return !z&&(n==v);
+  case 13: return z||(n!=v);
+  case 14: return 1;
+  default: return 0;
+ }
+}
 static uint64_t read_gpr(const A64CpuState *s, uint8_t r, uint8_t width, int r31_sp) {
  uint64_t v = r == 31 ? (r31_sp ? s->sp : 0) : s->x[r];
  return v & width_mask(width);
@@ -29,11 +64,12 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
  /* ADD/SUB immediate, S=0. Register 31 denotes SP in this encoding. */
  if ((insn & UINT32_C(0x1f000000)) == UINT32_C(0x11000000)) {
   uint8_t sf=(uint8_t)(insn>>31), flags=(uint8_t)((insn>>29)&1u);
+  uint8_t subtract=(uint8_t)((insn>>30)&1u);
   uint8_t shift=(uint8_t)((insn>>22)&1u);
   uint64_t imm=(uint64_t)((insn>>10)&0xfffu);
-  if (flags) return A64_ERR_UNSUPPORTED;
   if (shift) imm <<= 12;
-  op->opcode=((insn>>30)&1u)?A64_OP_SUB_IMM:A64_OP_ADD_IMM;
+  op->opcode=flags?(subtract?A64_OP_SUBS_IMM:A64_OP_ADDS_IMM):
+                    (subtract?A64_OP_SUB_IMM:A64_OP_ADD_IMM);
   op->width=sf?64:32; op->rd=(uint8_t)(insn&31u);
   op->rn=(uint8_t)((insn>>5)&31u); op->immediate=imm;
   return A64_OK;
@@ -44,9 +80,10 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   uint8_t sf=(uint8_t)(insn>>31), subtract=(uint8_t)((insn>>30)&1u);
   uint8_t flags=(uint8_t)((insn>>29)&1u), shift=(uint8_t)((insn>>22)&3u);
   uint8_t amount=(uint8_t)((insn>>10)&63u);
-  if (flags || ((insn>>21)&1u) || shift>1 || (!sf && amount>=32))
+  if (((insn>>21)&1u) || shift>1 || (!sf && amount>=32))
    return A64_ERR_UNSUPPORTED;
-  op->opcode=subtract?A64_OP_SUB_REG:A64_OP_ADD_REG;
+  op->opcode=flags?(subtract?A64_OP_SUBS_REG:A64_OP_ADDS_REG):
+                    (subtract?A64_OP_SUB_REG:A64_OP_ADD_REG);
   op->width=sf?64:32;op->rd=(uint8_t)(insn&31u);
   op->rn=(uint8_t)((insn>>5)&31u);op->rm=(uint8_t)((insn>>16)&31u);
   op->shift_type=shift;op->shift_amount=amount;
@@ -100,6 +137,17 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   op->immediate=pc+(uint64_t)(signed_imm*4);
   return A64_OK;
  }
+ /* B.cond: signed imm19 scaled by four; condition 15 is reserved here. */
+ if ((insn & UINT32_C(0xff000010)) == UINT32_C(0x54000000)) {
+  uint32_t imm19=(insn>>5)&UINT32_C(0x7ffff);
+  int64_t signed_imm=(imm19&UINT32_C(0x40000))
+      ? (int64_t)imm19-INT64_C(0x80000) : (int64_t)imm19;
+  uint8_t condition=(uint8_t)(insn&15u);
+  if (condition==15) return A64_ERR_UNSUPPORTED;
+  op->opcode=A64_OP_B_COND; op->condition=condition;
+  op->immediate=pc+(uint64_t)(signed_imm*4);
+  return A64_OK;
+ }
  /* CBZ/CBNZ: signed imm19 scaled by four; Rt==31 is XZR/WZR. */
  if ((insn & UINT32_C(0x7e000000)) == UINT32_C(0x34000000)) {
   uint32_t imm19=(insn>>5)&UINT32_C(0x7ffff);
@@ -136,7 +184,8 @@ A64Status a64_translate_block(const uint8_t *code, size_t code_size,
   }
   out->ops[out->count++]=op; offset+=4; out->next_pc=guest_pc+offset;
   if (op.opcode==A64_OP_B || op.opcode==A64_OP_BL || op.opcode==A64_OP_RET ||
-      op.opcode==A64_OP_CBZ || op.opcode==A64_OP_CBNZ) {
+      op.opcode==A64_OP_CBZ || op.opcode==A64_OP_CBNZ ||
+      op.opcode==A64_OP_B_COND) {
    out->terminal=1; break;
   }
  }
@@ -179,18 +228,32 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     write_gpr(state,op->rd,op->width,0,result); break;
    }
    case A64_OP_ADD_IMM:
-    left=read_gpr(state,op->rn,op->width,1);
-    write_gpr(state,op->rd,op->width,1,left+op->immediate); break;
    case A64_OP_SUB_IMM:
+   case A64_OP_ADDS_IMM:
+   case A64_OP_SUBS_IMM: {
+    int subtract=(op->opcode==A64_OP_SUB_IMM || op->opcode==A64_OP_SUBS_IMM);
+    int set_flags=(op->opcode==A64_OP_ADDS_IMM || op->opcode==A64_OP_SUBS_IMM);
     left=read_gpr(state,op->rn,op->width,1);
-    write_gpr(state,op->rd,op->width,1,left-op->immediate); break;
+    right=op->immediate&width_mask(op->width);
+    result=subtract?left-right:left+right;
+    if (set_flags) update_nzcv(state,left,right,result,op->width,subtract);
+    write_gpr(state,op->rd,op->width,set_flags?0:1,result);
+    break;
+   }
    case A64_OP_ADD_REG:
    case A64_OP_SUB_REG:
+   case A64_OP_ADDS_REG:
+   case A64_OP_SUBS_REG: {
+    int subtract=(op->opcode==A64_OP_SUB_REG || op->opcode==A64_OP_SUBS_REG);
+    int set_flags=(op->opcode==A64_OP_ADDS_REG || op->opcode==A64_OP_SUBS_REG);
     left=read_gpr(state,op->rn,op->width,0);
     right=read_gpr(state,op->rm,op->width,0);
     right=op->shift_type==0?(right<<op->shift_amount):(right>>op->shift_amount);
-    result=op->opcode==A64_OP_ADD_REG?left+right:left-right;
-    write_gpr(state,op->rd,op->width,0,result); break;
+    result=subtract?left-right:left+right;
+    if (set_flags) update_nzcv(state,left,right,result,op->width,subtract);
+    write_gpr(state,op->rd,op->width,0,result);
+    break;
+   }
    case A64_OP_AND:
    case A64_OP_ORR:
    case A64_OP_EOR:
@@ -222,6 +285,9 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
         (op->opcode==A64_OP_CBNZ && left!=0))
      state->pc=op->immediate;
     return 1;
+   case A64_OP_B_COND:
+    if (condition_holds(state->nzcv,op->condition)) state->pc=op->immediate;
+    return 1;
    case A64_OP_B: state->pc=op->immediate; return 1;
    case A64_OP_BL: state->x[30]=op->pc+4; state->pc=op->immediate; return 1;
    case A64_OP_RET: state->pc=read_gpr(state,op->rn,64,0); return 1;
@@ -234,7 +300,8 @@ unsigned a64_engine_supported_instruction_count(void) { return A64_SUPPORTED_OP_
 const char *a64_ir_opcode_name(A64IROpcode opcode) {
  static const char *names[A64_SUPPORTED_OP_COUNT]={
   "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
-  "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET"
+  "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
+  "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
