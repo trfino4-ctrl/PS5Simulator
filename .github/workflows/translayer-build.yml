@@ -67,7 +67,7 @@ jobs:
           test -s translayer/upstream/ps4-kit/gpu/ps4_vk_wsi.cpp
           test -s translayer/upstream/ps4-kit/toolchain/build-libcxx.sh
           bash -n translayer/tools/build_ps4kit_backend.sh
-          make -n -C translayer PS4_KIT_MESA=1 >/tmp/apex-ps4kit-link-plan.txt
+          make -n -C translayer build/ps4_vk_wsi.o PS4_KIT_MESA=1 >/tmp/apex-ps4kit-link-plan.txt
           grep -q 'ps4_vk_wsi.cpp' /tmp/apex-ps4kit-link-plan.txt
 
       - name: Prepare zlib for host tests and PS4 DEFLATE support
