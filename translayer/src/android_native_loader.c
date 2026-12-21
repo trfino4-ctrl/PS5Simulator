@@ -1,0 +1,325 @@
+#include "android_native_loader.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define NATIVE_LOADER_GUEST_ALIGNMENT UINT64_C(0x10000)
+#define NATIVE_LOADER_MAX_SEGMENT_ALIGNMENT UINT64_C(0x40000000)
+#define NATIVE_LOADER_GUEST_GAP UINT64_C(0x10000)
+
+static int safe_file_name(const char *name) {
+    size_t i, length;
+    if (name == NULL) return 0;
+    length = strlen(name);
+    if (length < 4u || length >= APEX_ANDROID_NATIVE_NAME_CAPACITY ||
+        name[0] == '.' || strstr(name, "..") != NULL ||
+        memcmp(name + length - 3u, ".so", 3u) != 0) return 0;
+    for (i = 0u; i < length; ++i) {
+        unsigned char ch = (unsigned char)name[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' ||
+              ch == '.' || ch == '+')) return 0;
+    }
+    return 1;
+}
+
+static int align_up_u64(uint64_t value, uint64_t alignment, uint64_t *out) {
+    uint64_t mask;
+    if (out == NULL || alignment == 0u ||
+        (alignment & (alignment - 1u)) != 0u) return 0;
+    mask = alignment - 1u;
+    if (value > UINT64_MAX - mask) return 0;
+    *out = (value + mask) & ~mask;
+    return 1;
+}
+
+static ApexAndroidNativeLoadStatus read_module_file(
+    const char *directory, const char *file_name,
+    uint8_t **out_bytes, size_t *out_size) {
+    char path[APEX_ANDROID_NATIVE_PATH_CAPACITY];
+    struct stat before, after;
+    uint8_t *bytes;
+    size_t directory_length, offset = 0u;
+    int written, fd;
+
+    if (out_bytes != NULL) *out_bytes = NULL;
+    if (out_size != NULL) *out_size = 0u;
+    if (directory == NULL || file_name == NULL ||
+        out_bytes == NULL || out_size == NULL || !safe_file_name(file_name))
+        return APEX_NATIVE_LOAD_ERR_ARGUMENT;
+
+    directory_length = strlen(directory);
+    if (directory_length == 0u) return APEX_NATIVE_LOAD_ERR_ARGUMENT;
+    written = snprintf(path, sizeof(path), "%s%s%s", directory,
+        directory[directory_length - 1u] == '/' ? "" : "/", file_name);
+    if (written < 0 || (size_t)written >= sizeof(path))
+        return APEX_NATIVE_LOAD_ERR_LIMIT;
+
+    if (lstat(path, &before) != 0 || !S_ISREG(before.st_mode) ||
+        before.st_size <= 0) return APEX_NATIVE_LOAD_ERR_IO;
+    if ((uint64_t)before.st_size > APEX_ANDROID_NATIVE_MAX_LIBRARY_SIZE ||
+        (uint64_t)before.st_size > (uint64_t)SIZE_MAX)
+        return APEX_NATIVE_LOAD_ERR_LIMIT;
+
+    fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) return APEX_NATIVE_LOAD_ERR_IO;
+    if (fstat(fd, &after) != 0 || !S_ISREG(after.st_mode) ||
+        after.st_dev != before.st_dev || after.st_ino != before.st_ino ||
+        after.st_size != before.st_size) {
+        (void)close(fd);
+        return APEX_NATIVE_LOAD_ERR_IO;
+    }
+
+    bytes = (uint8_t *)malloc((size_t)after.st_size);
+    if (bytes == NULL) {
+        (void)close(fd);
+        return APEX_NATIVE_LOAD_ERR_MEMORY;
+    }
+    while (offset < (size_t)after.st_size) {
+        ssize_t got = read(fd, bytes + offset, (size_t)after.st_size - offset);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) {
+            free(bytes);
+            (void)close(fd);
+            return APEX_NATIVE_LOAD_ERR_IO;
+        }
+        offset += (size_t)got;
+    }
+    if (close(fd) != 0) {
+        free(bytes);
+        return APEX_NATIVE_LOAD_ERR_IO;
+    }
+
+    *out_bytes = bytes;
+    *out_size = offset;
+    return APEX_NATIVE_LOAD_OK;
+}
+
+void apex_android_native_load_map_destroy(ApexAndroidNativeLoadMap *map) {
+    uint32_t i;
+    if (map == NULL) return;
+    /* The linker borrows file buffers; clear its references before freeing. */
+    apex_android_linker_reset(&map->linker);
+    for (i = 0u; i < map->module_count &&
+         i < APEX_ANDROID_DEPS_MAX_MODULES; ++i) {
+        free((void *)map->modules[i].file_bytes);
+        free(map->modules[i].image_bytes);
+    }
+    memset(map, 0, sizeof(*map));
+}
+
+ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
+    const char *staging_directory, const char *root_file_name,
+    uint64_t guest_base, ApexAndroidNativeLoadMap *out_map) {
+    ApexAndroidDependencyPlan *plan;
+    ApexAndroidDependencyStatus dependency_status;
+    ApexAndroidNativeLoadStatus status = APEX_NATIVE_LOAD_ERR_ELF;
+    uint64_t guest_cursor, total_file_bytes = 0u;
+    uint32_t i;
+
+    if (out_map == NULL || staging_directory == NULL ||
+        root_file_name == NULL || !safe_file_name(root_file_name) ||
+        guest_base == 0u) return APEX_NATIVE_LOAD_ERR_ARGUMENT;
+    memset(out_map, 0, sizeof(*out_map));
+    apex_android_linker_reset(&out_map->linker);
+    out_map->guest_base = guest_base;
+
+    plan = (ApexAndroidDependencyPlan *)calloc(1u, sizeof(*plan));
+    if (plan == NULL) return APEX_NATIVE_LOAD_ERR_MEMORY;
+    dependency_status = apex_android_native_build_dependency_plan(
+        staging_directory, root_file_name, plan);
+    if (dependency_status == APEX_DEPS_ERR_MISSING) {
+        out_map->dependency_cycle_count = plan->cycle_count;
+        memcpy(out_map->first_missing_from_soname,
+               plan->first_missing_from_soname,
+               sizeof(out_map->first_missing_from_soname));
+        memcpy(out_map->first_missing_soname, plan->first_missing_soname,
+               sizeof(out_map->first_missing_soname));
+        free(plan);
+        return APEX_NATIVE_LOAD_ERR_DEPENDENCY;
+    }
+    if (dependency_status != APEX_DEPS_OK) {
+        free(plan);
+        return dependency_status == APEX_DEPS_ERR_LIMIT ?
+            APEX_NATIVE_LOAD_ERR_LIMIT :
+            dependency_status == APEX_DEPS_ERR_IO ?
+            APEX_NATIVE_LOAD_ERR_IO : APEX_NATIVE_LOAD_ERR_ELF;
+    }
+
+    out_map->dependency_cycle_count = plan->cycle_count;
+    guest_cursor = guest_base;
+
+    /*
+     * Phase 1: retain every file, inspect it again, and assign non-overlapping
+     * synthetic guest address ranges. No relocations are applied in this phase.
+     */
+    for (i = 0u; i < plan->load_order_count; ++i) {
+        uint8_t plan_index = plan->load_order[i];
+        const ApexAndroidDependencyNode *planned = &plan->nodes[plan_index];
+        ApexAndroidLoadedNativeModule *module = &out_map->modules[i];
+        ApexElfInfo inspected;
+        uint64_t alignment = NATIVE_LOADER_GUEST_ALIGNMENT;
+        uint64_t bias, guest_start, guest_end, next_cursor;
+        uint32_t segment_index;
+
+        out_map->module_count = i + 1u;
+        memcpy(module->file_name, planned->file_name,
+               strlen(planned->file_name) + 1u);
+
+        status = read_module_file(staging_directory, planned->file_name,
+                                  (uint8_t **)&module->file_bytes,
+                                  &module->file_size);
+        if (status != APEX_NATIVE_LOAD_OK) goto failed;
+        if (module->file_size > APEX_ANDROID_NATIVE_MAX_TOTAL_SIZE -
+                                    total_file_bytes) {
+            status = APEX_NATIVE_LOAD_ERR_LIMIT;
+            goto failed;
+        }
+        total_file_bytes += module->file_size;
+
+        if (apex_elf_inspect(module->file_bytes, module->file_size,
+                             &inspected) != APEX_ELF_OK ||
+            inspected.elf_type != 3u || inspected.machine != 183u ||
+            strcmp(inspected.soname, planned->elf.soname) != 0 ||
+            inspected.image_size == 0u ||
+            inspected.image_size > APEX_ANDROID_NATIVE_LOADER_MAX_IMAGE_BYTES) {
+            status = APEX_NATIVE_LOAD_ERR_ELF;
+            goto failed;
+        }
+        module->elf = inspected;
+        memcpy(module->soname, inspected.soname, strlen(inspected.soname) + 1u);
+
+        for (segment_index = 0u; segment_index < inspected.segment_count;
+             ++segment_index) {
+            uint64_t segment_alignment =
+                inspected.segments[segment_index].alignment;
+            if (segment_alignment > NATIVE_LOADER_MAX_SEGMENT_ALIGNMENT) {
+                status = APEX_NATIVE_LOAD_ERR_LIMIT;
+                goto failed;
+            }
+            if (segment_alignment > alignment) alignment = segment_alignment;
+        }
+        if (!align_up_u64(guest_cursor, alignment, &bias) ||
+            bias > UINT64_MAX - inspected.min_vaddr ||
+            bias > UINT64_MAX - inspected.max_vaddr) {
+            status = APEX_NATIVE_LOAD_ERR_LIMIT;
+            goto failed;
+        }
+        guest_start = bias + inspected.min_vaddr;
+        guest_end = bias + inspected.max_vaddr;
+        if (guest_end <= guest_start ||
+            guest_end > UINT64_MAX - NATIVE_LOADER_GUEST_GAP ||
+            !align_up_u64(guest_end + NATIVE_LOADER_GUEST_GAP,
+                          NATIVE_LOADER_GUEST_ALIGNMENT, &next_cursor)) {
+            status = APEX_NATIVE_LOAD_ERR_LIMIT;
+            goto failed;
+        }
+        module->load_bias = bias;
+        module->guest_start = guest_start;
+        module->guest_end = guest_end;
+        module->image_size = (size_t)inspected.image_size;
+        if (module->image_size > APEX_ANDROID_NATIVE_LOADER_MAX_TOTAL_IMAGE_BYTES -
+                                     out_map->total_image_bytes) {
+            status = APEX_NATIVE_LOAD_ERR_LIMIT;
+            goto failed;
+        }
+        out_map->total_image_bytes += module->image_size;
+        module->image_bytes = (uint8_t *)calloc(1u, module->image_size);
+        if (module->image_bytes == NULL) {
+            status = APEX_NATIVE_LOAD_ERR_MEMORY;
+            goto failed;
+        }
+        if (guest_end > out_map->guest_end) out_map->guest_end = guest_end;
+        if (plan_index == plan->root_index) out_map->root_module_index = i;
+        guest_cursor = next_cursor;
+    }
+
+    if (out_map->module_count == 0u ||
+        out_map->root_module_index >= out_map->module_count) {
+        status = APEX_NATIVE_LOAD_ERR_ELF;
+        goto failed;
+    }
+
+    /*
+     * Phase 2: publish every module in the shared symbol scope before asking
+     * the ELF loader to apply any cross-module symbol relocations.
+     */
+    for (i = 0u; i < out_map->module_count; ++i) {
+        ApexAndroidLoadedNativeModule *module = &out_map->modules[i];
+        ApexElfInfo loaded_info = module->elf;
+        ApexAndroidLinkerStatus linker_status;
+        loaded_info.load_bias = module->load_bias;
+        loaded_info.loaded = 1u;
+        linker_status = apex_android_linker_add_loaded(
+            &out_map->linker, module->file_bytes, module->file_size,
+            &loaded_info);
+        if (linker_status != APEX_LINKER_OK) {
+            status = linker_status == APEX_LINKER_ERR_LIMIT ?
+                APEX_NATIVE_LOAD_ERR_LIMIT : APEX_NATIVE_LOAD_ERR_LINKER;
+            goto failed;
+        }
+        module->elf = loaded_info;
+    }
+
+    /*
+     * Phase 3: stage each PT_LOAD image and resolve supported symbol relocations
+     * using the now-complete application link map.
+     */
+    for (i = 0u; i < out_map->module_count; ++i) {
+        ApexAndroidLoadedNativeModule *module = &out_map->modules[i];
+        ApexElfInfo loaded_info;
+        ApexElfStatus elf_status = apex_elf_load_image_resolved(
+            module->file_bytes, module->file_size, module->load_bias,
+            apex_android_linker_resolve, &out_map->linker,
+            module->image_bytes, module->image_size, &loaded_info);
+        if (elf_status != APEX_ELF_OK) {
+            status = elf_status == APEX_ELF_ERR_SYMBOL ?
+                APEX_NATIVE_LOAD_ERR_SYMBOL :
+                elf_status == APEX_ELF_ERR_LIMIT ||
+                elf_status == APEX_ELF_ERR_BUFFER_TOO_SMALL ?
+                APEX_NATIVE_LOAD_ERR_LIMIT : APEX_NATIVE_LOAD_ERR_ELF;
+            goto failed;
+        }
+        module->elf = loaded_info;
+    }
+
+    free(plan);
+    return APEX_NATIVE_LOAD_OK;
+
+failed:
+    free(plan);
+    apex_android_native_load_map_destroy(out_map);
+    return status;
+}
+
+const ApexAndroidLoadedNativeModule *apex_android_native_load_map_find(
+    const ApexAndroidNativeLoadMap *map, const char *soname) {
+    uint32_t i;
+    if (map == NULL || soname == NULL || soname[0] == '\0') return NULL;
+    for (i = 0u; i < map->module_count; ++i) {
+        if (strcmp(map->modules[i].soname, soname) == 0)
+            return &map->modules[i];
+    }
+    return NULL;
+}
+
+const char *apex_android_native_load_status_string(
+    ApexAndroidNativeLoadStatus status) {
+    switch (status) {
+        case APEX_NATIVE_LOAD_OK: return "all local native modules mapped and supported relocations applied";
+        case APEX_NATIVE_LOAD_ERR_ARGUMENT: return "invalid load-map argument";
+        case APEX_NATIVE_LOAD_ERR_DEPENDENCY: return "one or more DT_NEEDED libraries are missing";
+        case APEX_NATIVE_LOAD_ERR_IO: return "native library file read failed";
+        case APEX_NATIVE_LOAD_ERR_ELF: return "unsupported or invalid ELF image";
+        case APEX_NATIVE_LOAD_ERR_SYMBOL: return "unresolved strong ELF symbol import";
+        case APEX_NATIVE_LOAD_ERR_LIMIT: return "native load-map resource limit exceeded";
+        case APEX_NATIVE_LOAD_ERR_MEMORY: return "native load-map allocation failed";
+        case APEX_NATIVE_LOAD_ERR_LINKER: return "native module registration failed";
+        default: return "unknown native load-map error";
+    }
+}
