@@ -276,6 +276,69 @@ static void test_ldp_stp_pair_jit(void) {
           "out-of-range LDP pair fails before writeback");
 }
 
+static void test_single_load_store_indexed_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    uint8_t bytes[64];
+    A64Memory memory;
+    int result = -99;
+
+    memset(bytes, 0, sizeof(bytes));
+    memory.data = bytes;
+    memory.guest_base = UINT64_C(0x4000);
+    memory.size = sizeof(bytes);
+
+    /* LDR X0,[X1,#-8]! */
+    put_test_le(bytes + 24, UINT64_C(0x123456789abcdef0), 8);
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_C(0x4020);
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDR, 0, 1, 0, 8,
+                           (uint64_t)(int64_t)-8, 1, 0, 0x5400);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "LDR pre-index interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "LDR pre-index JIT compiles");
+    CHECK(result == A64_OK && state.x[0] == reference.x[0] &&
+          state.x[1] == reference.x[1], "LDR pre-index JIT matches interpreter");
+
+    /* STR X2,[X3],#-8 */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[2] = UINT64_C(0xfeedfacecafebeef);
+    state.x[3] = UINT64_C(0x4028);
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_STR, 2, 3, 0, 8,
+                           (uint64_t)(int64_t)-8, 2, 0, 0x5410);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "STR post-index interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "STR post-index JIT compiles");
+    CHECK(result == A64_OK && state.x[3] == UINT64_C(0x4020) &&
+          state.x[3] == reference.x[3], "STR post-index JIT updates base");
+    CHECK(get_test_le(bytes + 40, 8) == UINT64_C(0xfeedfacecafebeef),
+          "STR post-index JIT stores payload");
+
+    /* LDUR W4,[X5,#-4] */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    put_test_le(bytes + 12, UINT32_C(0xa1b2c3d4), 4);
+    state.x[5] = UINT64_C(0x4020);
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDR, 4, 5, 0, 4,
+                           (uint64_t)(int64_t)-4, 0, 0, 0x5420);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "LDUR W interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "LDUR W JIT compiles");
+    CHECK(result == A64_OK && state.x[4] == UINT64_C(0xa1b2c3d4) &&
+          state.x[4] == reference.x[4], "LDUR W JIT matches interpreter");
+}
 static void test_control_flow(void) {
     A64Block block;
     A64CpuState state;
@@ -439,6 +502,7 @@ int main(void) {
     test_shifted_logical_and_zero_register();
     test_memory_load_store_and_bounds();
     test_ldp_stp_pair_jit();
+    test_single_load_store_indexed_jit();
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
