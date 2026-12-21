@@ -142,11 +142,17 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c '
+            # The host shader build leaves a symlink with a host-absolute
+            # target. Recreate it inside the container so PSBC codegen/build
+            # resolves the SPIR-V grammar through the mounted /workspace.
+            mkdir -p graphics/SPIRV-Headers/include/spirv
+            ln -sfn /workspace/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml graphics/SPIRV-Headers/include/spirv/spir-v.xml
+            test -s graphics/SPIRV-Headers/include/spirv/spir-v.xml
             make -C graphics/opengnm-psbc -f Makefile.orbis -j2
             test -s graphics/opengnm-psbc/libpsbc.orbis.a
             make -C graphics/vulkan-ps4 -f Makefile.orbis -j2 libvulkan_ps4.a
             test -s graphics/vulkan-ps4/libvulkan_ps4.a
-            ar t graphics/vulkan-ps4/libvulkan_ps4.a > /tmp/vulkan-ps4-objects.txt
+            llvm-ar t graphics/vulkan-ps4/libvulkan_ps4.a > /tmp/vulkan-ps4-objects.txt
             grep -q "vk_ps4_entry" /tmp/vulkan-ps4-objects.txt
             echo "Pinned Vulkan-to-GNM static ICD compiled for the Orbis target."
           '
