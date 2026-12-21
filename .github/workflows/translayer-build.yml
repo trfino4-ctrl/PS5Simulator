@@ -37,7 +37,8 @@ jobs:
             translayer/graphics/opengnm \
             translayer/graphics/opengnm-psbc \
             translayer/graphics/vulkan-ps4 \
-            translayer/graphics/Vulkan-Headers
+            translayer/graphics/Vulkan-Headers \\
+            translayer/upstream/ps4-kit
 
       - name: Verify pinned Android runtime and graphics upstreams
         shell: bash
@@ -63,6 +64,11 @@ jobs:
           test -f translayer/graphics/Vulkan-Headers/include/vulkan/vulkan.h
           test -f translayer/graphics/opengnm/LICENSE
           test -f translayer/graphics/opengnm-psbc/Makefile.orbis
+          test -s translayer/upstream/ps4-kit/gpu/ps4_vk_wsi.cpp
+          test -s translayer/upstream/ps4-kit/toolchain/build-libcxx.sh
+          bash -n translayer/tools/build_ps4kit_backend.sh
+          make -n -C translayer PS4_KIT_MESA=1 >/tmp/apex-ps4kit-link-plan.txt
+          grep -q 'ps4_vk_wsi.cpp' /tmp/apex-ps4kit-link-plan.txt
 
       - name: Prepare zlib for host tests and PS4 DEFLATE support
         shell: bash
