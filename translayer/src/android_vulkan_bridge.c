@@ -56,7 +56,9 @@ enum {
     APEX_VK_CALLOUT_DESTROY_DESCRIPTOR_SET_LAYOUT = 46,
     APEX_VK_CALLOUT_CREATE_PIPELINE_LAYOUT = 47,
     APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT = 48,
-    APEX_VK_CALLOUT_CMD_BIND_PIPELINE = 49
+    APEX_VK_CALLOUT_CMD_BIND_PIPELINE = 49,
+    APEX_VK_CALLOUT_CREATE_GRAPHICS_PIPELINES = 50,
+    APEX_VK_CALLOUT_DESTROY_PIPELINE = 51
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -93,7 +95,7 @@ static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
     "vkCreateShaderModule", "vkDestroyShaderModule",
     "vkCreateDescriptorSetLayout", "vkDestroyDescriptorSetLayout",
     "vkCreatePipelineLayout", "vkDestroyPipelineLayout",
-    "vkCmdBindPipeline"
+    "vkCmdBindPipeline", "vkCreateGraphicsPipelines", "vkDestroyPipeline"
 };
 
 static int read_guest_bytes(
@@ -1892,6 +1894,183 @@ static ApexGuestCpuCalloutAction callout_cmd_dynamic_state(
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
+static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
+    ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
+    VkGraphicsPipelineCreateInfo gi, hi;
+    VkPipelineShaderStageCreateInfo guest_stages[8], host_stages[8];
+    char entry_names[8][APEX_ANDROID_VULKAN_MAX_NAME];
+    VkPipeline host_pipeline = VK_NULL_HANDLE;
+    uint64_t dv = 0u, layout_value = 0u, render_value = 0u, guest = 0u;
+    uint32_t i;
+    VkResult result;
+    PFN_vkCreateGraphicsPipelines fn = (PFN_vkCreateGraphicsPipelines)
+        resolve_host_function(b, b->instance, "vkCreateGraphicsPipelines");
+    if (fn == NULL || st->x[1] != 0u || st->x[2] != 1u ||
+        st->x[3] == 0u || st->x[4] != 0u || st->x[5] == 0u ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_DEVICE, st->x[0], &dv) ||
+        !read_guest_bytes(sp, st->x[3], &gi, sizeof(gi)) ||
+        gi.sType != VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO ||
+        gi.pNext != NULL || gi.flags != 0u || gi.stageCount == 0u ||
+        gi.stageCount > 8u || gi.pStages == NULL ||
+        gi.basePipelineHandle != VK_NULL_HANDLE || gi.basePipelineIndex != -1 ||
+        !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT,
+            (uint64_t)(uintptr_t)gi.layout, &layout_value) ||
+        find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE_LAYOUT,
+            (uint64_t)(uintptr_t)gi.layout, st->x[0]) == NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    if (gi.renderPass != VK_NULL_HANDLE) {
+        if (!host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS,
+                (uint64_t)(uintptr_t)gi.renderPass, &render_value) ||
+            find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_RENDER_PASS,
+                (uint64_t)(uintptr_t)gi.renderPass, st->x[0]) == NULL)
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.pStages, guest_stages,
+            (size_t)gi.stageCount * sizeof(guest_stages[0])))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    for (i = 0u; i < gi.stageCount; ++i) {
+        uint64_t module_value = 0u;
+        if (guest_stages[i].sType != VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO ||
+            guest_stages[i].pNext != NULL || guest_stages[i].flags != 0u ||
+            guest_stages[i].pSpecializationInfo != NULL ||
+            !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE,
+                (uint64_t)(uintptr_t)guest_stages[i].module, &module_value) ||
+            find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE,
+                (uint64_t)(uintptr_t)guest_stages[i].module, st->x[0]) == NULL ||
+            !read_guest_string(sp, (uint64_t)(uintptr_t)guest_stages[i].pName,
+                entry_names[i], sizeof(entry_names[i]), 0))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        host_stages[i] = guest_stages[i];
+        host_stages[i].pNext = NULL;
+        host_stages[i].module = (VkShaderModule)(uintptr_t)module_value;
+        host_stages[i].pName = entry_names[i];
+    }
+    /* Copy fixed-function state structs; nested arrays are deliberately rejected
+       until their complete guest-pointer marshalling is available. */
+    hi = gi;
+    hi.pNext = NULL;
+    hi.pStages = host_stages;
+    hi.layout = (VkPipelineLayout)(uintptr_t)layout_value;
+    hi.renderPass = (VkRenderPass)(uintptr_t)render_value;
+#define APEX_COPY_PIPELINE_STATE(field, type) do { \
+    if (gi.field != NULL) { type tmp; \
+        if (!read_guest_bytes(sp, (uint64_t)(uintptr_t)gi.field, &tmp, sizeof(tmp)) || \
+            tmp.sType != VK_STRUCTURE_TYPE_##type##_CREATE_INFO || tmp.pNext != NULL) \
+            return APEX_GUEST_CPU_CALLOUT_ERROR; \
+        hi.field = (const type *)&tmp; \
+    } \
+} while (0)
+    /* The state structs are copied below into persistent locals so host pointers
+       never refer to guest memory. */
+    {
+        VkPipelineVertexInputStateCreateInfo vertex;
+        VkPipelineInputAssemblyStateCreateInfo assembly;
+        VkPipelineTessellationStateCreateInfo tessellation;
+        VkPipelineViewportStateCreateInfo viewport;
+        VkPipelineRasterizationStateCreateInfo raster;
+        VkPipelineMultisampleStateCreateInfo multisample;
+        VkPipelineDepthStencilStateCreateInfo depth;
+        VkPipelineColorBlendStateCreateInfo blend;
+        VkPipelineDynamicStateCreateInfo dynamic;
+        if (gi.pVertexInputState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pVertexInputState,&vertex,sizeof(vertex)) ||
+                vertex.sType!=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO ||
+                vertex.pNext || vertex.pVertexBindingDescriptions || vertex.pVertexAttributeDescriptions)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pVertexInputState=&vertex;
+        }
+        if (gi.pInputAssemblyState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pInputAssemblyState,&assembly,sizeof(assembly)) ||
+                assembly.sType!=VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO || assembly.pNext)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pInputAssemblyState=&assembly;
+        }
+        if (gi.pTessellationState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pTessellationState,&tessellation,sizeof(tessellation)) ||
+                tessellation.sType!=VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO || tessellation.pNext)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pTessellationState=&tessellation;
+        }
+        if (gi.pViewportState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pViewportState,&viewport,sizeof(viewport)) ||
+                viewport.sType!=VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO || viewport.pNext ||
+                viewport.pViewports || viewport.pScissors)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pViewportState=&viewport;
+        }
+        if (gi.pRasterizationState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pRasterizationState,&raster,sizeof(raster)) ||
+                raster.sType!=VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO || raster.pNext)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pRasterizationState=&raster;
+        }
+        if (gi.pMultisampleState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pMultisampleState,&multisample,sizeof(multisample)) ||
+                multisample.sType!=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO ||
+                multisample.pNext || multisample.pSampleMask)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pMultisampleState=&multisample;
+        }
+        if (gi.pDepthStencilState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pDepthStencilState,&depth,sizeof(depth)) ||
+                depth.sType!=VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO || depth.pNext)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pDepthStencilState=&depth;
+        }
+        if (gi.pColorBlendState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pColorBlendState,&blend,sizeof(blend)) ||
+                blend.sType!=VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO ||
+                blend.pNext || blend.pAttachments)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pColorBlendState=&blend;
+        }
+        if (gi.pDynamicState) {
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pDynamicState,&dynamic,sizeof(dynamic)) ||
+                dynamic.sType!=VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO ||
+                dynamic.pNext || dynamic.pDynamicStates)
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            hi.pDynamicState=&dynamic;
+        }
+        result = fn((VkDevice)(uintptr_t)dv, VK_NULL_HANDLE, 1u, &hi, NULL, &host_pipeline);
+    }
+#undef APEX_COPY_PIPELINE_STATE
+    if (result == VK_SUCCESS && !find_or_add_guest_handle(
+            b, APEX_ANDROID_VULKAN_HANDLE_PIPELINE,
+            (uint64_t)(uintptr_t)host_pipeline, st->x[0], &guest)) {
+        PFN_vkDestroyPipeline destroy_fn = (PFN_vkDestroyPipeline)
+            resolve_host_function(b,b->instance,"vkDestroyPipeline");
+        if (destroy_fn) destroy_fn((VkDevice)(uintptr_t)dv,host_pipeline,NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if (!write_guest_bytes(sp,st->x[5],&guest,sizeof(guest))) {
+        if (result==VK_SUCCESS) {
+            PFN_vkDestroyPipeline destroy_fn=(PFN_vkDestroyPipeline)
+                resolve_host_function(b,b->instance,"vkDestroyPipeline");
+            if (destroy_fn) destroy_fn((VkDevice)(uintptr_t)dv,host_pipeline,NULL);
+            remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_PIPELINE,guest);
+        }
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0]=(uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_destroy_pipeline(
+    ApexAndroidVulkanBridge *b, A64CpuState *st) {
+    uint64_t dv=0u,pv=0u;
+    PFN_vkDestroyPipeline fn=(PFN_vkDestroyPipeline)
+        resolve_host_function(b,b->instance,"vkDestroyPipeline");
+    if (!fn || st->x[2]!=0u ||
+        !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv) ||
+        !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_PIPELINE,st->x[1],&pv) ||
+        find_owned_handle(b,APEX_ANDROID_VULKAN_HANDLE_PIPELINE,st->x[1],st->x[0])==NULL)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv,(VkPipeline)(uintptr_t)pv,NULL);
+    remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_PIPELINE,st->x[1]);
+    st->x[0]=0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction callout_cmd_bind_pipeline(
     ApexAndroidVulkanBridge *b, A64CpuState *st) {
     uint64_t cb_value = 0u, pipeline_value = 0u;
@@ -2076,6 +2255,8 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
         case APEX_VK_CALLOUT_CREATE_PIPELINE_LAYOUT: return callout_create_pipeline_layout(bridge,state,space);
         case APEX_VK_CALLOUT_DESTROY_PIPELINE_LAYOUT: return callout_destroy_pipeline_layout(bridge,state);
         case APEX_VK_CALLOUT_CMD_BIND_PIPELINE: return callout_cmd_bind_pipeline(bridge,state);
+        case APEX_VK_CALLOUT_CREATE_GRAPHICS_PIPELINES: return callout_create_graphics_pipelines(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_PIPELINE: return callout_destroy_pipeline(bridge,state);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }
