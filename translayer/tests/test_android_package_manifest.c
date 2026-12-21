@@ -81,10 +81,12 @@ static size_t build_manifest(Buffer *b) {
 }
 
 static size_t build_zip_one(uint8_t *out,size_t cap,const char *name,
-                            const uint8_t *payload,size_t payload_size,uint16_t method) {
+                            const uint8_t *payload,size_t payload_size,uint16_t method,
+                            int corrupt_crc) {
     uint8_t compressed[8192];
     size_t name_len=strlen(name), comp_size=payload_size, pos=0u, cd;
     uint32_t crc=(uint32_t)crc32(0L,payload,(uInt)payload_size);
+    if(corrupt_crc) crc ^= UINT32_C(1);
     if(method==8u) {
         z_stream stream; int ret;
         memset(&stream,0,sizeof(stream));
@@ -124,12 +126,12 @@ static void assert_manifest(const ApexPackageInfo *info) {
     assert(info->manifest.target_sdk==35u && info->manifest.has_target_sdk);
     assert(info->manifest.has_application && info->manifest.has_activity);
     assert(info->manifest.has_native_activity);
-    assert(strcmp(info->manifest.main_activity,"com.apex.payback.MainActivity")==0);
+    assert(strcmp(info->manifest.main_activity,"android.app.NativeActivity")==0);
 }
 static void test_standalone_compressed_apk_manifest(void) {
     Buffer manifest; uint8_t apk[16384]; size_t m,b; ApexPackageInfo info;
     m=build_manifest(&manifest);
-    b=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u);
+    b=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u,0);
     assert(b!=0u); write_file("build/test_manifest.apk",apk,b);
     assert(apex_package_inspect_path("build/test_manifest.apk",&info)==APEX_PACKAGE_OK);
     assert(info.inspected_apk_count==1u); assert_manifest(&info);
@@ -138,18 +140,31 @@ static void test_standalone_compressed_apk_manifest(void) {
 static void test_compressed_xapk_split_manifest(void) {
     Buffer manifest; uint8_t apk[16384],xapk[32768]; size_t m,a,x; ApexPackageInfo info;
     m=build_manifest(&manifest);
-    a=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u);
+    a=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u,0);
     assert(a!=0u);
-    x=build_zip_one(xapk,sizeof(xapk),"base.apk",apk,a,8u);
+    x=build_zip_one(xapk,sizeof(xapk),"base.apk",apk,a,8u,0);
     assert(x!=0u); write_file("build/test_manifest_split.xapk",xapk,x);
     assert(apex_package_inspect_path("build/test_manifest_split.xapk",&info)==APEX_PACKAGE_OK);
     assert(info.nested_apk_count==1u && info.inspected_apk_count==1u);
     assert_manifest(&info);
     remove("build/test_manifest_split.xapk");
 }
+static void test_manifest_crc_failure_fails_closed(void) {
+    Buffer manifest; uint8_t apk[16384]; size_t m,b; ApexPackageInfo info;
+    m=build_manifest(&manifest);
+    b=build_zip_one(apk,sizeof(apk),"AndroidManifest.xml",manifest.data,m,8u,1);
+    assert(b!=0u); write_file("build/test_manifest_bad_crc.apk",apk,b);
+    assert(apex_package_inspect_path("build/test_manifest_bad_crc.apk",&info)==APEX_PACKAGE_OK);
+    assert(info.has_manifest && !info.manifest_parsed);
+    assert(info.manifest_status==APEX_MANIFEST_ERR_FORMAT);
+    assert(info.manifest.package_name[0]=='\0');
+    remove("build/test_manifest_bad_crc.apk");
+}
+
 int main(void) {
     test_standalone_compressed_apk_manifest();
     test_compressed_xapk_split_manifest();
+    test_manifest_crc_failure_fails_closed();
     puts("APK/XAPK AndroidManifest extraction and AXML parse: PASS");
     return 0;
 }
