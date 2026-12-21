@@ -17,6 +17,14 @@ typedef unsigned int u_int;
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
 
+/* Older OpenOrbis SDK headers omit these VideoOut enum names. */
+#ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
+#define ORBIS_VIDEO_OUT_TILING_MODE_LINEAR 1
+#endif
+#ifndef ORBIS_VIDEO_OUT_ASPECT_RATIO_16_9
+#define ORBIS_VIDEO_OUT_ASPECT_RATIO_16_9 0
+#endif
+
 #include "a64_translate.h"
 #include "a64_jit.h"
 #include "android_elf.h"
