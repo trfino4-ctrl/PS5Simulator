@@ -10,6 +10,8 @@ extern "C" {
 
 #define APEX_MANIFEST_PACKAGE_CAPACITY 128u
 #define APEX_MANIFEST_COMPONENT_CAPACITY 192u
+#define APEX_MANIFEST_SPLIT_CAPACITY 128u
+#define APEX_MANIFEST_MAX_USES_SPLITS 8u
 
 typedef enum {
     APEX_MANIFEST_OK = 0,
@@ -25,6 +27,9 @@ typedef enum {
 typedef struct {
     char package_name[APEX_MANIFEST_PACKAGE_CAPACITY];
     char main_activity[APEX_MANIFEST_COMPONENT_CAPACITY];
+    char split_name[APEX_MANIFEST_SPLIT_CAPACITY];
+    char config_for_split[APEX_MANIFEST_SPLIT_CAPACITY];
+    char uses_splits[APEX_MANIFEST_MAX_USES_SPLITS][APEX_MANIFEST_SPLIT_CAPACITY];
     uint32_t version_code;
     uint32_t min_sdk;
     uint32_t target_sdk;
@@ -34,6 +39,13 @@ typedef struct {
     uint8_t has_application;
     uint8_t has_activity;
     uint8_t has_native_activity;
+    uint8_t has_split;
+    uint8_t has_config_for_split;
+    uint8_t has_is_feature_split;
+    uint8_t is_feature_split;
+    uint8_t has_application_has_code;
+    uint8_t application_has_code;
+    uint8_t uses_split_count;
 } ApexManifestInfo;
 
 /*

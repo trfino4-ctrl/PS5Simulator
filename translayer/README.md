@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.22 pinned Vulkan-to-GNM ICD build integration and milestone 0.7.21 XAPK nested-APK split staging with CRC-verified, rollback-safe extraction, plus milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.23 pinned PS4 Vulkan-to-GNM ICD build integration, milestone 0.7.22 XAPK split-manifest relationship validation and milestone 0.7.21 nested-APK staging with CRC-verified, rollback-safe extraction, plus milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -17,11 +17,18 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
+## Included in milestone 0.7.23
+
+- Pins `PS4-OpenGNM/vulkan-ps4` at `f4d940b723771b3fe637e8ac0704bb5d6ab19622` (MIT) and `KhronosGroup/Vulkan-Headers` at `b32b336a4e540ca06c830c48deee337b6f5bca20` (Apache-2.0 OR MIT for applicable header files).
+- GitHub Actions compiles the pinned `libpsbc.orbis.a` and the Vulkan 1.0 `libvulkan_ps4.a` static archive with the Orbis target toolchain.
+- This is a build-validated upstream backend only. The ICD archive is not linked into TransLayer's EBOOT, Android guest `libvulkan.so` calls are not forwarded to it, and upstream stubbed/unsupported Vulkan entrypoints remain. No physical PS4 Vulkan game test has been completed.
+
 ## Included in milestone 0.7.22
 
-- Added immutable Git submodule pins for `PS4-OpenGNM/vulkan-ps4` (`f4d940b723771b3fe637e8ac0704bb5d6ab19622`, MIT) and `KhronosGroup/Vulkan-Headers` (`b32b336a4e540ca06c830c48deee337b6f5bca20`, Apache-2.0 OR MIT for the applicable header files).
-- CI now builds the PS4-targeted `libpsbc.orbis.a` and compiles the Vulkan 1.0 ICD static archive against the pinned OpenGNM / OpenOrbis stack.
-- This is a build-validated graphics backend dependency, not yet an Android Vulkan ABI bridge: AArch64 `libvulkan.so` calls are not forwarded into this ICD, the archive is not linked into the TransLayer executable, several upstream entrypoints/features remain stubs, and real PS4 GPU verification is still required.
+- The compiled Android manifest parser now reads `split`, `configForSplit`, `isFeatureSplit`, application `hasCode`, and bounded `uses-split` dependency declarations, including Android's typed boolean representation.
+- XAPK boot preflight still selects `base.apk` independent of ZIP order, and now also validates unique split IDs, rejects split metadata on an unnamed split, checks each non-empty `configForSplit` target against a packaged feature split, and verifies declared `uses-split` dependencies are present.
+- Regression tests cover split metadata parsing, typed-boolean decoding, a config split targeting base, and rejection of a missing feature-split target.
+- This remains split metadata validation and file staging, not full split installation: resource-table merging, resource-ID remapping, unified split assets/native-library views and OBB handling remain unimplemented. ART/DEX execution remains the next boot blocker.
 
 ## Included in milestone 0.7.21
 
@@ -361,9 +368,9 @@ The package indexer streams ZIP central-directory metadata without loading an en
 
 The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
-Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
+Pushes to translayer-foundation and feature branches run the host decoder/interpreter/JIT/ELF, Android manifest, APK/XAPK and split-preflight tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact. The Vulkan ICD static archive is built as a separate validation target; it is not yet linked into the EBOOT.
 
-Package version: **0.7.22**
+Package version: **0.7.23**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -403,6 +410,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.7.9 | Virtual SONAME providers and version-aware native symbol resolution to registered guest callout addresses; virtual providers satisfy DT_NEEDED checks | Added as linker infrastructure |
 | 0.7.10 | Multi-module ELF load-map, supported cross-module relocations, PT_LOAD guest mapping and bounded guest CPU dispatcher | Added for supported AArch64 subset |
 | 0.7.11 | End-to-end staged ELF → guest memory → AArch64 CPU/JIT execution test | Added; Android application bootstrap remains pending |
+| 0.7.21 | Transactional XAPK split staging and boot preflight across all nested DEX entries | Added; resource and split runtime merging pending |
+| 0.7.22 | Split manifest metadata parsing and dependency-graph validation | Added; full split resource installation pending |
+| 0.7.23 | Pin and compile the PS4 Vulkan-to-GNM ICD backend | Static archive build validation; Android Vulkan ABI bridge and EBOOT integration pending |
 | 0.7.14 | Validate DT_INIT/DT_INIT_ARRAY metadata and collect constructor guest addresses | Added |
 | 0.7.15 | Execute native constructors through bounded guest CPU in dependency-first order | Added; Bionic/JNI and Android startup remain pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
@@ -432,8 +442,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_xapk_stage.c — bounded, rollback-safe staging of nested XAPK APK split files.
 - translayer/include/android_xapk_stage.h — XAPK split staging report and API.
 - translayer/tests/test_android_xapk_stage.c — stored APK split staging, duplicate basename rejection, CRC rollback and non-empty destination tests.
-- translayer/graphics/vulkan-ps4 — pinned Vulkan 1.0 to GNM/PM4 ICD source (MIT), built as a separate PS4 static archive by CI.
-- translayer/graphics/Vulkan-Headers — pinned Khronos Vulkan API headers (Apache-2.0 OR MIT for applicable files).
+- translayer/src/android_manifest.c — bounded compiled AXML parsing, including split metadata and dependency declarations.
+- translayer/include/android_manifest.h — manifest identity, split relationship and application metadata structures.
+- translayer/tests/test_android_manifest.c — AXML metadata and typed-boolean regression tests.
 - translayer/src/android_package.c — streaming APK/XAPK inventory, compressed nested split staging and bounded AndroidManifest.xml extraction/AXML parsing (512 MiB split, 4 MiB manifest caps).\n- translayer/src/android_native_libs.c — standalone APK `lib/arm64-v8a/*.so` streaming extraction, CRC verification and bounded ELF header preflight.\n- translayer/include/android_native_libs.h — native-library staging report and extraction API.\n- translayer/tests/test_android_native_libs.c — valid/invalid ELF, ABI filtering, output collision and symlink-destination tests.
 - translayer/src/android_zip.c — bounded ZIP32 stored/DEFLATE member reader with CRC and data-descriptor checks.
 - translayer/include/android_zip.h — archive and entry streaming API.
