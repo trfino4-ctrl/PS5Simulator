@@ -828,32 +828,39 @@ static void draw_analyzer(const AppState *app) {
 
 static void draw_settings(int controller_connected) {
     draw_text("SETTINGS", 376, 154, 3, C_WHITE);
-    draw_text("INPUT, STORAGE AND COMPATIBILITY STATUS", 378, 200, 2, C_MUTED);
+    draw_text("PERSONALIZE YOUR APEX EXPERIENCE", 378, 200, 2, C_MUTED);
 
-    draw_card(376, 248, 720, 600, C_PANEL, C_ACCENT);
-    draw_text("CONTROLLER MAP", 414, 286, 2, C_WHITE);
-    draw_text("D-PAD LEFT / RIGHT   CHANGE PAGE", 414, 356, 2, C_MUTED);
-    draw_text("D-PAD UP / DOWN      SELECT FILE", 414, 406, 2, C_MUTED);
-    draw_text("CROSS                OPEN / CONFIRM", 414, 456, 2, C_MUTED);
-    draw_text("CIRCLE               BACK TO OVERVIEW", 414, 506, 2, C_MUTED);
-    draw_text("TRIANGLE             RESCAN STORAGE", 414, 556, 2, C_MUTED);
-    draw_text("SQUARE               APK BOOT PREFLIGHT", 414, 606, 2, C_MUTED);
-    draw_text("L1 / R1              SWITCH PAGE", 414, 654, 2, C_MUTED);
-    draw_text(controller_connected ? "DUALSHOCK 4: CONNECTED" : "DUALSHOCK 4: WAITING",
-              414, 716, 2, controller_connected ? C_GREEN : C_YELLOW);
+    draw_card(376, 246, 710, 330, C_PANEL, C_ACCENT);
+    draw_text("CONTROLLER", 412, 284, 2, C_WHITE);
+    draw_text(controller_connected ? "DUALSHOCK 4 CONNECTED" : "WAITING FOR CONTROLLER",
+              412, 346, 2, controller_connected ? C_GREEN : C_YELLOW);
+    draw_text("D-PAD LEFT / RIGHT  CHANGE PAGE", 412, 414, 1, C_MUTED);
+    draw_text("D-PAD UP / DOWN     SELECT GAME", 412, 456, 1, C_MUTED);
+    draw_text("X  OPEN / CONFIRM     O  BACK", 412, 498, 1, C_ACCENT);
+    draw_text("TRIANGLE  RESCAN APK FOLDER", 412, 540, 1, C_MUTED);
 
-    draw_card(1120, 248, 736, 600, C_PANEL, C_PURPLE);
-    draw_text("STORAGE LOCATIONS", 1158, 286, 2, C_WHITE);
-    draw_text("/DATA/APKS", 1158, 366, 2, C_ACCENT);
-    draw_text("/DATA/TRANSLAYER/IMPORTS (LEGACY)", 1158, 410, 1, C_MUTED);
-    draw_text("/MNT/USB0", 1158, 466, 2, C_ACCENT);
-    draw_text("/MNT/USB1", 1158, 524, 2, C_ACCENT);
-    draw_text("COPY APK / XAPK FILES INTO /DATA/APKS.", 1158, 608, 2, C_MUTED);
-    draw_text("THE LIBRARY AUTO-REFRESHES EVERY 3 SECONDS.", 1158, 644, 1, C_MUTED);
-    draw_text("AARCH64 IR CORE: AVAILABLE", 1158, 710, 2, C_GREEN);
-    draw_text("GNM GPU SUBMIT TEST: AVAILABLE", 1158, 756, 2, C_GREEN);
+    draw_card(1110, 246, 746, 330, C_PANEL, C_PURPLE);
+    draw_text("GAME STORAGE", 1146, 284, 2, C_WHITE);
+    draw_text("/DATA/APKS", 1146, 350, 3, C_ACCENT);
+    draw_text("APK / XAPK FILES ARE SCANNED AUTOMATICALLY.", 1146, 412, 1, C_MUTED);
+    draw_text("PHONE FTP TRANSFERS AND BROWSER DOWNLOADS", 1146, 456, 1, C_MUTED);
+    draw_text("USE THIS SAME FOLDER.", 1146, 488, 1, C_MUTED);
+    draw_text("AUTO REFRESH: ABOUT 3 SECONDS", 1146, 540, 1, C_GREEN);
+
+    draw_card(376, 612, 710, 330, C_PANEL, C_YELLOW);
+    draw_text("APPEARANCE", 412, 650, 2, C_WHITE);
+    draw_text("DARK APEX THEME", 412, 718, 2, C_ACCENT);
+    draw_text("PURPLE + BLUE ACCENT COLORS", 412, 766, 1, C_MUTED);
+    draw_text("GAME ART COMES FROM THE APK ICON", 412, 822, 1, C_WHITE);
+    draw_text("NO RANDOM GAME COVER IMAGES", 412, 864, 1, C_MUTED);
+
+    draw_card(1110, 612, 746, 330, C_PANEL, C_RED);
+    draw_text("COMPATIBILITY STATUS", 1146, 650, 2, C_WHITE);
+    draw_text("AARCH64 TRANSLATOR: AVAILABLE", 1146, 718, 1, C_GREEN);
+    draw_text("APK SCANNER: AVAILABLE", 1146, 766, 1, C_GREEN);
+    draw_text("ANDROID APP EXECUTION: INCOMPLETE", 1146, 814, 1, C_YELLOW);
+    draw_text("GPU API TRANSLATION: IN DEVELOPMENT", 1146, 862, 1, C_YELLOW);
 }
-
 
 static void run_jit_self_test(AppState *app) {
     A64Block block;
@@ -1075,33 +1082,46 @@ static void launch_orbisweb(AppState *app, int user_id) {
 }
 
 static void draw_browser(const AppState *app) {
-    draw_text("INTERNET BROWSER", 376, 154, 3, C_WHITE);
-    draw_text("WEB ACCESS AND APK DOWNLOADS", 378, 200, 2, C_MUTED);
+    draw_text("WEB BROWSER", 376, 154, 3, C_WHITE);
+    draw_text("BROWSE THE WEB AND SAVE APK DOWNLOADS TO YOUR LIBRARY", 378, 200, 2, C_MUTED);
 
-    draw_card(376, 248, 1480, 330, C_PANEL, C_PURPLE);
-    draw_text("ORBISWEB  /  WPE WEBKIT", 420, 294, 3, C_WHITE);
-    draw_text("FULL WEB PAGES, JAVASCRIPT AND DOWNLOAD MANAGER", 420, 350, 2, C_ACCENT);
-    draw_text("PRESS X TO OPEN THE INSTALLED ORBISWEB APP", 420, 424, 2, C_WHITE);
-    draw_text("BROWSER RUNS AS A SEPARATE PS4 APP IN THIS BUILD", 420, 478, 2, C_MUTED);
+    /* This is the APEX browser hub. The current WebKit engine runs as OrbisWeb. */
+    draw_card(376, 246, 1480, 112, C_PANEL2, C_PURPLE);
+    fill_rect(404, 278, 52, 48, C_PANEL);
+    draw_text("WEB", 414, 294, 1, C_ACCENT);
+    draw_text("ORBISWEB", 486, 278, 2, C_WHITE);
+    draw_text("PS4 WEBKIT BROWSER", 486, 318, 1, C_MUTED);
+    draw_text("PRESS X TO OPEN", 1580, 294, 1, C_ACCENT);
 
-    draw_card(376, 610, 1480, 220, C_PANEL, C_ACCENT);
-    draw_text("APK DOWNLOAD DESTINATION", 420, 652, 2, C_WHITE);
-    draw_text("/DATA/APKS", 420, 704, 3, C_ACCENT);
-    draw_text("APEX WILL SET ORBISWEB DOWNLOADS TO THIS FOLDER", 420, 768, 2, C_MUTED);
+    draw_card(376, 390, 920, 420, C_PANEL, C_ACCENT);
+    draw_text("QUICK START", 412, 428, 2, C_WHITE);
+    draw_text("1  OPEN ORBISWEB WITH X", 412, 500, 2, C_ACCENT);
+    draw_text("2  VISIT A WEBSITE OR APK DOWNLOAD PAGE", 412, 558, 1, C_WHITE);
+    draw_text("3  DOWNLOAD THE APK FILE", 412, 610, 1, C_WHITE);
+    draw_text("4  RETURN TO APEX - IT WILL SCAN THE FILE", 412, 662, 1, C_WHITE);
+    draw_text("THE BROWSER APP IS SEPARATE IN THIS BUILD.", 412, 752, 1, C_MUTED);
 
-    if (app->browser_launch_attempted) {
-        if (app->browser_settings_result != 0) {
-            draw_text("COULD NOT SET THE DOWNLOAD FOLDER", 420, 884, 2, C_RED);
-            draw_text("CHECK /DATA/WISP PERMISSIONS AND FREE SPACE", 420, 930, 1, C_MUTED);
-        } else if (app->browser_launch_result < 0) {
-            draw_text("ORBISWEB IS NOT INSTALLED OR FAILED TO START", 420, 884, 2, C_YELLOW);
-            draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 420, 930, 1, C_MUTED);
-        } else {
-            draw_text("BROWSER CLOSED - DOWNLOADS ARE SET TO /DATA/APKS", 420, 884, 2, C_GREEN);
-            draw_text("NEW APK FILES APPEAR IN THE APEX LIBRARY AFTER RESCAN", 420, 930, 1, C_MUTED);
-        }
+    draw_card(1320, 390, 536, 420, C_PANEL, C_PURPLE);
+    draw_text("DOWNLOAD LOCATION", 1356, 428, 2, C_WHITE);
+    draw_text("/DATA/APKS", 1356, 504, 3, C_ACCENT);
+    draw_text("APK / XAPK FILES", 1356, 562, 1, C_MUTED);
+    draw_text("APPEAR IN MY GAMES", 1356, 598, 1, C_MUTED);
+    draw_text("AFTER DOWNLOAD COMPLETES.", 1356, 634, 1, C_MUTED);
+    draw_text("NO EXTRA COPY STEP", 1356, 716, 1, C_GREEN);
+
+    draw_card(376, 842, 1480, 122, C_PANEL, C_YELLOW);
+    if (app->browser_launch_attempted && app->browser_settings_result != 0) {
+        draw_text("DOWNLOAD FOLDER SETUP FAILED", 412, 878, 2, C_RED);
+        draw_text("CHECK /DATA/WISP SETTINGS AND STORAGE PERMISSIONS", 412, 924, 1, C_MUTED);
+    } else if (app->browser_launch_attempted && app->browser_launch_result < 0) {
+        draw_text("ORBISWEB IS NOT INSTALLED OR DID NOT START", 412, 878, 2, C_YELLOW);
+        draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 412, 924, 1, C_MUTED);
+    } else if (app->browser_launch_attempted) {
+        draw_text("BROWSER LAUNCH REQUEST SENT", 412, 878, 2, C_GREEN);
+        draw_text("DOWNLOADS ARE CONFIGURED FOR /DATA/APKS", 412, 924, 1, C_MUTED);
     } else {
-        draw_text("INSTALL ORBISWEB ONCE; APEX WILL CONFIGURE ITS DOWNLOAD PATH", 420, 884, 2, C_MUTED);
+        draw_text("BROWSER READY", 412, 878, 2, C_ACCENT);
+        draw_text("PRESS X TO OPEN ORBISWEB", 412, 924, 1, C_MUTED);
     }
 }
 
