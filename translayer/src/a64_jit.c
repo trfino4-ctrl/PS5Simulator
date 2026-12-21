@@ -351,7 +351,35 @@ static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     emit_jump_if(w, 0x4); /* null data pointer */
     emit_u8(w, 0x48); emit_u8(w, 0x01); emit_u8(w, 0xc1); /* rcx += delta */
 
-    if (op->opcode == A64_OP_LDR || op->opcode == A64_OP_LDR_LITERAL) {
+    if (op->opcode == A64_OP_LDR_SIGNED) {
+        if (op->result_width == 64) {
+            if (op->width == 1) {
+                emit_u8(w, 0x48); emit_u8(w, 0x0f); emit_u8(w, 0xbe); emit_u8(w, 0x01);
+            } else if (op->width == 2) {
+                emit_u8(w, 0x48); emit_u8(w, 0x0f); emit_u8(w, 0xbf); emit_u8(w, 0x01);
+            } else if (op->width == 4) {
+                emit_u8(w, 0x48); emit_u8(w, 0x63); emit_u8(w, 0x01);
+            } else {
+                w->failed = 1;
+                return;
+            }
+        } else if (op->result_width == 32) {
+            if (op->width == 1) {
+                emit_u8(w, 0x0f); emit_u8(w, 0xbe); emit_u8(w, 0x01);
+            } else if (op->width == 2) {
+                emit_u8(w, 0x0f); emit_u8(w, 0xbf); emit_u8(w, 0x01);
+            } else if (op->width == 4) {
+                emit_u8(w, 0x8b); emit_u8(w, 0x01);
+            } else {
+                w->failed = 1;
+                return;
+            }
+        } else {
+            w->failed = 1;
+            return;
+        }
+        emit_guest_write_rax(w, op->rd, 0);
+    } else if (op->opcode == A64_OP_LDR || op->opcode == A64_OP_LDR_LITERAL) {
         if (op->opcode == A64_OP_LDR_LITERAL && op->shift_type == 1) {
             emit_u8(w, 0x48); emit_u8(w, 0x63); emit_u8(w, 0x01); /* movsxd rax,[rcx] */
         } else if (op->width == 1) {
@@ -655,14 +683,22 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 emit_memory_access(w, op);
                 break;
             case A64_OP_LDR:
+            case A64_OP_LDR_SIGNED:
             case A64_OP_STR:
                 if (op->width != 1 && op->width != 2 &&
                     op->width != 4 && op->width != 8)
                     return A64_JIT_ERR_UNSUPPORTED;
+                if (op->opcode == A64_OP_LDR_SIGNED &&
+                    ((op->width != 1 && op->width != 2 && op->width != 4) ||
+                     (op->result_width != 32 && op->result_width != 64) ||
+                     (op->width == 4 && op->result_width == 32)))
+                    return A64_JIT_ERR_UNSUPPORTED;
                 if (op->shift_type == 3) {
                     if ((op->condition != 2 && op->condition != 3 &&
                          op->condition != 6 && op->condition != 7) ||
-                        op->shift_amount > 3)
+                        op->shift_amount > 3 ||
+                        (op->opcode == A64_OP_LDR_SIGNED &&
+                         op->shift_amount > (op->width == 4 ? 2 : (op->width == 2 ? 1 : 0))))
                         return A64_JIT_ERR_UNSUPPORTED;
                 } else if (op->shift_type > 2 ||
                            (op->shift_type != 0 && op->rn != 31 && op->rn == op->rd)) {
