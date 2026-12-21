@@ -21,13 +21,11 @@ if [[ ! -f "$OPENORBIS/link.x" ]]; then
     echo "OpenOrbis SDK not found at $OPENORBIS (set OPENORBIS to its root)" >&2
     exit 1
 fi
-for tool in clang-21 clang++-21 ld.lld-21 llvm-ar-21 cmake ninja meson glslangValidator python3; do
+for tool in clang-21 clang++-21 ld.lld-21 llvm-ar-21 llvm-ranlib-21 cmake ninja glslangValidator python3; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Missing required tool: $tool" >&2; exit 1; }
 done
 
 mkdir -p "$PSB/src" "$PSB/build" "$PSB/logs" "$PSB/out" "$PS4_SYSROOT"
-python3 -m pip install --user --disable-pip-version-check 'mako' 'PyYAML' 'packaging'
-
 # The upstream kit owns its libc overlay, signal-context ABI and libc++ 21 build.
 bash "$KIT/toolchain/build-libcxx.sh"
 # Build Mesa 26.0.8 + the pinned PS4 patch series into static RADV archives.
