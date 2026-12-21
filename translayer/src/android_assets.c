@@ -130,21 +130,52 @@ ApexAndroidAssetStatus apex_android_asset_read(ApexAndroidAsset *asset,
 
 ApexAndroidAssetStatus apex_android_asset_seek(ApexAndroidAsset *asset,
     int64_t offset, ApexAndroidAssetSeekWhence whence, uint64_t *out_position) {
-    int native_whence;
-    off_t position;
+    off_t current;
+    off_t native_target;
+    off_t result;
+    int64_t base;
+    int64_t target;
+
     if (out_position != NULL) *out_position = 0u;
     if (asset == NULL || out_position == NULL) return APEX_ASSET_ERR_ARGUMENT;
     if (!asset->open || asset->descriptor < 0) return APEX_ASSET_ERR_NOT_OPEN;
-    switch (whence) {
-        case APEX_ASSET_SEEK_SET: native_whence = SEEK_SET; break;
-        case APEX_ASSET_SEEK_CUR: native_whence = SEEK_CUR; break;
-        case APEX_ASSET_SEEK_END: native_whence = SEEK_END; break;
-        default: return APEX_ASSET_ERR_ARGUMENT;
-    }
-    position = lseek(asset->descriptor, (off_t)offset, native_whence);
-    if (position < 0 || (uint64_t)position > asset->length)
+
+    current = lseek(asset->descriptor, 0, SEEK_CUR);
+    if (current < 0) return APEX_ASSET_ERR_IO;
+    if ((uint64_t)current > (uint64_t)INT64_MAX)
         return APEX_ASSET_ERR_RANGE;
-    *out_position = (uint64_t)position;
+
+    switch (whence) {
+        case APEX_ASSET_SEEK_SET:
+            base = 0;
+            break;
+        case APEX_ASSET_SEEK_CUR:
+            base = (int64_t)current;
+            break;
+        case APEX_ASSET_SEEK_END:
+            if (asset->length > (uint64_t)INT64_MAX)
+                return APEX_ASSET_ERR_RANGE;
+            base = (int64_t)asset->length;
+            break;
+        default:
+            return APEX_ASSET_ERR_ARGUMENT;
+    }
+
+    if ((offset > 0 && base > INT64_MAX - offset) ||
+        (offset < 0 && base < INT64_MIN - offset))
+        return APEX_ASSET_ERR_RANGE;
+    target = base + offset;
+    if (target < 0 || (uint64_t)target > asset->length)
+        return APEX_ASSET_ERR_RANGE;
+
+    native_target = (off_t)target;
+    if (native_target < 0 || (int64_t)native_target != target)
+        return APEX_ASSET_ERR_RANGE;
+    result = lseek(asset->descriptor, native_target, SEEK_SET);
+    if (result < 0 || result != native_target)
+        return APEX_ASSET_ERR_IO;
+
+    *out_position = (uint64_t)result;
     return APEX_ASSET_OK;
 }
 

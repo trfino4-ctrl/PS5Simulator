@@ -76,8 +76,12 @@ static void test_open_read_seek_and_close(void) {
     assert(bytes_read == 0u);
     assert(apex_android_asset_seek(&asset, 1, APEX_ASSET_SEEK_CUR,
                                    &position) == APEX_ASSET_ERR_RANGE);
+    assert(apex_android_asset_tell(&asset, &position) == APEX_ASSET_OK);
+    assert(position == 8u);
     assert(apex_android_asset_seek(&asset, -9, APEX_ASSET_SEEK_END,
                                    &position) == APEX_ASSET_ERR_RANGE);
+    assert(apex_android_asset_tell(&asset, &position) == APEX_ASSET_OK);
+    assert(position == 8u);
     assert(apex_android_asset_close(&asset) == APEX_ASSET_OK);
     assert(apex_android_asset_close(&asset) == APEX_ASSET_ERR_NOT_OPEN);
 

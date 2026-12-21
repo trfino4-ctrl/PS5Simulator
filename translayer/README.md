@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.5.9 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.5.11 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,13 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.5.11
+
+- Asset I/O now uses POSIX file descriptors throughout, avoiding stdio `fdopen` support differences in the OpenOrbis libc.
+- Seek offsets are range-checked before changing the underlying descriptor position, so rejected seeks do not corrupt the caller's current asset cursor.
+- Host regression tests verify the cursor remains unchanged after out-of-range seeks.
+- The previous Android asset root protections remain: no-follow checks on every path component and regular-file-only access.
 
 ## Included in milestone 0.5.10
 
