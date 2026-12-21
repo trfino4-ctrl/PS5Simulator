@@ -21,6 +21,7 @@ A game should only be marked compatible after a reproducible test on real hardwa
 
 - Pins `PS4-OpenGNM/vulkan-ps4` at `f4d940b723771b3fe637e8ac0704bb5d6ab19622` (MIT) and `KhronosGroup/Vulkan-Headers` at `b32b336a4e540ca06c830c48deee337b6f5bca20` (Apache-2.0 OR MIT for applicable header files).
 - GitHub Actions compiles the pinned `libpsbc.orbis.a` and the Vulkan 1.0 `libvulkan_ps4.a` static archive with the Orbis target toolchain.
+- The Orbis build applies a small local compatibility patch adding the standard `GL_INVALID_ENUM` token to PSBC's minimal OpenGL stub header; no graphics behavior is implemented by this define.
 - This is a build-validated upstream backend only. The ICD archive is not linked into TransLayer's EBOOT, Android guest `libvulkan.so` calls are not forwarded to it, and upstream stubbed/unsupported Vulkan entrypoints remain. No physical PS4 Vulkan game test has been completed.
 
 ## Included in milestone 0.7.22

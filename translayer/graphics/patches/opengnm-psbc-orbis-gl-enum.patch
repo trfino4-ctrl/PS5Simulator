@@ -1,0 +1,10 @@
+diff --git a/openorbis-compat/include/GL/gl.h b/openorbis-compat/include/GL/gl.h
+--- a/openorbis-compat/include/GL/gl.h
++++ b/openorbis-compat/include/GL/gl.h
+@@ -30,6 +30,7 @@ typedef struct __GLsync* GLsync;
+ 
+ #define GL_NO_ERROR 0
++#define GL_INVALID_ENUM 0x0500
+ #define GL_OUT_OF_MEMORY 0x0905
+ #define GL_ALREADY_SIGNALED 0x911A
+ #define GL_TIMEOUT_EXPIRED 0x911B

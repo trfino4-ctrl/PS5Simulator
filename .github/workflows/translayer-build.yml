@@ -141,6 +141,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # PSBC's Orbis-only GL stub omits the standard GL_INVALID_ENUM
+          # token referenced by generated GLSL type metadata. Add only that
+          # missing Khronos enum; this is a build compatibility patch, not an
+          # OpenGL implementation.
+          git -C translayer/graphics/opengnm-psbc apply "$GITHUB_WORKSPACE/translayer/graphics/patches/opengnm-psbc-orbis-gl-enum.patch"
           docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c '
             # The host shader build leaves a symlink with a host-absolute
             # target. Recreate it inside the container so PSBC codegen/build
