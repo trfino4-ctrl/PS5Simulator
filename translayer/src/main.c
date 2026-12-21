@@ -19,7 +19,7 @@ typedef unsigned int u_int;
 #include <orbis/SystemService.h>
 #include <orbis/Pad.h>
 
-/* Older OpenOrbis SDK headers omit these VideoOut enum names. */
+/* Keep launch ABI compatibility local; older OpenOrbis SDK headers omit these VideoOut enum names. */
 #ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
 #define ORBIS_VIDEO_OUT_TILING_MODE_LINEAR 1
 #endif
