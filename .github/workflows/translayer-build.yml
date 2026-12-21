@@ -229,11 +229,7 @@ jobs:
               # u_short/u_int under this target's feature configuration.
               # Provide the exact BSD aliases before any <orbis/...> header.
               COMPAT_HEADER="$VULKAN_DIR/openorbis_bsd_types.h"
-              cat > "$COMPAT_HEADER" <<'EOF'
-              #include <sys/types.h>
-              typedef unsigned short u_short;
-              typedef unsigned int u_int;
-              EOF
+              printf "%s\\n" "#include <sys/types.h>" "typedef unsigned short u_short;" "typedef unsigned int u_int;" > "$COMPAT_HEADER"
               sed -i "/^ARCHFLAGS :=/s|$| -include $COMPAT_HEADER|" "$VULKAN_MAKEFILE"
               grep -Fq -- "-include $COMPAT_HEADER" "$VULKAN_MAKEFILE"
 
