@@ -66,6 +66,70 @@ ApexAndroidLinkerStatus apex_android_linker_add_loaded(
     return APEX_LINKER_OK;
 }
 
+ApexAndroidLinkerStatus apex_android_linker_add_callout(
+    ApexAndroidLinker *linker, const char *provider_soname,
+    const char *symbol_name, const char *version_name,
+    uint64_t guest_address) {
+    size_t provider_length, symbol_length, version_length;
+    uint32_t i;
+    ApexAndroidLinkerCallout *callout;
+    if (linker == NULL || provider_soname == NULL || symbol_name == NULL ||
+        version_name == NULL || guest_address == 0u)
+        return APEX_LINKER_ERR_ARGUMENT;
+    provider_length = bounded_length(provider_soname, APEX_ELF_NAME_CAPACITY);
+    symbol_length = bounded_length(symbol_name, APEX_ELF_SYMBOL_NAME_CAPACITY);
+    version_length = bounded_length(version_name, APEX_ELF_VERSION_NAME_CAPACITY);
+    if (provider_length == 0u || provider_length >= APEX_ELF_NAME_CAPACITY ||
+        symbol_length == 0u || symbol_length >= APEX_ELF_SYMBOL_NAME_CAPACITY ||
+        version_length >= APEX_ELF_VERSION_NAME_CAPACITY)
+        return APEX_LINKER_ERR_ARGUMENT;
+    if (linker->callout_count > APEX_ANDROID_LINKER_MAX_CALLOUTS)
+        return APEX_LINKER_ERR_MODULE;
+    for (i = 0u; i < linker->callout_count; ++i) {
+        const ApexAndroidLinkerCallout *existing = &linker->callouts[i];
+        if (existing->active &&
+            same_name(existing->provider_soname, provider_soname,
+                      APEX_ELF_NAME_CAPACITY) &&
+            same_name(existing->symbol_name, symbol_name,
+                      APEX_ELF_SYMBOL_NAME_CAPACITY) &&
+            same_name(existing->version_name, version_name,
+                      APEX_ELF_VERSION_NAME_CAPACITY))
+            return APEX_LINKER_ERR_CALLOUT_DUPLICATE;
+    }
+    if (linker->callout_count >= APEX_ANDROID_LINKER_MAX_CALLOUTS)
+        return APEX_LINKER_ERR_CALLOUT_LIMIT;
+    callout = &linker->callouts[linker->callout_count++];
+    memset(callout, 0, sizeof(*callout));
+    memcpy(callout->provider_soname, provider_soname, provider_length + 1u);
+    memcpy(callout->symbol_name, symbol_name, symbol_length + 1u);
+    memcpy(callout->version_name, version_name, version_length + 1u);
+    callout->guest_address = guest_address;
+    callout->active = 1u;
+    return APEX_LINKER_OK;
+}
+
+int apex_android_linker_has_provider(const ApexAndroidLinker *linker,
+    const char *provider_soname) {
+    uint32_t i;
+    if (linker == NULL || provider_soname == NULL ||
+        bounded_length(provider_soname, APEX_ELF_NAME_CAPACITY) == 0u ||
+        bounded_length(provider_soname, APEX_ELF_NAME_CAPACITY) >=
+            APEX_ELF_NAME_CAPACITY) return 0;
+    for (i = 0u; i < linker->count &&
+         i < APEX_ANDROID_LINKER_MAX_MODULES; ++i) {
+        if (linker->modules[i].active &&
+            same_name(linker->modules[i].elf.soname, provider_soname,
+                      APEX_ELF_NAME_CAPACITY)) return 1;
+    }
+    for (i = 0u; i < linker->callout_count &&
+         i < APEX_ANDROID_LINKER_MAX_CALLOUTS; ++i) {
+        if (linker->callouts[i].active &&
+            same_name(linker->callouts[i].provider_soname, provider_soname,
+                      APEX_ELF_NAME_CAPACITY)) return 1;
+    }
+    return 0;
+}
+
 int apex_android_linker_resolve(void *context, const ApexElfSymbol *imported,
     uint64_t *out_guest_address) {
     ApexAndroidLinker *linker = (ApexAndroidLinker *)context;
@@ -126,6 +190,29 @@ int apex_android_linker_resolve(void *context, const ApexElfSymbol *imported,
             return 1;
         }
     }
+    for (i = 0u; i < linker->callout_count &&
+         i < APEX_ANDROID_LINKER_MAX_CALLOUTS; ++i) {
+        const ApexAndroidLinkerCallout *callout = &linker->callouts[i];
+        if (!callout->active ||
+            !same_name(callout->symbol_name, imported->name,
+                       APEX_ELF_SYMBOL_NAME_CAPACITY))
+            continue;
+        if (imported->version_library[0] != '\0' &&
+            !same_name(callout->provider_soname, imported->version_library,
+                       APEX_ELF_NAME_CAPACITY))
+            continue;
+        if (imported->version_name[0] != '\0') {
+            if (callout->version_name[0] == '\0' ||
+                !same_name(callout->version_name, imported->version_name,
+                           APEX_ELF_VERSION_NAME_CAPACITY))
+                continue;
+        } else if (callout->version_name[0] != '\0') {
+            /* Unversioned imports bind only to a callout's default export. */
+            continue;
+        }
+        *out_guest_address = callout->guest_address;
+        return 1;
+    }
     return 0;
 }
 
@@ -156,6 +243,8 @@ ApexAndroidLinkerStatus apex_android_linker_check_dependencies(
                 break;
             }
         }
+        if (!found && apex_android_linker_has_provider(linker, needed))
+            found = 1;
         if (!found) {
             if (missing_soname != NULL && missing_capacity != 0u) {
                 size_t copy = length;
@@ -177,6 +266,8 @@ const char *apex_android_linker_status_string(ApexAndroidLinkerStatus status) {
         case APEX_LINKER_ERR_DUPLICATE: return "duplicate module SONAME";
         case APEX_LINKER_ERR_MODULE: return "module is not a validated loaded AArch64 ELF";
         case APEX_LINKER_ERR_DEPENDENCY: return "required DT_NEEDED module is not loaded";
+        case APEX_LINKER_ERR_CALLOUT_DUPLICATE: return "duplicate virtual callout export";
+        case APEX_LINKER_ERR_CALLOUT_LIMIT: return "virtual callout export limit reached";
         default: return "unknown linker error";
     }
 }
