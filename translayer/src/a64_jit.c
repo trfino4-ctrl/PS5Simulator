@@ -17,7 +17,7 @@ typedef struct {
     uint8_t *bytes;
     size_t capacity;
     size_t length;
-    size_t fail_jumps[A64_MAX_BLOCK_OPS * 6];
+    size_t fail_jumps[A64_MAX_BLOCK_OPS * 8];
     size_t fail_jump_count;
     int failed;
 } CodeWriter;
@@ -104,7 +104,7 @@ static void emit_jump_if(CodeWriter *w, uint8_t condition) {
     emit_u8(w, (uint8_t)(0x80u | condition));
     patch = w->length;
     emit_u32(w, 0);
-    if (w->fail_jump_count >= A64_MAX_BLOCK_OPS * 6) {
+    if (w->fail_jump_count >= A64_MAX_BLOCK_OPS * 8) {
         w->failed = 1;
         return;
     }
@@ -489,9 +489,20 @@ static void emit_pair_memory_access(CodeWriter *w, const A64IROp *op) {
     uint8_t total_width = (uint8_t)(op->width * 2u);
     int post_index = op->shift_type == 2;
 
-    /* RAX = guest effective address. Post-index accesses the old base. */
+    /* RAX = effective address; RDX preserves checked writeback until success. */
     emit_guest_read(w, op->rn, 64, 1, X_RAX);
-    if (!post_index) emit_add_signed_offset(w, op->immediate);
+    if (post_index) {
+        emit_add_signed_offset(w, op->immediate);
+        emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = updated base */
+        emit_guest_read(w, op->rn, 64, 1, X_RAX); /* restore original access address */
+    } else {
+        if (op->shift_type == 1) {
+            emit_add_signed_offset(w, op->immediate);
+            emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xc2); /* rdx = writeback */
+        } else {
+            emit_add_signed_offset(w, op->immediate);
+        }
+    }
 
     /* Validate both elements as one contiguous range before touching memory. */
     emit_u8(w, 0x48); emit_u8(w, 0x85); emit_u8(w, 0xf6); /* test rsi,rsi */
@@ -528,10 +539,9 @@ static void emit_pair_memory_access(CodeWriter *w, const A64IROp *op) {
         return;
     }
 
-    /* Writeback happens only after both memory elements succeed. */
+    /* The writeback value was overflow-checked before memory was touched. */
     if (op->shift_type != 0) {
-        emit_guest_read(w, op->rn, 64, 1, X_RAX);
-        emit_add_signed_offset(w, op->immediate);
+        emit_u8(w, 0x48); emit_u8(w, 0x89); emit_u8(w, 0xd0); /* rax = rdx */
         emit_guest_write_rax(w, op->rn, 1);
     }
 }
