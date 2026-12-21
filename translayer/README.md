@@ -17,14 +17,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
-## Included in milestone 0.5.9
+## Included in milestone 0.5.10
 
-- Per-session Android asset-root configuration with file open/read/seek/tell/length/close operations.
-- Validates relative asset paths and rejects absolute paths, empty path components, dot segments, parent traversal, backslashes, drive separators and control characters.
-- Uses bounded paths and streaming file reads; no full asset is loaded into memory just to read a portion.
-- Host tests cover normal reads, seeking, EOF, invalid paths, missing files and handle state.
-- The first implementation reads an already-extracted asset directory. Reading compressed APK/XAPK ZIP members, safely extracting split assets and exporting the Android AAssetManager ABI are not yet implemented.
-- Asset roots must be populated by a trusted extraction step that rejects symlink entries; path-component checks alone are not a complete filesystem sandbox.
+- Android asset file access now walks each path component relative to an open directory descriptor and applies no-follow semantics to every component.
+- Rejects symbolic links in both intermediate directories and final asset files, preventing traversal outside the configured asset root.
+- Opens only regular files and uses nonblocking open before type validation to avoid hanging on FIFO/device entries.
+- Host tests cover final-file and intermediate-directory symlink escape attempts in addition to normal streaming reads, seeking, EOF, invalid paths and handle state.
+- Asset roots must still be populated by a trusted extraction step; this check protects runtime reads but does not replace safe archive extraction.
+- The implementation still reads an already-extracted asset directory. Reading compressed APK/XAPK ZIP members and exporting the Android AAssetManager ABI are not yet implemented.
 
 ## Included in milestone 0.5.8
 
@@ -181,7 +181,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.5.9**
+Package version: **0.5.10**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
