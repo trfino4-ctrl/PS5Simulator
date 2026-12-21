@@ -143,6 +143,17 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* MADD/MSUB: Rd = Ra +/- (Rn * Rm), modulo the selected register width. */
+ if ((insn & UINT32_C(0x7fe00000)) == UINT32_C(0x1b000000)) {
+  op->opcode=((insn>>15)&1u)?A64_OP_MSUB:A64_OP_MADD;
+  op->width=(insn>>31)?64:32;
+  op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);
+  op->rm=(uint8_t)((insn>>16)&31u);
+  op->condition=(uint8_t)((insn>>10)&31u);
+  return A64_OK;
+ }
+
  /* ADD/SUB shifted-register forms, S=0, LSL/LSR only. */
  if ((insn & UINT32_C(0x1f200000)) == UINT32_C(0x0b000000)) {
   uint8_t sf=(uint8_t)(insn>>31), subtract=(uint8_t)((insn>>30)&1u);
@@ -547,6 +558,16 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     write_gpr(state,op->rd,op->width,0,result);
     break;
    }
+   case A64_OP_MADD:
+   case A64_OP_MSUB: {
+    left=read_gpr(state,op->rn,op->width,0);
+    right=read_gpr(state,op->rm,op->width,0);
+    result=left*right;
+    left=read_gpr(state,op->condition,op->width,0);
+    result=op->opcode==A64_OP_MADD?left+result:left-result;
+    write_gpr(state,op->rd,op->width,0,result);
+    break;
+   }
    case A64_OP_SBFM:
    case A64_OP_BFM:
    case A64_OP_UBFM: {
@@ -740,7 +761,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
   "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED",
-  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM"
+  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM","MADD","MSUB"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];

@@ -269,6 +269,33 @@ static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
     if (set_flags) emit_store_nzcv_from_host_flags(w, subtract);
 }
 
+static void emit_madd_msub(CodeWriter *w, const A64IROp *op) {
+    int width64 = op->width == 64;
+
+    /* x86-64 IMUL returns the low register-width product, matching A64 wraparound. */
+    emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+    emit_guest_read(w, op->rm, op->width, 0, X_RCX);
+    emit_guest_read(w, op->condition, op->width, 0, X_RDX);
+
+    if (width64) emit_u8(w, 0x48);
+    emit_u8(w, 0x0f); emit_u8(w, 0xaf); emit_u8(w, 0xc1); /* imul rax/eax,rcx/ecx */
+
+    if (op->opcode == A64_OP_MADD) {
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x01); emit_u8(w, 0xd0); /* add rax/eax,rdx/edx */
+    } else if (op->opcode == A64_OP_MSUB) {
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x29); emit_u8(w, 0xc2); /* sub rdx/edx,rax/eax */
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x89); emit_u8(w, 0xd0); /* mov rax/eax,rdx/edx */
+    } else {
+        w->failed = 1;
+        return;
+    }
+
+    emit_guest_write_rax(w, op->rd, 0);
+}
+
 static void emit_logical(CodeWriter *w, const A64IROp *op) {
     emit_guest_read(w, op->rn, op->width, 0, X_RAX);
     emit_guest_read(w, op->rm, op->width, 0, X_RCX);
@@ -760,6 +787,13 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_add_sub_reg(w, op);
+                break;
+            case A64_OP_MADD:
+            case A64_OP_MSUB:
+                if (op->width != 32 && op->width != 64)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_madd_msub(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
                 break;
             case A64_OP_SBFM:
             case A64_OP_BFM:

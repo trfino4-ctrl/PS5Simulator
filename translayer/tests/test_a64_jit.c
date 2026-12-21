@@ -76,6 +76,40 @@ static void test_arithmetic_and_move_wide(void) {
           jit_state.x[2] == ir_state.x[2], "JIT agrees with IR interpreter");
 }
 
+static void test_madd_msub_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = 7; state.x[2] = 9; state.x[3] = 5;
+    state.x[5] = 5; state.x[6] = 6; state.x[7] = 50;
+    state.x[9] = UINT32_C(0xfffffffe); state.x[10] = 3;
+    block.count = 3;
+    block.ops[0] = make_op(A64_OP_MADD, 0, 1, 2, 64, 0, 0, 0, 0x2100);
+    block.ops[0].condition = 3;
+    block.ops[1] = make_op(A64_OP_MSUB, 4, 5, 6, 64, 0, 0, 0, 0x2104);
+    block.ops[1].condition = 7;
+    block.ops[2] = make_op(A64_OP_MADD, 8, 9, 10, 32, 0, 0, 0, 0x2108);
+    block.ops[2].condition = 31; /* MUL alias: accumulator is WZR. */
+
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == A64_OK,
+          "MADD/MSUB reference interpreter executes");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "MADD/MSUB JIT compiles");
+    CHECK(result == A64_OK, "MADD/MSUB JIT returns normally");
+    CHECK(state.x[0] == 68 && state.x[4] == 20,
+          "MADD/MSUB JIT calculates 64-bit results");
+    CHECK(state.x[8] == UINT64_C(0xfffffffa),
+          "MUL W alias wraps to 32 bits and zero-extends");
+    CHECK(state.x[0] == reference.x[0] && state.x[4] == reference.x[4] &&
+          state.x[8] == reference.x[8],
+          "MADD/MSUB JIT matches the reference interpreter");
+}
+
 static void test_add_sub_register_operations(void) {
     A64Block block;
     A64CpuState state;
@@ -941,6 +975,7 @@ static void test_rejects_unsupported_and_invalid(void) {
 int main(void) {
     test_arithmetic_and_move_wide();
     test_add_sub_register_operations();
+    test_madd_msub_jit();
     test_logical_register_operations();
     test_shifted_logical_and_zero_register();
     test_memory_load_store_and_bounds();

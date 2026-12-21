@@ -232,19 +232,25 @@ A game should only be marked compatible after a reproducible test on real hardwa
 
 ## AArch64 instruction coverage
 
-The tested subset contains 13 IR operations:
+The tested subset contains 40 IR operations across the following instruction families:
 
 | AArch64 instruction family | Behavior |
 |---|---|
 | NOP | No operation |
-| MOVZ / MOVK | Move wide immediate |
-| ADD / SUB immediate | S=0 forms; 32-bit and 64-bit |
-| AND / ORR / EOR | Shifted-register forms with LSL or LSR; no flags or inverted operand |
-| LDR / STR unsigned immediate | Integer byte, halfword, word and doubleword accesses |
-| B / BL | Direct PC-relative branch and link |
-| RET | Register-indirect return |
+| MOVZ / MOVK / MOVN | Move wide immediate |
+| ADR / ADRP | PC-relative address generation |
+| ADD / SUB immediate and shifted register | 32-bit and 64-bit forms, including flag-setting forms |
+| MADD / MSUB | 32-bit and 64-bit multiply-accumulate/subtract, including MUL/MNEG aliases |
+| AND / ORR / EOR shifted register | LSL and LSR operand shifts |
+| AND / ORR / EOR / ANDS immediate | Expanded bitmask-immediate forms |
+| SBFM / BFM / UBFM | Sign/bitfield/unsigned bitfield operations and common aliases |
+| LDR / STR | Integer unsigned, unscaled, pre/post-index and register-offset accesses |
+| LDRSB / LDRSH / LDRSW | Sign-extending narrow and literal loads |
+| LDP / STP | Integer register pairs with offset, pre-index and post-index addressing |
+| B / BL / BR / BLR / RET | Direct and register-indirect control flow |
+| B.cond / CBZ / CBNZ / TBZ / TBNZ | Conditional, zero and bit-test branches |
 
-Unsupported instructions, flag-setting arithmetic, conditional branches, atomics, SIMD/FP, exceptions and system instructions are not silently approximated. Translation stops and reports the guest PC plus the raw opcode. The JIT similarly rejects IR operations or encodings outside its declared subset.
+Unsupported instructions such as atomic operations, SIMD/FP, divide, conditional compare/select, exceptions and system instructions are not silently approximated. Translation stops and reports the guest PC plus the raw opcode. The JIT similarly rejects IR operations or encodings outside its declared subset.
 
 ## Android ELF scope
 

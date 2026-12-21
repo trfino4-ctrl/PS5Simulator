@@ -26,6 +26,29 @@ static void test_movz_movk(void){
  CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,"MOVZ/MOVK executes");
  CHECK(cpu.x[5]==UINT64_C(0x12345678),"MOVK replaces selected 16-bit lane");
 }
+static void test_madd_msub(void){
+ const uint32_t code[]={
+  UINT32_C(0x9b020c20), /* MADD X0,X1,X2,X3 */
+  UINT32_C(0x9b069ca4), /* MSUB X4,X5,X6,X7 */
+  UINT32_C(0x1b0a2d28)  /* MADD W8,W9,W10,W11 */
+ };
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=7;cpu.x[2]=9;cpu.x[3]=5;
+ cpu.x[5]=5;cpu.x[6]=6;cpu.x[7]=50;
+ cpu.x[9]=UINT32_C(0xfffffffe);cpu.x[10]=3;cpu.x[11]=5;
+ CHECK(translate_words(code,3,UINT64_C(0x2400),&block)==A64_OK,
+       "MADD/MSUB encodings translate");
+ CHECK(block.count==3 && block.ops[0].opcode==A64_OP_MADD &&
+       block.ops[0].condition==3 && block.ops[1].opcode==A64_OP_MSUB &&
+       block.ops[1].condition==7 && block.ops[2].width==32,
+       "MADD/MSUB source registers and widths decode correctly");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "MADD/MSUB interpreter executes");
+ CHECK(cpu.x[0]==68,"MADD X computes accumulator plus product");
+ CHECK(cpu.x[4]==20,"MSUB X subtracts product from accumulator");
+ CHECK(cpu.x[8]==UINT64_C(0xfffffffb),
+       "MADD W wraps at 32 bits and zero-extends its result");
+}
 static void test_add_sub_register(void){
  const uint32_t code[]={UINT32_C(0x8b020020),UINT32_C(0xcb020023),
                         UINT32_C(0x0b0604a4)};
@@ -553,7 +576,7 @@ static void test_error_reporting(void){
        "truncated instruction rejected");
 }
 int main(void){
- test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
+ test_add_sub_and_w_zero_extension();test_madd_msub();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_tbz_tbnz();test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();
