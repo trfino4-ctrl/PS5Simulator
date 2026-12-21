@@ -75,10 +75,6 @@ int apex_android_linker_resolve(void *context, const ApexElfSymbol *imported,
     if (linker == NULL || imported == NULL || out_guest_address == NULL ||
         imported->name[0] == '\0') return 0;
 
-    /* This stage cannot verify DT_VERNEED against provider DT_VERDEF yet. */
-    if (imported->version_name[0] != '\0' ||
-        imported->version_library[0] != '\0') return 0;
-
     for (i = 0; i < linker->count; ++i) {
         const ApexAndroidLinkerModule *module = &linker->modules[i];
         uint32_t index;
@@ -103,9 +99,20 @@ int apex_android_linker_resolve(void *context, const ApexElfSymbol *imported,
             if (candidate.type != ELF_STT_NOTYPE &&
                 candidate.type != ELF_STT_OBJECT &&
                 candidate.type != ELF_STT_FUNC) continue;
-            /* No provider version-definition parser exists yet. */
-            if (module->elf.has_versym && candidate.version_index > 1u)
+            if (imported->version_name[0] != '\0') {
+                if (candidate.version_name[0] == '\0' ||
+                    !same_name(candidate.version_name, imported->version_name,
+                               APEX_ELF_VERSION_NAME_CAPACITY))
+                    continue;
+                if (imported->version_library[0] != '\0' &&
+                    !same_name(module->elf.soname, imported->version_library,
+                               APEX_ELF_NAME_CAPACITY))
+                    continue;
+            } else if (candidate.version_index > 1u &&
+                       candidate.version_hidden) {
+                /* A hidden/non-default version cannot satisfy an unversioned import. */
                 continue;
+            }
 
             if (candidate.section_index == ELF_SHN_ABS) {
                 address = candidate.value;
