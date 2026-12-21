@@ -73,6 +73,19 @@ static void test_branch_link_and_return(void){
  CHECK(a64_execute_block(&block,&cpu,NULL)==1,"RET exits the block");
  CHECK(cpu.pc==0x6004,"RET uses X30");
 }
+static void test_cbz_cbnz(void){
+ const uint32_t cbz[]={UINT32_C(0xb4000040)};
+ const uint32_t cbnz[]={UINT32_C(0x35ffffe1)};
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ CHECK(translate_words(cbz,1,0x8000,&block)==A64_OK,"CBZ translates");
+ CHECK(block.terminal==1,"CBZ ends translated block");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"CBZ exits block");
+ CHECK(cpu.pc==0x8008,"CBZ takes zero branch");
+ memset(&cpu,0,sizeof(cpu));cpu.x[1]=7;
+ CHECK(translate_words(cbnz,1,0x9000,&block)==A64_OK,"CBNZ translates");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"CBNZ exits block");
+ CHECK(cpu.pc==0x8ffc,"CBNZ sign-extends backward branch");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -84,7 +97,7 @@ static void test_error_reporting(void){
 }
 int main(void){
  test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
- test_load_store_bounds();test_branch_link_and_return();test_error_reporting();
+ test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
