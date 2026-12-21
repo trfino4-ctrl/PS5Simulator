@@ -34,6 +34,7 @@ typedef unsigned int u_int;
 #include "android_boot.h"
 #include "android_runtime.h"
 #include "graphics_gnm.h"
+#include "apex_apk_icon.h"
 
 /*
  * APEX TransLayer - PS4 native front-end and APK/XAPK inventory milestone.
@@ -49,7 +50,7 @@ typedef unsigned int u_int;
 #define MAX_PACKAGES 64
 #define MAX_PATH_LEN 384
 #define MAX_NAME_LEN 112
-#define MAX_VISIBLE 8
+#define MAX_VISIBLE 6
 #define PAGE_COUNT 7
 
 typedef struct { uint8_t r, g, b; } Color;
@@ -125,6 +126,48 @@ static int g_direct_allocated = 0;
 static char *g_buffers[BUFFER_COUNT] = {NULL, NULL};
 static int g_active_buffer = 0;
 static OrbisKernelEqueue g_flip_queue = 0;
+
+/* Small icon cache: only APK-provided launcher PNGs are drawn as game artwork. */
+static uint32_t g_package_icons[MAX_PACKAGES][APEX_APK_ICON_SIZE * APEX_APK_ICON_SIZE];
+static uint8_t g_icon_loaded[MAX_PACKAGES];
+static uint8_t g_icon_present[MAX_PACKAGES];
+static uint64_t g_icon_sizes[MAX_PACKAGES];
+static char g_icon_paths[MAX_PACKAGES][MAX_PATH_LEN];
+
+static int ensure_package_icon(const PackageInfo *item, int index) {
+    if (!item || index < 0 || index >= MAX_PACKAGES) return 0;
+    if (g_icon_loaded[index] &&
+        g_icon_sizes[index] == item->size &&
+        strcmp(g_icon_paths[index], item->path) == 0)
+        return g_icon_present[index] != 0;
+    g_icon_loaded[index] = 1;
+    g_icon_present[index] = 0;
+    g_icon_sizes[index] = item->size;
+    snprintf(g_icon_paths[index], sizeof(g_icon_paths[index]), "%s", item->path);
+    g_icon_present[index] = (uint8_t)apex_apk_icon_load(item->path, g_package_icons[index]);
+    return g_icon_present[index] != 0;
+}
+
+static void draw_package_icon(int index, int x, int y, int size) {
+    if (index < 0 || index >= MAX_PACKAGES || !g_icon_present[index]) {
+        fill_rect(x, y, size, size, C_PANEL2);
+        fill_rect(x, y, size, 3, C_PURPLE);
+        draw_text("APK", x + size / 4, y + size / 2 - 8, 2, C_MUTED);
+        return;
+    }
+    const uint32_t *pixels = g_package_icons[index];
+    fill_rect(x - 3, y - 3, size + 6, size + 6, C_BORDER);
+    for (int dy = 0; dy < size; ++dy) {
+        int sy = (dy * (int)APEX_APK_ICON_SIZE) / size;
+        uint32_t *row = (uint32_t *)g_buffers[g_active_buffer] +
+                        (y + dy) * SCREEN_W + x;
+        for (int dx = 0; dx < size; ++dx) {
+            int sx = (dx * (int)APEX_APK_ICON_SIZE) / size;
+            row[dx] = pixels[sy * APEX_APK_ICON_SIZE + sx];
+        }
+    }
+}
+
 
 /* 5x7 bitmap font: A-Z, 0-9. All UI copy is rendered uppercase. */
 static const uint8_t FONT[36][7] = {
@@ -547,7 +590,7 @@ static void draw_header(int controller_connected) {
 }
 
 static void draw_sidebar(const AppState *app) {
-    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB", "BROWSER"};
+    static const char *labels[PAGE_COUNT] = {"HOME", "MY GAMES", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB", "BROWSER"};
     fill_rect(36, 142, 286, 884, C_PANEL);
     fill_rect(36, 142, 3, 884, C_ACCENT);
     draw_text("WORKSPACE", 64, 174, 2, C_MUTED);
@@ -578,133 +621,129 @@ static void draw_footer(void) {
 }
 
 static void draw_overview(const AppState *app, int controller_connected) {
-    draw_text("OVERVIEW", 376, 154, 3, C_WHITE);
-    draw_text("A CLEAN START FOR ANDROID GAME COMPATIBILITY ON PS4", 378, 200, 2, C_MUTED);
+    draw_text("HOME", 376, 154, 3, C_WHITE);
+    draw_text("YOUR APEX GAME SPACE", 378, 200, 2, C_MUTED);
 
-    draw_card(376, 248, 1480, 212, C_PANEL, C_ACCENT);
-    draw_text("TRANSLATION LAYERS, NOT A SIMPLE APK CONVERTER", 414, 282, 2, C_ACCENT);
-    draw_text("Android apps target ARM64 + Android APIs. PS4 runs x86-64 + Orbis.", 414, 334, 2, C_WHITE);
-    draw_text("TransLayer will bridge those differences in separate, testable modules.", 414, 374, 2, C_MUTED);
-    draw_text("MILESTONE 02  AARCH64 IR TRANSLATOR CORE", 414, 420, 2, C_GREEN);
+    draw_card(376, 246, 1480, 250, C_PANEL, C_PURPLE);
+    draw_text("WELCOME TO APEX", 420, 294, 4, C_WHITE);
+    draw_text("YOUR ANDROID GAMES, READY TO BE DISCOVERED", 420, 364, 2, C_ACCENT);
+    draw_text("COPY AN APK TO /DATA/APKS OR DOWNLOAD IT IN THE BROWSER", 420, 420, 2, C_MUTED);
+    draw_text("NEW APPS ARE ADDED TO YOUR LIBRARY AUTOMATICALLY", 420, 456, 2, C_MUTED);
 
-    draw_card(376, 490, 460, 162, C_PANEL, C_PURPLE);
-    draw_text("PACKAGES FOUND", 408, 520, 2, C_MUTED);
+    draw_card(376, 526, 460, 142, C_PANEL, C_ACCENT);
+    draw_text("MY GAMES", 408, 558, 2, C_MUTED);
     char count_text[24];
     snprintf(count_text, sizeof(count_text), "%d", app->package_count);
-    draw_text(count_text, 408, 552, 4, C_WHITE);
-    draw_text("APK / XAPK", 520, 574, 2, C_MUTED);
+    draw_text(count_text, 408, 594, 4, C_WHITE);
+    draw_text("APKS FOUND", 520, 620, 2, C_ACCENT);
 
-    draw_card(860, 490, 460, 162, C_PANEL, C_ACCENT);
-    draw_text("CONTROLLER", 892, 520, 2, C_MUTED);
-    draw_text(controller_connected ? "CONNECTED" : "NOT READY", 892, 560, 3,
+    draw_card(860, 526, 460, 142, C_PANEL, C_PURPLE);
+    draw_text("CONTROLLER", 892, 558, 2, C_MUTED);
+    draw_text(controller_connected ? "CONNECTED" : "WAITING", 892, 594, 3,
               controller_connected ? C_GREEN : C_YELLOW);
-    draw_text("DUALSHOCK 4 INPUT", 892, 612, 2, C_MUTED);
+    draw_text("DUALSHOCK 4", 892, 638, 1, C_MUTED);
 
-    draw_card(1344, 490, 512, 162, C_PANEL, C_YELLOW);
-    draw_text("GUEST ARCHITECTURE", 1376, 520, 2, C_MUTED);
-    draw_text("ARM64", 1376, 558, 3, C_WHITE);
-    draw_text("HOST: X86-64", 1376, 612, 2, C_ACCENT);
+    draw_card(1344, 526, 512, 142, C_PANEL, C_YELLOW);
+    draw_text("STORAGE", 1376, 558, 2, C_MUTED);
+    draw_text("/DATA/APKS", 1376, 598, 3, C_ACCENT);
+    draw_text("AUTO SCAN ON", 1376, 640, 1, C_GREEN);
 
-    draw_text("COMPATIBILITY PIPELINE", 376, 700, 2, C_WHITE);
-    const char *steps[4] = {"APK INDEXER", "A64 IR CORE", "ANDROID API", "GRAPHICS BRIDGE"};
-    const char *states[4] = {"READY", "READY", "PLANNED", "PLANNED"};
-    for (int i = 0; i < 4; ++i) {
-        int x = 376 + i * 374;
-        draw_card(x, 744, 350, 122, C_PANEL, i < 2 ? C_GREEN : C_BORDER);
-        draw_text(steps[i], x + 24, 774, 2, C_WHITE);
-        draw_text(states[i], x + 24, 820, 2, i < 2 ? C_GREEN : C_YELLOW);
-        if (i < 3) fill_rect(x + 354, 798, 18, 3, C_BORDER);
-    }
-
-    draw_text("NEWLY DETECTED APKS", 378, 892, 2, C_ACCENT);
+    draw_text("RECENTLY ADDED", 378, 716, 2, C_WHITE);
     if (app->package_count == 0) {
-        draw_text("DROP APK FILES INTO /DATA/APKS", 378, 928, 2, C_YELLOW);
+        draw_card(376, 758, 1480, 202, C_PANEL, C_BORDER);
+        draw_text("YOUR LIBRARY IS EMPTY", 420, 806, 3, C_WHITE);
+        draw_text("NO GAME ART IS SHOWN UNTIL YOU ADD AN APK.", 420, 866, 2, C_MUTED);
+        draw_text("PRESS R1 TO OPEN THE LIBRARY AFTER COPYING A FILE.", 420, 912, 1, C_ACCENT);
     } else {
         for (int i = 0; i < app->package_count && i < 3; ++i) {
-            char line[128];
-            snprintf(line, sizeof(line), "%d  %s", i + 1, app->packages[i].name);
-            draw_text_limited(line, 378, 924 + i * 30, 1, C_WHITE, 150);
+            int x = 376 + i * 496;
+            const PackageInfo *item = &app->packages[i];
+            (void)ensure_package_icon(item, i);
+            draw_card(x, 758, 472, 202, C_PANEL, i == 0 ? C_ACCENT : C_PURPLE);
+            draw_package_icon(i, x + 24, 798, 104);
+            draw_text_limited(item->name, x + 154, 812, 2, C_WHITE, 34);
+            draw_text(item->is_xapk ? "XAPK PACKAGE" : "APK PACKAGE",
+                      x + 154, 864, 1, C_MUTED);
+            draw_text("OPEN LIBRARY FOR DETAILS", x + 154, 912, 1, C_ACCENT);
         }
     }
 }
 
 static void draw_library(const AppState *app) {
-    draw_text("GAME LIBRARY", 376, 154, 3, C_WHITE);
-    draw_text("APK / XAPK FILES FROM IMPORT STORAGE AND USB", 378, 200, 2, C_MUTED);
+    draw_text("MY GAMES", 376, 154, 3, C_WHITE);
+    draw_text("YOUR INSTALLED AND IMPORTED APK / XAPK FILES", 378, 200, 2, C_MUTED);
 
     draw_card(376, 236, 1480, 68, C_PANEL2, C_ACCENT);
     draw_text(app->scan_message, 402, 266, 2, C_ACCENT);
-    draw_text("TRIANGLE TO RESCAN", 1530, 266, 2, C_MUTED);
+    draw_text("TRIANGLE  RESCAN", 1530, 266, 2, C_MUTED);
 
-    draw_card(376, 330, 900, 650, C_PANEL, C_BORDER);
-    draw_text("DISCOVERED PACKAGES", 408, 360, 2, C_WHITE);
-
+    draw_text("GAME COLLECTION", 376, 344, 2, C_WHITE);
     if (app->package_count == 0) {
-        draw_text("NO APK OR XAPK FILES FOUND", 430, 470, 2, C_YELLOW);
-        draw_text("COPY APK FILES TO /DATA/APKS", 430, 526, 2, C_MUTED);
-        draw_text("OR PLACE THEM IN THE ROOT OF A USB DRIVE.", 430, 560, 2, C_MUTED);
-    } else {
-        for (int visible = 0; visible < MAX_VISIBLE; ++visible) {
-            int index = app->scroll + visible;
-            if (index >= app->package_count) break;
-            const PackageInfo *item = &app->packages[index];
-            int y = 410 + visible * 66;
-            if (index == app->selected_package) {
-                fill_rect(398, y - 14, 852, 56, C_PANEL2);
-                fill_rect(398, y - 14, 3, 56, C_ACCENT);
-            }
-            draw_text(item->is_xapk ? "XAPK" : "APK", 418, y, 2,
-                      item->is_xapk ? C_PURPLE : C_ACCENT);
-            draw_text_limited(item->name, 510, y, 1,
-                              index == app->selected_package ? C_WHITE : C_MUTED, 100);
-            char size_text[32];
-            snprintf(size_text, sizeof(size_text), "%llu MB",
-                     (unsigned long long)format_size_mb(item->size));
-            draw_text(size_text, 1120, y, 2, C_MUTED);
-        }
+        draw_card(376, 386, 930, 560, C_PANEL, C_BORDER);
+        draw_text("NO GAMES YET", 420, 456, 3, C_WHITE);
+        draw_text("ADD AN APK TO START YOUR LIBRARY.", 420, 520, 2, C_MUTED);
+        draw_text("PHONE / FTP / BROWSER DOWNLOADS", 420, 590, 2, C_ACCENT);
+        draw_text("DESTINATION: /DATA/APKS", 420, 644, 2, C_WHITE);
+        draw_card(1340, 386, 516, 560, C_PANEL, C_PURPLE);
+        draw_text("YOUR GAME ART", 1374, 430, 2, C_WHITE);
+        draw_text("NO PLACEHOLDER GAME IMAGES.", 1374, 504, 1, C_MUTED);
+        draw_text("AN APP ICON APPEARS WHEN", 1374, 556, 1, C_MUTED);
+        draw_text("A SUPPORTED APK ICON IS FOUND.", 1374, 588, 1, C_MUTED);
+        return;
     }
 
-    draw_card(1310, 330, 546, 650, C_PANEL, C_PURPLE);
-    draw_text("SELECTED FILE", 1342, 360, 2, C_WHITE);
-    if (app->package_count > 0 && app->selected_package < app->package_count) {
-        const PackageInfo *item = &app->packages[app->selected_package];
-        draw_text_limited(item->name, 1342, 422, 2, C_ACCENT, 35);
-        draw_text(item->zip_valid ? "ZIP STRUCTURE: VALID" : "ZIP STRUCTURE: UNKNOWN",
-                  1342, 478, 2, item->zip_valid ? C_GREEN : C_YELLOW);
-        draw_text("PRESS X FOR ANALYSIS", 1342, 554, 2, C_WHITE);
-        draw_text("APP ID", 1342, 594, 2, C_MUTED);
-        draw_text_limited(item->manifest_parsed ? item->manifest.package_name :
-                          "NOT DECODED", 1460, 594, 1,
-                          item->manifest_parsed ? C_WHITE : C_YELLOW, 36);
-        draw_text("MANIFEST", 1342, 634, 2, C_MUTED);
-        draw_text(item->has_manifest ? "FOUND" : "NOT FOUND",
-                  1580, 634, 2, item->has_manifest ? C_GREEN : C_YELLOW);
-        draw_text("ARM64 LIBS", 1342, 684, 2, C_MUTED);
-        char value[24]; snprintf(value, sizeof(value), "%u", (unsigned)item->arm64_libs);
-        draw_text(value, 1580, 684, 2, C_WHITE);
-        draw_text("X86_64 LIBS", 1342, 734, 2, C_MUTED);
-        snprintf(value, sizeof(value), "%u", (unsigned)item->x86_64_libs);
-        draw_text(value, 1580, 734, 2, C_WHITE);
-        draw_text("DEX BYTECODE", 1342, 784, 2, C_MUTED);
-        draw_text(item->has_dex ? "FOUND" : "NOT FOUND", 1580, 784, 2,
-                  item->has_dex ? C_GREEN : C_YELLOW);
-        draw_text("APK SPLITS SCANNED", 1342, 834, 2, C_MUTED);
-        snprintf(value, sizeof(value), "%u/%u",
-                 (unsigned)item->inspected_apks,
-                 (unsigned)(item->is_xapk ? item->nested_apks : 1));
-        draw_text(value, 1580, 834, 2,
-                  item->skipped_apks == 0 ? C_GREEN : C_YELLOW);
-        draw_text("ASSET FILES", 1342, 884, 2, C_MUTED);
-        snprintf(value, sizeof(value), "%u", (unsigned)item->asset_files);
-        draw_text(value, 1580, 884, 2, C_WHITE);
-        draw_text("RUNTIME SESSION", 1342, 932, 1, C_MUTED);
-        draw_text(app->runtime_configured ? "CONFIGURED" : "NOT READY",
-                  1580, 932, 1,
-                  app->runtime_configured ? C_GREEN : C_YELLOW);
-    } else {
-        draw_text("NO FILE SELECTED", 1342, 440, 2, C_MUTED);
-        draw_text("USE TRIANGLE TO RESCAN", 1342, 492, 2, C_MUTED);
+    for (int visible = 0; visible < MAX_VISIBLE; ++visible) {
+        int index = app->scroll + visible;
+        if (index >= app->package_count) break;
+        const PackageInfo *item = &app->packages[index];
+        int col = visible % 2;
+        int row = visible / 2;
+        int x = 376 + col * 462;
+        int y = 386 + row * 184;
+        (void)ensure_package_icon(item, index);
+        draw_card(x, y, 438, 160, C_PANEL,
+                  index == app->selected_package ? C_ACCENT : C_BORDER);
+        if (index == app->selected_package)
+            fill_rect(x, y, 4, 160, C_ACCENT);
+        draw_package_icon(index, x + 18, y + 28, 96);
+        draw_text_limited(item->name, x + 134, y + 34, 2,
+                          index == app->selected_package ? C_WHITE : C_MUTED, 38);
+        draw_text(item->is_xapk ? "XAPK" : "APK", x + 134, y + 82, 1,
+                  item->is_xapk ? C_PURPLE : C_ACCENT);
+        char size_text[32];
+        snprintf(size_text, sizeof(size_text), "%llu MB",
+                 (unsigned long long)format_size_mb(item->size));
+        draw_text(size_text, x + 134, y + 116, 1, C_MUTED);
     }
+
+    draw_card(1310, 386, 546, 528, C_PANEL, C_PURPLE);
+    draw_text("GAME DETAILS", 1342, 424, 2, C_WHITE);
+    if (app->selected_package >= 0 && app->selected_package < app->package_count) {
+        const PackageInfo *item = &app->packages[app->selected_package];
+        (void)ensure_package_icon(item, app->selected_package);
+        draw_package_icon(app->selected_package, 1342, 472, 124);
+        draw_text_limited(item->name, 1492, 490, 2, C_WHITE, 42);
+        draw_text(item->is_xapk ? "ANDROID XAPK" : "ANDROID APK",
+                  1492, 542, 1, C_ACCENT);
+        draw_text("PACKAGE CHECK", 1342, 634, 1, C_MUTED);
+        draw_text(item->zip_valid ? "VALID ZIP" : "UNKNOWN",
+                  1592, 634, 1, item->zip_valid ? C_GREEN : C_YELLOW);
+        draw_text("MANIFEST", 1342, 684, 1, C_MUTED);
+        draw_text(item->has_manifest ? "FOUND" : "MISSING",
+                  1592, 684, 1, item->has_manifest ? C_GREEN : C_YELLOW);
+        draw_text("DEX CODE", 1342, 734, 1, C_MUTED);
+        draw_text(item->has_dex ? "FOUND" : "MISSING",
+                  1592, 734, 1, item->has_dex ? C_GREEN : C_YELLOW);
+        draw_text("RUNTIME", 1342, 784, 1, C_MUTED);
+        draw_text(app->runtime_configured ? "PREPARED" : "NOT READY",
+                  1592, 784, 1, app->runtime_configured ? C_GREEN : C_YELLOW);
+        draw_text("X  ANALYZE PACKAGE", 1342, 856, 1, C_ACCENT);
+    } else {
+        draw_text("SELECT A GAME", 1342, 490, 2, C_MUTED);
+    }
+
+    draw_card(1310, 932, 546, 46, C_PANEL2, C_ACCENT);
+    draw_text("UP / DOWN  SELECT     X  DETAILS", 1330, 950, 1, C_WHITE);
 }
 
 static void draw_analyzer(const AppState *app) {
