@@ -15,7 +15,7 @@ extern "C" {
 
 #define APEX_ANDROID_VULKAN_MAX_NAME 256u
 #define APEX_ANDROID_VULKAN_MAX_NAME_LIST 64u
-#define APEX_ANDROID_VULKAN_CALLOUT_COUNT 17u
+#define APEX_ANDROID_VULKAN_CALLOUT_COUNT 23u
 #define APEX_ANDROID_VULKAN_MAX_HANDLES 256u
 #define APEX_ANDROID_VULKAN_CALLOUT_STRIDE UINT64_C(0x10)
 
@@ -35,13 +35,17 @@ typedef enum {
     APEX_ANDROID_VULKAN_HANDLE_INSTANCE = 1,
     APEX_ANDROID_VULKAN_HANDLE_PHYSICAL_DEVICE = 2,
     APEX_ANDROID_VULKAN_HANDLE_DEVICE = 3,
-    APEX_ANDROID_VULKAN_HANDLE_QUEUE = 4
+    APEX_ANDROID_VULKAN_HANDLE_QUEUE = 4,
+    APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY = 5
 } ApexAndroidVulkanHandleKind;
 
 typedef struct {
     uint64_t guest_handle;
     uint64_t host_handle;
     uint64_t owner_guest_handle;
+    uint64_t allocation_size;
+    uint64_t mapped_guest_base;
+    uint64_t mapped_size;
     uint8_t kind;
     uint8_t active;
 } ApexAndroidVulkanHandle;
@@ -70,6 +74,7 @@ typedef struct ApexAndroidVulkanBridge {
     VkInstance instance;
     uint64_t guest_instance_handle;
     uint64_t next_guest_handle;
+    uint64_t next_guest_memory_address;
     ApexAndroidVulkanHandle handles[APEX_ANDROID_VULKAN_MAX_HANDLES];
     uint64_t guest_address_base;
     uint64_t guest_addresses[APEX_ANDROID_VULKAN_CALLOUT_COUNT];

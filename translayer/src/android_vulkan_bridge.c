@@ -22,7 +22,13 @@ enum {
     APEX_VK_CALLOUT_GET_DEVICE_QUEUE = 13,
     APEX_VK_CALLOUT_DEVICE_WAIT_IDLE = 14,
     APEX_VK_CALLOUT_QUEUE_WAIT_IDLE = 15,
-    APEX_VK_CALLOUT_GET_DEVICE_PROC_ADDR = 16
+    APEX_VK_CALLOUT_GET_DEVICE_PROC_ADDR = 16,
+    APEX_VK_CALLOUT_ALLOCATE_MEMORY = 17,
+    APEX_VK_CALLOUT_FREE_MEMORY = 18,
+    APEX_VK_CALLOUT_MAP_MEMORY = 19,
+    APEX_VK_CALLOUT_UNMAP_MEMORY = 20,
+    APEX_VK_CALLOUT_FLUSH_MAPPED_MEMORY_RANGES = 21,
+    APEX_VK_CALLOUT_INVALIDATE_MAPPED_MEMORY_RANGES = 22
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -42,7 +48,13 @@ static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
     "vkGetDeviceQueue",
     "vkDeviceWaitIdle",
     "vkQueueWaitIdle",
-    "vkGetDeviceProcAddr"
+    "vkGetDeviceProcAddr",
+    "vkAllocateMemory",
+    "vkFreeMemory",
+    "vkMapMemory",
+    "vkUnmapMemory",
+    "vkFlushMappedMemoryRanges",
+    "vkInvalidateMappedMemoryRanges"
 };
 
 static int read_guest_bytes(
@@ -294,6 +306,7 @@ ApexAndroidVulkanStatus apex_android_vulkan_bridge_init(
     bridge->instance = VK_NULL_HANDLE;
     bridge->guest_instance_handle = 0u;
     bridge->next_guest_handle = UINT64_C(0x0000A00000001000);
+    bridge->next_guest_memory_address = UINT64_C(0x0000600000000000);
     bridge->guest_address_base = guest_address_base;
 
     {
@@ -887,6 +900,333 @@ static ApexGuestCpuCalloutAction callout_wait_idle(
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
+
+static int align_up_guest_address(
+    uint64_t value, uint64_t alignment, uint64_t *out_value) {
+    uint64_t mask;
+    if (out_value == NULL || alignment == 0u ||
+        (alignment & (alignment - 1u)) != 0u)
+        return 0;
+    mask = alignment - 1u;
+    if (value > UINT64_MAX - mask) return 0;
+    *out_value = (value + mask) & ~mask;
+    return 1;
+}
+
+static int map_host_memory_into_guest(
+    ApexAndroidVulkanBridge *bridge, uint8_t *host_bytes, size_t size,
+    uint64_t *out_guest_base) {
+    ApexGuestAddressSpace *space;
+    uint64_t candidate, end, next, aligned_size;
+    uint32_t attempt, i;
+    if (out_guest_base != NULL) *out_guest_base = 0u;
+    if (bridge == NULL || bridge->runner == NULL ||
+        bridge->runner->space == NULL || host_bytes == NULL ||
+        size == 0u || out_guest_base == NULL)
+        return 0;
+    space = bridge->runner->space;
+    candidate = bridge->next_guest_memory_address;
+    if (!align_up_guest_address(candidate, UINT64_C(0x10000), &candidate) ||
+        !align_up_guest_address((uint64_t)size, UINT64_C(0x10000),
+                                &aligned_size))
+        return 0;
+
+    for (attempt = 0u; attempt <= APEX_GUEST_MEMORY_MAX_REGIONS; ++attempt) {
+        int overlap = 0;
+        if ((uint64_t)size > UINT64_MAX - candidate) return 0;
+        end = candidate + (uint64_t)size;
+        for (i = 0u; i < space->region_count &&
+             i < APEX_GUEST_MEMORY_MAX_REGIONS; ++i) {
+            const ApexGuestMemoryRegion *region = &space->regions[i];
+            if (candidate < region->guest_end && region->guest_base < end) {
+                uint64_t after_region;
+                if (region->guest_end > UINT64_MAX - UINT64_C(0x10000) ||
+                    !align_up_guest_address(
+                        region->guest_end + UINT64_C(0x10000),
+                        UINT64_C(0x10000), &after_region))
+                    return 0;
+                candidate = after_region;
+                overlap = 1;
+                break;
+            }
+        }
+        if (overlap) continue;
+        if (apex_guest_address_space_map(
+                space, candidate, size, host_bytes,
+                APEX_GUEST_MEM_READ | APEX_GUEST_MEM_WRITE) !=
+            APEX_GUEST_MEMORY_OK)
+            return 0;
+        if (aligned_size > UINT64_MAX - UINT64_C(0x10000) ||
+            candidate > UINT64_MAX - aligned_size - UINT64_C(0x10000))
+            next = UINT64_MAX;
+        else
+            next = candidate + aligned_size + UINT64_C(0x10000);
+        bridge->next_guest_memory_address = next;
+        *out_guest_base = candidate;
+        return 1;
+    }
+    return 0;
+}
+
+static ApexGuestCpuCalloutAction callout_allocate_memory(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    VkMemoryAllocateInfo info;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkResult result;
+    uint64_t device_value = 0u, guest_memory = 0u;
+    PFN_vkAllocateMemory function =
+        (PFN_vkAllocateMemory)resolve_host_function(
+            bridge, bridge->instance, "vkAllocateMemory");
+    if (function == NULL || state->x[1] == 0u ||
+        state->x[2] != 0u || state->x[3] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                               state->x[0], &device_value) ||
+        !read_guest_bytes(space, state->x[1], &info, sizeof(info)) ||
+        info.sType != VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO ||
+        info.pNext != NULL || info.allocationSize == 0u)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    result = function((VkDevice)(uintptr_t)device_value, &info, NULL, &memory);
+    if (result == VK_SUCCESS) {
+        ApexAndroidVulkanHandle *entry;
+        if (!find_or_add_guest_handle(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,
+                (uint64_t)(uintptr_t)memory, state->x[0], &guest_memory)) {
+            PFN_vkFreeMemory free_function =
+                (PFN_vkFreeMemory)resolve_host_function(
+                    bridge, bridge->instance, "vkFreeMemory");
+            if (free_function != NULL)
+                free_function((VkDevice)(uintptr_t)device_value, memory, NULL);
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        }
+        entry = find_guest_handle(
+            bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_memory);
+        if (entry == NULL) {
+            PFN_vkFreeMemory free_function =
+                (PFN_vkFreeMemory)resolve_host_function(
+                    bridge, bridge->instance, "vkFreeMemory");
+            if (free_function != NULL)
+                free_function((VkDevice)(uintptr_t)device_value, memory, NULL);
+            remove_guest_handle(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_memory);
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        }
+        entry->allocation_size = info.allocationSize;
+    }
+    if (!write_guest_bytes(space, state->x[3], &guest_memory, sizeof(guest_memory))) {
+        if (result == VK_SUCCESS) {
+            PFN_vkFreeMemory free_function =
+                (PFN_vkFreeMemory)resolve_host_function(
+                    bridge, bridge->instance, "vkFreeMemory");
+            if (free_function != NULL)
+                free_function((VkDevice)(uintptr_t)device_value, memory, NULL);
+            remove_guest_handle(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_memory);
+        }
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    state->x[0] = (uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_free_memory(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state) {
+    uint64_t device_value = 0u, memory_value = 0u;
+    uint64_t guest_device = state->x[0], guest_memory = state->x[1];
+    ApexAndroidVulkanHandle *entry;
+    VkDevice device;
+    VkDeviceMemory memory;
+    PFN_vkFreeMemory free_function =
+        (PFN_vkFreeMemory)resolve_host_function(
+            bridge, bridge->instance, "vkFreeMemory");
+    if (free_function == NULL || state->x[2] != 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                               guest_device, &device_value) ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,
+                               guest_memory, &memory_value))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    entry = find_guest_handle(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_memory);
+    if (entry == NULL || entry->owner_guest_handle != guest_device)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    device = (VkDevice)(uintptr_t)device_value;
+    memory = (VkDeviceMemory)(uintptr_t)memory_value;
+    if (entry->mapped_guest_base != 0u) {
+        PFN_vkUnmapMemory unmap_function =
+            (PFN_vkUnmapMemory)resolve_host_function(
+                bridge, bridge->instance, "vkUnmapMemory");
+        if (unmap_function == NULL) return APEX_GUEST_CPU_CALLOUT_ERROR;
+        unmap_function(device, memory);
+        if (apex_guest_address_space_unmap(
+                bridge->runner->space, entry->mapped_guest_base,
+                (size_t)entry->mapped_size) != APEX_GUEST_MEMORY_OK)
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        entry->mapped_guest_base = 0u;
+        entry->mapped_size = 0u;
+    }
+    free_function(device, memory, NULL);
+    remove_guest_handle(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_memory);
+    state->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_map_memory(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space) {
+    uint64_t device_value = 0u, memory_value = 0u, map_size;
+    uint64_t guest_base = 0u, guest_device = state->x[0];
+    uint64_t guest_memory = state->x[1];
+    VkDevice device;
+    VkDeviceMemory memory;
+    VkDeviceSize offset = state->x[2], requested_size = state->x[3];
+    VkResult result;
+    void *host_pointer = NULL;
+    ApexAndroidVulkanHandle *entry;
+    PFN_vkMapMemory function =
+        (PFN_vkMapMemory)resolve_host_function(
+            bridge, bridge->instance, "vkMapMemory");
+    if (function == NULL || state->x[5] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                               guest_device, &device_value) ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,
+                               guest_memory, &memory_value))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    entry = find_guest_handle(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_memory);
+    if (entry == NULL || entry->owner_guest_handle != guest_device ||
+        entry->mapped_guest_base != 0u || offset > entry->allocation_size)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    map_size = requested_size == VK_WHOLE_SIZE ?
+        entry->allocation_size - offset : requested_size;
+    if (map_size == 0u || map_size > entry->allocation_size - offset ||
+        map_size > (uint64_t)SIZE_MAX)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    device = (VkDevice)(uintptr_t)device_value;
+    memory = (VkDeviceMemory)(uintptr_t)memory_value;
+    result = function(device, memory, offset, (VkDeviceSize)map_size,
+                      (VkMemoryMapFlags)state->x[4], &host_pointer);
+    if (result != VK_SUCCESS) {
+        state->x[0] = (uint64_t)(int64_t)result;
+        return APEX_GUEST_CPU_CALLOUT_RETURN;
+    }
+    if (host_pointer == NULL ||
+        !map_host_memory_into_guest(
+            bridge, (uint8_t *)host_pointer, (size_t)map_size, &guest_base)) {
+        PFN_vkUnmapMemory unmap_function =
+            (PFN_vkUnmapMemory)resolve_host_function(
+                bridge, bridge->instance, "vkUnmapMemory");
+        if (unmap_function != NULL) unmap_function(device, memory);
+        state->x[0] = (uint64_t)(int64_t)VK_ERROR_MEMORY_MAP_FAILED;
+        return APEX_GUEST_CPU_CALLOUT_RETURN;
+    }
+    if (!write_guest_bytes(space, state->x[5], &guest_base, sizeof(guest_base))) {
+        PFN_vkUnmapMemory unmap_function =
+            (PFN_vkUnmapMemory)resolve_host_function(
+                bridge, bridge->instance, "vkUnmapMemory");
+        if (unmap_function != NULL) unmap_function(device, memory);
+        (void)apex_guest_address_space_unmap(
+            bridge->runner->space, guest_base, (size_t)map_size);
+        state->x[0] = (uint64_t)(int64_t)VK_ERROR_MEMORY_MAP_FAILED;
+        return APEX_GUEST_CPU_CALLOUT_RETURN;
+    }
+    entry->mapped_guest_base = guest_base;
+    entry->mapped_size = map_size;
+    state->x[0] = (uint64_t)(int64_t)VK_SUCCESS;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_unmap_memory(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state) {
+    uint64_t device_value = 0u, memory_value = 0u;
+    uint64_t guest_memory = state->x[1];
+    ApexAndroidVulkanHandle *entry;
+    PFN_vkUnmapMemory function =
+        (PFN_vkUnmapMemory)resolve_host_function(
+            bridge, bridge->instance, "vkUnmapMemory");
+    if (function == NULL ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                               state->x[0], &device_value) ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,
+                               guest_memory, &memory_value))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    entry = find_guest_handle(
+        bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY, guest_memory);
+    if (entry == NULL || entry->owner_guest_handle != state->x[0] ||
+        entry->mapped_guest_base == 0u)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    function((VkDevice)(uintptr_t)device_value,
+             (VkDeviceMemory)(uintptr_t)memory_value);
+    if (apex_guest_address_space_unmap(
+            bridge->runner->space, entry->mapped_guest_base,
+            (size_t)entry->mapped_size) != APEX_GUEST_MEMORY_OK)
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    entry->mapped_guest_base = 0u;
+    entry->mapped_size = 0u;
+    state->x[0] = 0u;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
+static ApexGuestCpuCalloutAction callout_mapped_memory_ranges(
+    ApexAndroidVulkanBridge *bridge, A64CpuState *state,
+    ApexGuestAddressSpace *space, int invalidate) {
+    VkMappedMemoryRange guest_ranges[64];
+    VkMappedMemoryRange host_ranges[64];
+    uint64_t device_value = 0u;
+    uint64_t guest_count = state->x[1];
+    uint32_t i, count;
+    VkResult result;
+    PFN_vkVoidFunction raw_function;
+    if (guest_count > 64u || state->x[2] == 0u ||
+        !host_handle_for_guest(bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE,
+                               state->x[0], &device_value))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    count = (uint32_t)guest_count;
+    if (count == 0u) {
+        state->x[0] = (uint64_t)(int64_t)VK_SUCCESS;
+        return APEX_GUEST_CPU_CALLOUT_RETURN;
+    }
+    if (!read_guest_bytes(space, state->x[2], guest_ranges,
+                          (size_t)count * sizeof(guest_ranges[0])))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    for (i = 0u; i < count; ++i) {
+        uint64_t memory_value = 0u;
+        ApexAndroidVulkanHandle *entry;
+        if (guest_ranges[i].sType != VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE ||
+            guest_ranges[i].pNext != NULL ||
+            !host_handle_for_guest(
+                bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,
+                (uint64_t)(uintptr_t)guest_ranges[i].memory, &memory_value))
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        entry = find_guest_handle(
+            bridge, APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,
+            (uint64_t)(uintptr_t)guest_ranges[i].memory);
+        if (entry == NULL || entry->owner_guest_handle != state->x[0])
+            return APEX_GUEST_CPU_CALLOUT_ERROR;
+        host_ranges[i] = guest_ranges[i];
+        host_ranges[i].pNext = NULL;
+        host_ranges[i].memory = (VkDeviceMemory)(uintptr_t)memory_value;
+    }
+    raw_function = resolve_host_function(
+        bridge, bridge->instance,
+        invalidate ? "vkInvalidateMappedMemoryRanges" :
+                     "vkFlushMappedMemoryRanges");
+    if (raw_function == NULL) return APEX_GUEST_CPU_CALLOUT_ERROR;
+    if (invalidate) {
+        PFN_vkInvalidateMappedMemoryRanges function =
+            (PFN_vkInvalidateMappedMemoryRanges)raw_function;
+        result = function((VkDevice)(uintptr_t)device_value,
+                          count, host_ranges);
+    } else {
+        PFN_vkFlushMappedMemoryRanges function =
+            (PFN_vkFlushMappedMemoryRanges)raw_function;
+        result = function((VkDevice)(uintptr_t)device_value,
+                          count, host_ranges);
+    }
+    state->x[0] = (uint64_t)(int64_t)result;
+    return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction vulkan_guest_callout(
     A64CpuState *state, ApexGuestAddressSpace *space, void *context) {
     ApexAndroidVulkanCalloutContext *callout =
@@ -931,6 +1271,18 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
             return callout_wait_idle(bridge, state, 1);
         case APEX_VK_CALLOUT_GET_DEVICE_PROC_ADDR:
             return callout_get_instance_proc_addr(bridge, state, space);
+        case APEX_VK_CALLOUT_ALLOCATE_MEMORY:
+            return callout_allocate_memory(bridge, state, space);
+        case APEX_VK_CALLOUT_FREE_MEMORY:
+            return callout_free_memory(bridge, state);
+        case APEX_VK_CALLOUT_MAP_MEMORY:
+            return callout_map_memory(bridge, state, space);
+        case APEX_VK_CALLOUT_UNMAP_MEMORY:
+            return callout_unmap_memory(bridge, state);
+        case APEX_VK_CALLOUT_FLUSH_MAPPED_MEMORY_RANGES:
+            return callout_mapped_memory_ranges(bridge, state, space, 0);
+        case APEX_VK_CALLOUT_INVALIDATE_MAPPED_MEMORY_RANGES:
+            return callout_mapped_memory_ranges(bridge, state, space, 1);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }
