@@ -177,6 +177,9 @@ static void emit_mov_wide(CodeWriter *w, const A64IROp *op) {
     if (op->opcode == A64_OP_MOVZ) {
         if (op->width == 64) emit_movabs_rax(w, immediate);
         else emit_mov_eax_imm32(w, (uint32_t)immediate);
+    } else if (op->opcode == A64_OP_MOVN) {
+        if (op->width == 64) emit_movabs_rax(w, ~immediate);
+        else emit_mov_eax_imm32(w, ~(uint32_t)immediate);
     } else if (op->opcode == A64_OP_MOVK) {
         uint64_t lane_mask = UINT64_C(0xffff) << op->shift_amount;
         if (op->width == 64) {
@@ -475,12 +478,18 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                 break;
             case A64_OP_MOVZ:
             case A64_OP_MOVK:
+            case A64_OP_MOVN:
                 if ((op->width != 32 && op->width != 64) ||
                     op->immediate > UINT64_C(0xffff) ||
                     op->shift_amount > 48 || (op->shift_amount % 16) != 0 ||
                     (op->width == 32 && op->shift_amount > 16))
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_mov_wide(w, op);
+                break;
+            case A64_OP_ADR:
+            case A64_OP_ADRP:
+                emit_movabs_rax(w, op->immediate);
+                emit_guest_write_rax(w, op->rd, 0);
                 break;
             case A64_OP_ADD_IMM:
             case A64_OP_SUB_IMM:
