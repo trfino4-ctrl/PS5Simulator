@@ -42,16 +42,16 @@ static void make_module(uint8_t f[FILE_SIZE]) {
     ph=f+64;put32(ph,1);put32(ph+4,7);put64(ph+32,FILE_SIZE);
     put64(ph+40,0x800);put64(ph+48,0x1000);
     ph+=56;put32(ph,2);put32(ph+4,6);put64(ph+8,DYNAMIC_OFFSET);
-    put64(ph+16,DYNAMIC_OFFSET);put64(ph+32,240);put64(ph+40,240);put64(ph+48,8);
+    put64(ph+16,DYNAMIC_OFFSET);put64(ph+32,256);put64(ph+40,256);put64(ph+48,8);
     dyn=f+DYNAMIC_OFFSET;
     {
-        const uint64_t tags[15][2]={{5,STRING_OFFSET},{10,sizeof(strings)},
+        const uint64_t tags[16][2]={{5,STRING_OFFSET},{10,sizeof(strings)},
           {6,SYMBOL_OFFSET},{11,24},{UINT64_C(0x6ffffef5),HASH_OFFSET},
           {UINT64_C(0x6ffffff0),VERSION_OFFSET},
           {UINT64_C(0x6ffffffe),VERSION_NEED_OFFSET},
           {UINT64_C(0x6fffffff),1},{7,RELA_OFFSET},{8,48},{9,24},
-          {23,JMP_OFFSET},{2,24},{20,7},{0,0}};
-        for(i=0;i<15;i++){put64(dyn+i*16,tags[i][0]);put64(dyn+i*16+8,tags[i][1]);}
+          {23,JMP_OFFSET},{2,24},{20,7},{14,31},{0,0}};
+        for(i=0;i<16;i++){put64(dyn+i*16,tags[i][0]);put64(dyn+i*16+8,tags[i][1]);}
     }
     put32(f+HASH_OFFSET,1);put32(f+HASH_OFFSET+4,1);
     put32(f+HASH_OFFSET+8,1);put32(f+HASH_OFFSET+12,5);
