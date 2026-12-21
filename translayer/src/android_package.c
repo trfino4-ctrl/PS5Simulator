@@ -422,6 +422,7 @@ static ApexPackageStatus inspect_nested_apk(ApexZipArchive *archive,
     uint32_t compressed_size = read_u32(central_header + 20);
     uint32_t uncompressed_size = read_u32(central_header + 24);
     ApexPackageInfo before = *info;
+    ApexPackageInfo nested_info;
     uint64_t written = 0u;
 
     if ((flags & (UINT16_C(0x0001) | UINT16_C(0x0040) | UINT16_C(0x2000))) != 0u ||
@@ -475,8 +476,49 @@ static ApexPackageStatus inspect_nested_apk(ApexZipArchive *archive,
         goto cleanup;
     }
 
-    status = scan_apk_archive(temporary, 0u, written, info);
-    if (status != APEX_PACKAGE_OK) *info = before;
+    memset(&nested_info, 0, sizeof(nested_info));
+    nested_info.manifest_status = APEX_MANIFEST_ERR_REQUIRED;
+    status = scan_apk_archive(temporary, 0u, written, &nested_info);
+    if (status != APEX_PACKAGE_OK) goto cleanup;
+
+    /* Every split is an APK in its own right. Never silently accept a broken
+     * split or combine metadata from unrelated package identities. */
+    if (!nested_info.manifest_parsed || nested_info.manifest_count != 1u) {
+        status = APEX_PACKAGE_ERR_CORRUPT;
+        goto cleanup;
+    }
+    if (info->manifest_parsed &&
+        (strcmp(info->manifest.package_name,
+                nested_info.manifest.package_name) != 0 ||
+         (info->manifest.has_version_code &&
+          nested_info.manifest.has_version_code &&
+          info->manifest.version_code != nested_info.manifest.version_code))) {
+        status = APEX_PACKAGE_ERR_CORRUPT;
+        goto cleanup;
+    }
+
+#define MERGE_U32(field) do { if (!add_u32(&info->field, nested_info.field)) { status = APEX_PACKAGE_ERR_LIMIT; goto cleanup; } } while (0)
+#define MERGE_U64(field) do { if (!add_u64(&info->field, nested_info.field)) { status = APEX_PACKAGE_ERR_LIMIT; goto cleanup; } } while (0)
+    MERGE_U32(apk_entries);
+    MERGE_U32(manifest_count);
+    MERGE_U32(dex_file_count);
+    MERGE_U32(arm64_library_count);
+    MERGE_U32(x86_64_library_count);
+    MERGE_U32(armv7_library_count);
+    MERGE_U32(asset_file_count);
+    MERGE_U32(packed_asset_count);
+    MERGE_U64(native_library_bytes);
+    MERGE_U64(asset_bytes);
+#undef MERGE_U32
+#undef MERGE_U64
+    info->has_manifest = (uint8_t)(info->has_manifest || nested_info.has_manifest);
+    info->has_dex = (uint8_t)(info->has_dex || nested_info.has_dex);
+    if (!info->manifest_parsed ||
+        (!info->manifest.has_activity && nested_info.manifest.has_activity)) {
+        info->manifest = nested_info.manifest;
+        info->manifest_parsed = 1u;
+        info->manifest_status = APEX_MANIFEST_OK;
+    }
 
 cleanup:
     if (reader != NULL) {
@@ -542,12 +584,15 @@ static ApexPackageStatus scan_xapk_archive(FILE *file, uint64_t base,
                 } else {
                     if (!add_u32(&info->skipped_apk_count, 1))
                         return APEX_PACKAGE_ERR_LIMIT;
+                    return status;
                 }
             }
         }
         cursor += ZIP_CENTRAL_HEADER_SIZE + (uint64_t)name_length +
                   extra_length + comment_length;
     }
+    if (info->nested_apk_count == 0u || info->inspected_apk_count == 0u)
+        return APEX_PACKAGE_ERR_CORRUPT;
     return APEX_PACKAGE_OK;
 }
 
