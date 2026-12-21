@@ -89,9 +89,6 @@ static size_t build_manifest_variant(Buffer *b, int include_activity) {
 static size_t build_manifest(Buffer *b) {
     return build_manifest_variant(b, 1);
 }
-static size_t build_manifest_without_activity(Buffer *b) {
-    return build_manifest_variant(b, 0);
-}
 static size_t build_xapk_config_manifest(Buffer *b, int target_feature_split) {
     static const char *strings[]={"manifest","package","com.apex.payback",
       "versionCode","split","configForSplit","isFeatureSplit","application",
