@@ -1901,6 +1901,9 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
     ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
     VkGraphicsPipelineCreateInfo gi, hi;
     VkPipelineShaderStageCreateInfo guest_stages[8], host_stages[8];
+    VkSpecializationInfo specializations[8];
+    VkSpecializationMapEntry specialization_maps[8][64];
+    uint8_t specialization_data[8][4096];
     char entry_names[8][APEX_ANDROID_VULKAN_MAX_NAME];
     VkPipeline host_pipeline = VK_NULL_HANDLE;
     uint64_t dv = 0u, layout_value = 0u, render_value = 0u, guest = 0u;
@@ -1935,7 +1938,6 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
         uint64_t module_value = 0u;
         if (guest_stages[i].sType != VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO ||
             guest_stages[i].pNext != NULL || guest_stages[i].flags != 0u ||
-            guest_stages[i].pSpecializationInfo != NULL ||
             !host_handle_for_guest(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE,
                 (uint64_t)(uintptr_t)guest_stages[i].module, &module_value) ||
             find_owned_handle(b, APEX_ANDROID_VULKAN_HANDLE_SHADER_MODULE,
@@ -1947,6 +1949,25 @@ static ApexGuestCpuCalloutAction callout_create_graphics_pipelines(
         host_stages[i].pNext = NULL;
         host_stages[i].module = (VkShaderModule)(uintptr_t)module_value;
         host_stages[i].pName = entry_names[i];
+        if (guest_stages[i].pSpecializationInfo != NULL) {
+            VkSpecializationInfo spec;
+            if (!read_guest_bytes(sp,(uint64_t)(uintptr_t)guest_stages[i].pSpecializationInfo,
+                    &spec,sizeof(spec)) || spec.mapEntryCount>64u || spec.dataSize>sizeof(specialization_data[i]) ||
+                (spec.mapEntryCount && !spec.pMapEntries) || (spec.dataSize && !spec.pData))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (spec.mapEntryCount &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)spec.pMapEntries,
+                    specialization_maps[i],(size_t)spec.mapEntryCount*sizeof(specialization_maps[i][0])))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            if (spec.dataSize &&
+                !read_guest_bytes(sp,(uint64_t)(uintptr_t)spec.pData,
+                    specialization_data[i],(size_t)spec.dataSize))
+                return APEX_GUEST_CPU_CALLOUT_ERROR;
+            specializations[i]=spec;
+            specializations[i].pMapEntries=spec.mapEntryCount?specialization_maps[i]:NULL;
+            specializations[i].pData=spec.dataSize?specialization_data[i]:NULL;
+            host_stages[i].pSpecializationInfo=&specializations[i];
+        }
     }
     /* Copy fixed-function state and every pointer-backed array from guest memory. */
     hi = gi;
