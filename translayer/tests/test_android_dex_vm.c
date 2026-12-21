@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 
 static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
     uint32_t *registers, uint32_t register_count, uint32_t budget,
