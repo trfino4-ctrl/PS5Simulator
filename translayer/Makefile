@@ -118,8 +118,8 @@ $(HOST_NATIVE_LIB_TEST): src/android_native_libs.c src/android_zip.c tests/test_
 $(HOST_NATIVE_DEPS_TEST): src/android_native_deps.c src/android_linker.c src/android_elf.c tests/test_android_native_deps.c include/android_native_deps.h include/android_linker.h include/android_elf.h include/android_native_libs.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_native_deps.c src/android_linker.c src/android_elf.c tests/test_android_native_deps.c -o $@
 
-$(HOST_NATIVE_LOADER_TEST): src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c src/guest_memory.c src/a64_translate.c tests/test_android_native_loader.c include/android_native_loader.h include/android_native_deps.h include/android_linker.h include/android_elf.h include/guest_memory.h include/a64_translate.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c src/guest_memory.c src/a64_translate.c tests/test_android_native_loader.c -o $@
+$(HOST_NATIVE_LOADER_TEST): src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c src/guest_memory.c src/guest_cpu.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_android_native_loader.c include/android_native_loader.h include/android_native_deps.h include/android_linker.h include/android_elf.h include/guest_memory.h include/guest_cpu.h include/a64_translate.h include/a64_jit.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c src/guest_memory.c src/guest_cpu.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_android_native_loader.c -o $@
 
 $(HOST_GUEST_MEMORY_TEST): src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_memory.c include/guest_memory.h include/a64_translate.h include/a64_jit.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_memory.c -o $@
