@@ -22,3 +22,7 @@
 [submodule "translayer/upstream/ps4-kit"]
 	path = translayer/upstream/ps4-kit
 	url = https://github.com/iHaiDeeZ/ps4-kit.git
+
+[submodule "translayer/browser/orbisweb"]
+	path = translayer/browser/orbisweb
+	url = https://github.com/iHaiDeeZ/OrbisWeb.git
