@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.22 XAPK split-manifest relationship validation and milestone 0.7.21 nested-APK staging with CRC-verified, rollback-safe extraction, plus milestone 0.7.20 APK boot preflight with DEX structural/checksum validation, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,21 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.22
+
+- The compiled Android manifest parser now reads `split`, `configForSplit`, `isFeatureSplit`, application `hasCode`, and bounded `uses-split` dependency declarations, including Android's typed boolean representation.
+- XAPK boot preflight still selects `base.apk` independent of ZIP order, and now also validates unique split IDs, rejects split metadata on an unnamed split, checks each non-empty `configForSplit` target against a packaged feature split, and verifies declared `uses-split` dependencies are present.
+- Regression tests cover split metadata parsing, typed-boolean decoding, a config split targeting base, and rejection of a missing feature-split target.
+- This remains split metadata validation and file staging, not full split installation: resource-table merging, resource-ID remapping, unified split assets/native-library views and OBB handling remain unimplemented. ART/DEX execution remains the next boot blocker.
+
+## Included in milestone 0.7.21
+
+- Added a bounded XAPK split staging API that inventories nested APK entries and stages their basenames into a caller-created empty directory. The APK boot preflight now invokes this API and validates each staged split before continuing.
+- Staging accepts stored and DEFLATE entries through the existing streaming ZIP reader, verifies the complete decompressed stream and CRC before publishing each file, refuses unsafe names and case-insensitive basename collisions, and never overwrites existing files.
+- The operation rejects non-empty or symlink destinations, applies per-split / total-size / split-count limits, and rolls back already-published files if a later split fails.
+- The APK boot preflight now stages every nested APK split into an isolated temporary directory, validates each split manifest package identity (and versionCode when both sides declare it), and streams/checks every `classes*.dex` entry in every staged split. Aggregate DEX inventory is checked against the outer XAPK scan. The temporary split files are removed when the boot session is reset or fails.
+- This is still not a full Android split installer: base/config split semantics, split dependency metadata, `resources.arsc` merge/lookup, unified split assets, OBB placement and native-library loading from nested splits remain pending. The boot path still blocks before bytecode execution on ART/DEX.
 
 ## Included in milestone 0.7.20
 
@@ -318,7 +333,7 @@ This runs:
 - Native x86-64 JIT tests that allocate RW code memory, seal it RX, execute generated code and test memory-range failures.
 - Android ELF tests include malformed ranges, GNU hash, dynamic symbol versions, resolver callbacks, RELA, standard/Android RELR and unsupported relocation rejection.
 
-The normal make pkg target remains the PS4 package build. Host ZIP/AAsset, compressed XAPK and APK-manifest integration tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
+The normal make pkg target remains the PS4 package build. `make test` also runs the XAPK split staging regression suite. Host ZIP/AAsset, compressed XAPK and APK-manifest integration tests require the runner's zlib development package; the workflow installs it and fetches the pinned OpenOrbis `zlib_partial` source for the PS4 build. The upstream zlib license notices remain in that source distribution.
 
 ## PS4 runtime check
 
@@ -349,7 +364,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.7.15**
+Package version: **0.7.21**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -415,6 +430,12 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_linker.c — bounded loaded-module symbol registry and guest-address resolver.
 - translayer/include/android_linker.h — loaded-module registry and resolver API.
 - translayer/tests/test_android_linker.c — module registration, symbol lookup and fail-closed tests.
+- translayer/src/android_xapk_stage.c — bounded, rollback-safe staging of nested XAPK APK split files.
+- translayer/include/android_xapk_stage.h — XAPK split staging report and API.
+- translayer/tests/test_android_xapk_stage.c — stored APK split staging, duplicate basename rejection, CRC rollback and non-empty destination tests.
+- translayer/src/android_manifest.c — bounded compiled AXML parsing, including split metadata and dependency declarations.
+- translayer/include/android_manifest.h — manifest identity, split relationship and application metadata structures.
+- translayer/tests/test_android_manifest.c — AXML metadata and typed-boolean regression tests.
 - translayer/src/android_package.c — streaming APK/XAPK inventory, compressed nested split staging and bounded AndroidManifest.xml extraction/AXML parsing (512 MiB split, 4 MiB manifest caps).\n- translayer/src/android_native_libs.c — standalone APK `lib/arm64-v8a/*.so` streaming extraction, CRC verification and bounded ELF header preflight.\n- translayer/include/android_native_libs.h — native-library staging report and extraction API.\n- translayer/tests/test_android_native_libs.c — valid/invalid ELF, ABI filtering, output collision and symlink-destination tests.
 - translayer/src/android_zip.c — bounded ZIP32 stored/DEFLATE member reader with CRC and data-descriptor checks.
 - translayer/include/android_zip.h — archive and entry streaming API.

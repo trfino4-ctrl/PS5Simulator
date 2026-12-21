@@ -4,6 +4,7 @@
 #include "android_package.h"
 #include "android_dex.h"
 #include "android_runtime.h"
+#include "android_xapk_stage.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -21,7 +22,8 @@ typedef enum {
     APEX_ANDROID_BOOT_ERR_METADATA = -1602,
     APEX_ANDROID_BOOT_ERR_RUNTIME = -1603,
     APEX_ANDROID_BOOT_ERR_DEX = -1604,
-    APEX_ANDROID_BOOT_ERR_DEX_ARCHIVE = -1605
+    APEX_ANDROID_BOOT_ERR_DEX_ARCHIVE = -1605,
+    APEX_ANDROID_BOOT_ERR_XAPK_STAGE = -1606
 } ApexAndroidBootStatus;
 
 typedef enum {
@@ -48,6 +50,8 @@ typedef struct {
     char package_path[APEX_ANDROID_BOOT_PATH_CAPACITY];
     ApexPackageInfo package;
     ApexAndroidDexArchiveInfo dex;
+    char xapk_stage_directory[APEX_ANDROID_BOOT_PATH_CAPACITY];
+    ApexXapkStageReport xapk_stage;
     ApexAndroidRuntime runtime;
 } ApexAndroidBootSession;
 
@@ -58,6 +62,8 @@ typedef struct {
  */
 ApexAndroidBootStatus apex_android_boot_prepare(
     ApexAndroidBootSession *session, const char *package_path);
+/* Call once before first use; alternatively zero-initialize the session. */
+void apex_android_boot_init(ApexAndroidBootSession *session);
 void apex_android_boot_reset(ApexAndroidBootSession *session);
 const char *apex_android_boot_state_string(ApexAndroidBootState state);
 const char *apex_android_boot_status_string(ApexAndroidBootStatus status);
