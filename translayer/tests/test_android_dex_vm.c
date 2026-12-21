@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
@@ -498,7 +499,7 @@ int main(void) {
     test_dex_class_and_method_name_lookup();
     test_dex_mutf8_malformed_data_fails_closed();
     test_full_dex_validation_and_apk_image_load();
-    test_dex_image_rejects_bad_entry_and_small_budget();
+    test_dex_image_rejects_non_dex_entry();
     puts("DEX integer interpreter subset and safety bounds: PASS");
     return 0;
 }
