@@ -192,6 +192,60 @@ static void test_single_load_store_indexed(void){
  CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,"LDUR W signed offset executes");
  CHECK(cpu.x[4]==UINT64_C(0xa1b2c3d4),"LDUR W reads at negative byte offset");
 }
+static void test_literal_load_and_indirect_branches(void){
+ const uint32_t ldr_x[]={UINT32_C(0x58000040)};       /* LDR X0, PC+8 */
+ const uint32_t ldr_w_back[]={UINT32_C(0x18ffffe1)};  /* LDR W1, PC-4 */
+ const uint32_t ldrsw[]={UINT32_C(0x98000022)};       /* LDRSW X2, PC+4 */
+ const uint32_t br[]={UINT32_C(0xd61f0060)};          /* BR X3 */
+ const uint32_t blr[]={UINT32_C(0xd63f0080)};         /* BLR X4 */
+ A64Block block;A64CpuState cpu;uint8_t bytes[64];A64Memory memory;
+ memset(bytes,0,sizeof(bytes));
+ memory.data=bytes;memory.guest_base=UINT64_C(0x6000);memory.size=sizeof(bytes);
+ put64(bytes+8,UINT64_C(0x1122334455667788));
+ put32(bytes+12,UINT32_C(0x89abcdef));
+ put32(bytes+36,UINT32_C(0x80000001));
+
+ memset(&cpu,0,sizeof(cpu));
+ CHECK(translate_words(ldr_x,1,UINT64_C(0x6000),&block)==A64_OK,
+       "LDR X literal encoding translates");
+ CHECK(block.ops[0].opcode==A64_OP_LDR_LITERAL && block.ops[0].immediate==UINT64_C(0x6008),
+       "LDR X literal computes PC-relative address");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,
+       "LDR X literal interpreter executes");
+ CHECK(cpu.x[0]==UINT64_C(0x1122334455667788),"LDR X literal loads 64-bit value");
+
+ memset(&cpu,0,sizeof(cpu));
+ CHECK(translate_words(ldr_w_back,1,UINT64_C(0x6010),&block)==A64_OK,
+       "LDR W backward literal translates");
+ CHECK(block.ops[0].immediate==UINT64_C(0x600c),"LDR W sign-extends negative literal offset");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,
+       "LDR W backward literal executes");
+ CHECK(cpu.x[1]==UINT64_C(0x89abcdef),"LDR W literal zero-extends loaded word");
+
+ memset(&cpu,0,sizeof(cpu));
+ CHECK(translate_words(ldrsw,1,UINT64_C(0x6020),&block)==A64_OK,
+       "LDRSW literal translates");
+ CHECK(block.ops[0].width==4 && block.ops[0].shift_type==1,
+       "LDRSW literal sign-extension mode is recorded");
+ CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,
+       "LDRSW literal executes");
+ CHECK(cpu.x[2]==UINT64_C(0xffffffff80000001),"LDRSW literal sign-extends to X register");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[3]=UINT64_C(0x123456789abcdef0);
+ CHECK(translate_words(br,1,UINT64_C(0x7000),&block)==A64_OK,
+       "BR Xn instruction translates");
+ CHECK(block.terminal==1 && a64_execute_block(&block,&cpu,NULL)==1,
+       "BR Xn terminates interpreter block");
+ CHECK(cpu.pc==UINT64_C(0x123456789abcdef0),"BR Xn uses register target");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[4]=UINT64_C(0xabcdef0123456789);
+ CHECK(translate_words(blr,1,UINT64_C(0x7100),&block)==A64_OK,
+       "BLR Xn instruction translates");
+ CHECK(block.terminal==1 && a64_execute_block(&block,&cpu,NULL)==1,
+       "BLR Xn terminates interpreter block");
+ CHECK(cpu.pc==UINT64_C(0xabcdef0123456789) && cpu.x[30]==UINT64_C(0x7104),
+       "BLR Xn branches and writes X30 link address");
+}
 static void test_error_reporting(void){
  const uint32_t unsupported[]={UINT32_C(0xd4000001)};
  const uint8_t short_code[]={0x1f,0x20};A64Block block;
@@ -205,7 +259,8 @@ int main(void){
  test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
- test_ldp_stp_pairs();test_single_load_store_indexed();test_error_reporting();
+ test_ldp_stp_pairs();test_single_load_store_indexed();
+ test_literal_load_and_indirect_branches();test_error_reporting();
  if(failures){fprintf(stderr,"%d translator test(s) failed\n",failures);return 1;}
  printf("A64 translator: all tests passed (%u IR operations supported)\n",
         a64_engine_supported_instruction_count());return 0;
