@@ -2,6 +2,7 @@
 #define APEX_ANDROID_DEX_VM_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,8 +21,21 @@ typedef enum {
     APEX_ANDROID_DEX_VM_ERR_BRANCH = -1804,
     APEX_ANDROID_DEX_VM_ERR_DIV_ZERO = -1805,
     APEX_ANDROID_DEX_VM_ERR_BUDGET = -1806,
-    APEX_ANDROID_DEX_VM_ERR_NO_RETURN = -1807
+    APEX_ANDROID_DEX_VM_ERR_NO_RETURN = -1807,
+    APEX_ANDROID_DEX_VM_ERR_CODE_ITEM = -1808,
+    APEX_ANDROID_DEX_VM_ERR_TRY_CATCH = -1809
 } ApexAndroidDexVmStatus;
+
+typedef struct {
+    uint32_t code_offset;
+    uint16_t registers_size;
+    uint16_t ins_size;
+    uint16_t outs_size;
+    uint16_t tries_size;
+    uint32_t debug_info_off;
+    uint32_t insns_size;
+    const uint8_t *insns_data; /* borrowed slice inside the caller's DEX buffer */
+} ApexAndroidDexCodeItemInfo;
 
 typedef struct {
     const uint16_t *code_units;
@@ -53,6 +67,15 @@ typedef struct {
  * Object/array operations, invokes, exceptions, monitor operations, wide and
  * floating-point values require the ART object/runtime layer and fail closed.
  */
+ApexAndroidDexVmStatus apex_android_dex_code_item_inspect(
+    const uint8_t *dex_data, size_t dex_size, uint32_t code_offset,
+    ApexAndroidDexCodeItemInfo *out_info);
+
+ApexAndroidDexVmStatus apex_android_dex_vm_execute_code_item(
+    const uint8_t *dex_data, size_t dex_size, uint32_t code_offset,
+    uint32_t *registers, uint32_t register_count,
+    uint32_t instruction_budget, ApexAndroidDexVmResult *out_result);
+
 ApexAndroidDexVmStatus apex_android_dex_vm_execute(
     const ApexAndroidDexVmConfig *config,
     ApexAndroidDexVmResult *out_result);

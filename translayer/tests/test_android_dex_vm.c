@@ -135,6 +135,75 @@ static void test_void_return_and_no_return(void) {
            APEX_ANDROID_DEX_VM_ERR_NO_RETURN);
 }
 
+
+static void put16(uint8_t *data, uint16_t value) {
+    data[0] = (uint8_t)value;
+    data[1] = (uint8_t)(value >> 8);
+}
+
+static void put32(uint8_t *data, uint32_t value) {
+    data[0] = (uint8_t)value;
+    data[1] = (uint8_t)(value >> 8);
+    data[2] = (uint8_t)(value >> 16);
+    data[3] = (uint8_t)(value >> 24);
+}
+
+static void test_real_code_item_decode_and_execute(void) {
+    uint8_t dex[64] = {0};
+    uint32_t registers[1] = {0u};
+    ApexAndroidDexCodeItemInfo info;
+    ApexAndroidDexVmResult result;
+    const uint32_t code_off = 16u;
+
+    put16(dex + code_off, 1u);     /* registers_size */
+    put16(dex + code_off + 2u, 0u); /* ins_size */
+    put16(dex + code_off + 4u, 0u); /* outs_size */
+    put16(dex + code_off + 6u, 0u); /* tries_size */
+    put32(dex + code_off + 8u, 0u); /* debug_info_off */
+    put32(dex + code_off + 12u, 2u); /* insns_size */
+    put16(dex + code_off + 16u, UINT16_C(0x0712)); /* const/4 v0, #7 */
+    put16(dex + code_off + 18u, UINT16_C(0x000f)); /* return v0 */
+
+    assert(apex_android_dex_code_item_inspect(
+        dex, code_off + 20u, code_off, &info) == APEX_ANDROID_DEX_VM_OK);
+    assert(info.registers_size == 1u && info.insns_size == 2u);
+    assert(apex_android_dex_vm_execute_code_item(
+        dex, code_off + 20u, code_off, registers, 1u, 16u,
+        &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == 7u);
+}
+
+static void test_code_item_rejects_bad_ranges_and_handlers(void) {
+    uint8_t dex[64] = {0};
+    uint32_t registers[1] = {0u};
+    ApexAndroidDexCodeItemInfo info;
+    ApexAndroidDexVmResult result;
+    const uint32_t code_off = 16u;
+
+    put16(dex + code_off, 1u);
+    put32(dex + code_off + 12u, 2u);
+    put16(dex + code_off + 16u, UINT16_C(0x000e));
+    assert(apex_android_dex_code_item_inspect(
+        dex, code_off + 20u, code_off + 1u, &info) ==
+        APEX_ANDROID_DEX_VM_ERR_CODE_ITEM);
+    assert(apex_android_dex_code_item_inspect(
+        dex, code_off + 19u, code_off, &info) ==
+        APEX_ANDROID_DEX_VM_ERR_CODE_ITEM);
+
+    /* A structurally bounded try_item table is recognized but not executed. */
+    put16(dex + code_off + 6u, 1u);
+    put32(dex + code_off + 12u, 1u);
+    put16(dex + code_off + 16u, UINT16_C(0x000e));
+    /* One code unit requires two bytes of padding, then one 8-byte try_item
+       and at least the encoded handler-list count byte. */
+    assert(apex_android_dex_code_item_inspect(
+        dex, code_off + 16u + 2u + 2u + 8u + 1u, code_off, &info) ==
+        APEX_ANDROID_DEX_VM_OK);
+    assert(apex_android_dex_vm_execute_code_item(
+        dex, code_off + 16u + 2u + 2u + 8u + 1u, code_off, registers, 1u,
+        16u, &result) == APEX_ANDROID_DEX_VM_ERR_TRY_CATCH);
+}
+
 int main(void) {
     test_const_arithmetic_return();
     test_move_formats_and_const16();
@@ -143,6 +212,8 @@ int main(void) {
     test_division_by_zero_and_register_bounds();
     test_budget_and_unsupported_fail_closed();
     test_void_return_and_no_return();
+    test_real_code_item_decode_and_execute();
+    test_code_item_rejects_bad_ranges_and_handlers();
     puts("DEX integer interpreter subset and safety bounds: PASS");
     return 0;
 }

@@ -2,7 +2,135 @@
 
 #include <limits.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+
+
+static uint16_t read_dex_u16(const uint8_t *data) {
+    return (uint16_t)((uint16_t)data[0] |
+                      ((uint16_t)data[1] << 8));
+}
+
+static uint32_t read_dex_u32(const uint8_t *data) {
+    return (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+           ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+}
+
+ApexAndroidDexVmStatus apex_android_dex_code_item_inspect(
+    const uint8_t *dex_data, size_t dex_size, uint32_t code_offset,
+    ApexAndroidDexCodeItemInfo *out_info) {
+    ApexAndroidDexCodeItemInfo info;
+    uint64_t insns_bytes, insns_end, try_offset, try_bytes;
+
+    if (out_info != NULL) memset(out_info, 0, sizeof(*out_info));
+    if (dex_data == NULL || out_info == NULL)
+        return APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
+    if (code_offset < 112u || (code_offset & 3u) != 0u ||
+        (uint64_t)code_offset > (uint64_t)dex_size ||
+        16u > (uint64_t)dex_size - (uint64_t)code_offset)
+        return APEX_ANDROID_DEX_VM_ERR_CODE_ITEM;
+
+    memset(&info, 0, sizeof(info));
+    info.code_offset = code_offset;
+    info.registers_size = read_dex_u16(dex_data + code_offset);
+    info.ins_size = read_dex_u16(dex_data + code_offset + 2u);
+    info.outs_size = read_dex_u16(dex_data + code_offset + 4u);
+    info.tries_size = read_dex_u16(dex_data + code_offset + 6u);
+    info.debug_info_off = read_dex_u32(dex_data + code_offset + 8u);
+    info.insns_size = read_dex_u32(dex_data + code_offset + 12u);
+
+    if (info.registers_size > APEX_ANDROID_DEX_VM_MAX_REGISTERS ||
+        info.ins_size > info.registers_size ||
+        info.insns_size == 0u)
+        return APEX_ANDROID_DEX_VM_ERR_CODE_ITEM;
+    if (info.insns_size > APEX_ANDROID_DEX_VM_MAX_CODE_UNITS)
+        return APEX_ANDROID_DEX_VM_ERR_LIMIT;
+    if (info.debug_info_off != 0u &&
+        (info.debug_info_off < 112u ||
+         (uint64_t)info.debug_info_off >= (uint64_t)dex_size))
+        return APEX_ANDROID_DEX_VM_ERR_CODE_ITEM;
+
+    insns_bytes = (uint64_t)info.insns_size * 2u;
+    insns_end = (uint64_t)code_offset + 16u + insns_bytes;
+    if (insns_end > (uint64_t)dex_size)
+        return APEX_ANDROID_DEX_VM_ERR_CODE_ITEM;
+
+    if (info.tries_size != 0u) {
+        try_offset = insns_end;
+        if ((info.insns_size & 1u) != 0u)
+            try_offset += 2u; /* four-byte alignment before try_item[] */
+        try_bytes = (uint64_t)info.tries_size * 8u;
+        if (try_offset > (uint64_t)dex_size ||
+            try_bytes > (uint64_t)dex_size - try_offset ||
+            try_offset + try_bytes >= (uint64_t)dex_size)
+            return APEX_ANDROID_DEX_VM_ERR_CODE_ITEM;
+    }
+
+    info.insns_data = dex_data + code_offset + 16u;
+    *out_info = info;
+    return APEX_ANDROID_DEX_VM_OK;
+}
+
+ApexAndroidDexVmStatus apex_android_dex_vm_execute_code_item(
+    const uint8_t *dex_data, size_t dex_size, uint32_t code_offset,
+    uint32_t *registers, uint32_t register_count,
+    uint32_t instruction_budget, ApexAndroidDexVmResult *out_result) {
+    ApexAndroidDexCodeItemInfo info;
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    uint16_t *code_units;
+    uint32_t i;
+    ApexAndroidDexVmStatus status;
+
+    memset(&result, 0, sizeof(result));
+    result.status = APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
+    if (out_result != NULL) *out_result = result;
+    if (out_result == NULL) return APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
+
+    status = apex_android_dex_code_item_inspect(
+        dex_data, dex_size, code_offset, &info);
+    if (status != APEX_ANDROID_DEX_VM_OK) {
+        result.status = status;
+        *out_result = result;
+        return status;
+    }
+    if (info.tries_size != 0u) {
+        result.status = APEX_ANDROID_DEX_VM_ERR_TRY_CATCH;
+        *out_result = result;
+        return result.status;
+    }
+    if (register_count != info.registers_size ||
+        (register_count != 0u && registers == NULL)) {
+        result.status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+        *out_result = result;
+        return result.status;
+    }
+    if (instruction_budget == 0u ||
+        instruction_budget > APEX_ANDROID_DEX_VM_MAX_BUDGET) {
+        result.status = APEX_ANDROID_DEX_VM_ERR_LIMIT;
+        *out_result = result;
+        return result.status;
+    }
+
+    code_units = (uint16_t *)malloc((size_t)info.insns_size * sizeof(uint16_t));
+    if (code_units == NULL) {
+        result.status = APEX_ANDROID_DEX_VM_ERR_LIMIT;
+        *out_result = result;
+        return result.status;
+    }
+    for (i = 0u; i < info.insns_size; ++i)
+        code_units[i] = read_dex_u16(info.insns_data + (size_t)i * 2u);
+
+    config.code_units = code_units;
+    config.code_unit_count = info.insns_size;
+    config.registers = registers;
+    config.register_count = register_count;
+    config.instruction_budget = instruction_budget;
+    status = apex_android_dex_vm_execute(&config, &result);
+    free(code_units);
+    *out_result = result;
+    return status;
+}
 
 static int32_t sign_extend8(uint32_t value) {
     value &= UINT32_C(0xff);
@@ -119,8 +247,9 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
     result.status = APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
     if (out_result != NULL) *out_result = result;
     if (config == NULL || out_result == NULL ||
-        config->code_units == NULL || config->registers == NULL ||
-        config->code_unit_count == 0u || config->register_count == 0u ||
+        config->code_units == NULL ||
+        (config->registers == NULL && config->register_count != 0u) ||
+        config->code_unit_count == 0u ||
         config->instruction_budget == 0u)
         return result.status;
     if (config->code_unit_count > APEX_ANDROID_DEX_VM_MAX_CODE_UNITS ||
@@ -487,6 +616,8 @@ const char *apex_android_dex_vm_status_string(ApexAndroidDexVmStatus status) {
         case APEX_ANDROID_DEX_VM_ERR_DIV_ZERO: return "integer division by zero";
         case APEX_ANDROID_DEX_VM_ERR_BUDGET: return "DEX instruction budget exhausted";
         case APEX_ANDROID_DEX_VM_ERR_NO_RETURN: return "DEX method ended without a return";
+        case APEX_ANDROID_DEX_VM_ERR_CODE_ITEM: return "DEX code_item metadata or range is invalid";
+        case APEX_ANDROID_DEX_VM_ERR_TRY_CATCH: return "DEX exception handlers require ART exception support";
         default: return "unknown DEX VM status";
     }
 }
