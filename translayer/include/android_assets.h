@@ -34,7 +34,7 @@ typedef struct {
 
 /* Caller-owned handle; do not copy it while open. */
 typedef struct {
-    void *stream;
+    int descriptor;
     uint64_t length;
     uint8_t open;
 } ApexAndroidAsset;
