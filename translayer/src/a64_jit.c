@@ -143,6 +143,8 @@ static void emit_guest_read(CodeWriter *w, uint8_t reg, uint8_t width,
         else if (host_reg == X_RCX) {
             emit_u8(w, 0x31);
             emit_u8(w, 0xc9);
+        } else if (host_reg == X_R10) {
+            emit_u8(w, 0x45); emit_u8(w, 0x31); emit_u8(w, 0xd2);
         } else {
             w->failed = 1;
         }
@@ -316,6 +318,18 @@ static void emit_branch(CodeWriter *w, const A64IROp *op) {
         emit_movabs_rax(w, op->immediate);
     } else if (op->opcode == A64_OP_RET) {
         emit_guest_read(w, op->rn, 64, 0, X_RAX);
+    } else if (op->opcode == A64_OP_CBZ || op->opcode == A64_OP_CBNZ) {
+        emit_guest_read(w, op->rn, op->width, 0, X_R10);
+        if (op->width == 64) {
+            emit_u8(w, 0x4d); emit_u8(w, 0x85); emit_u8(w, 0xd2);
+        } else {
+            emit_u8(w, 0x45); emit_u8(w, 0x85); emit_u8(w, 0xd2);
+        }
+        emit_movabs_rax(w, op->pc + 4);
+        emit_movabs_rcx(w, op->immediate);
+        emit_u8(w, 0x48); emit_u8(w, 0x0f);
+        emit_u8(w, op->opcode == A64_OP_CBZ ? 0x44 : 0x45);
+        emit_u8(w, 0xc1); /* CMOVZ/CMOVNZ RAX, RCX */
     } else {
         w->failed = 1;
         return;
@@ -374,6 +388,8 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_memory_access(w, op);
                 break;
+            case A64_OP_CBZ:
+            case A64_OP_CBNZ:
             case A64_OP_B:
             case A64_OP_BL:
             case A64_OP_RET:
