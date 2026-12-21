@@ -193,8 +193,7 @@ jobs:
         run: |
           set -euo pipefail
           # Pin the container entrypoint to Bash and explicitly enter the mounted
-          # TransLayer root. This avoids inherited image entrypoints/workdirs
-          # changing the relative paths used by the upstream Makefiles.
+          # TransLayer root so the upstream Makefiles use deterministic paths.
           docker run --rm \
             --user root \
             --entrypoint /bin/bash \
@@ -206,30 +205,37 @@ jobs:
               echo "Vulkan build container directory: $(pwd)"
               test -s /workspace/graphics/SPIRV-Headers/include/spirv/spir-v.xml
               test -f /workspace/graphics/opengnm-psbc/Makefile.orbis
-              test -f /workspace/graphics/vulkan-ps4/Makefile.orbis
 
-              # This generated Mesa translation unit references the standard
-              # GL_INVALID_ENUM token without including a GL token header.
+              # Resolve the Vulkan submodule Makefile from the mounted tree rather
+              # than assuming the container bind mount exposes its path verbatim.
+              VULKAN_MAKEFILE="$(find /workspace -path "*/vulkan-ps4/Makefile.orbis" -print -quit)"
+              if [ -z "$VULKAN_MAKEFILE" ] || [ ! -f "$VULKAN_MAKEFILE" ]; then
+                echo "Could not locate Vulkan-PS4 Makefile under /workspace" >&2
+                find /workspace -maxdepth 4 -name Makefile.orbis -print >&2
+                exit 1
+              fi
+              VULKAN_DIR="$(dirname "$VULKAN_MAKEFILE")"
+              echo "Using Vulkan Makefile: $VULKAN_MAKEFILE"
+
+              # This generated Mesa translation unit references GL_INVALID_ENUM
+              # without including a GL token header.
               sed -i "s/-DHAVE_SYSCONF=1/-DHAVE_SYSCONF=1 -DGL_INVALID_ENUM=0x0500/" /workspace/graphics/opengnm-psbc/config.orbis.mak
 
-              # Prefer the LLVM archiver supplied by the toolchain. GNU ar is
-              # retained as a fallback because both write standard archives.
               AR_BIN="$(command -v llvm-ar || command -v llvm-ar-12 || command -v ar)"
               test -n "$AR_BIN"
               echo "Using archiver: $AR_BIN"
 
-              # OpenOrbis' kernel headers use the BSD u_short/u_int aliases.
-              # Force-include sys/types.h via the target flags instead of editing
-              # a source file path that differs across upstream revisions.
-              sed -i '/^ARCHFLAGS :=/s/$/ -include sys\/types.h/' /workspace/graphics/vulkan-ps4/Makefile.orbis
-              grep -Fq -- '-include sys/types.h' /workspace/graphics/vulkan-ps4/Makefile.orbis
+              # OpenOrbis kernel headers use BSD u_short/u_int aliases.
+              # Pre-include sys/types.h in every Vulkan translation unit.
+              sed -i "/^ARCHFLAGS :=/s|$| -include sys/types.h|" "$VULKAN_MAKEFILE"
+              grep -Fq -- "-include sys/types.h" "$VULKAN_MAKEFILE"
 
               make -C /workspace/graphics/opengnm-psbc -f Makefile.orbis -j2 AR="$AR_BIN"
               test -s /workspace/graphics/opengnm-psbc/libpsbc.orbis.a
 
-              make -C /workspace/graphics/vulkan-ps4 -f Makefile.orbis -j2 AR="$AR_BIN"
-              test -s /workspace/graphics/vulkan-ps4/libvulkan_ps4.a
-              test -s /workspace/graphics/vulkan-ps4/libvulkan_ps4.so
+              make -C "$VULKAN_DIR" -f Makefile.orbis -j2 AR="$AR_BIN"
+              test -s "$VULKAN_DIR/libvulkan_ps4.a"
+              test -s "$VULKAN_DIR/libvulkan_ps4.so"
             '
 
       - name: Build Linux x86-64 packaging utilities
