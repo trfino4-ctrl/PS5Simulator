@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.20
+VERSION     := 0.7.23
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -16,17 +16,18 @@ ZLIB_PS4_OBJECT := $(ZLIB_PS4_DIR)/zlib_combined.o
 CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 
-CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
+CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -Igraphics/Vulkan-Headers/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
-HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude
+HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude -Igraphics/Vulkan-Headers/include
 HOST_TRANSLATE_TEST := $(INTDIR)/a64_translate_tests
 HOST_JIT_TEST       := $(INTDIR)/a64_jit_tests
 HOST_ELF_TEST       := $(INTDIR)/android_elf_tests
 HOST_CONTROL_TEST   := $(INTDIR)/apex_controls_tests
 HOST_PACKAGE_TEST   := $(INTDIR)/android_package_tests
 HOST_PACKAGE_MANIFEST_TEST := $(INTDIR)/android_package_manifest_tests
+HOST_DEX_VM_TEST := $(INTDIR)/android_dex_vm_tests
 HOST_JNI_TEST       := $(INTDIR)/android_jni_tests
 HOST_RUNTIME_TEST   := $(INTDIR)/android_runtime_tests
 HOST_MANIFEST_TEST  := $(INTDIR)/android_manifest_tests
@@ -44,6 +45,7 @@ HOST_NATIVE_DEPS_TEST := $(INTDIR)/android_native_deps_tests
 HOST_NATIVE_LOADER_TEST := $(INTDIR)/android_native_loader_tests
 HOST_GUEST_MEMORY_TEST := $(INTDIR)/guest_memory_tests
 HOST_GUEST_CPU_TEST := $(INTDIR)/guest_cpu_tests
+HOST_VULKAN_BRIDGE_TEST := $(INTDIR)/android_vulkan_bridge_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -55,7 +57,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_boot.h include/android_dex.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_boot.h include/android_dex.h include/android_dex_vm.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/android_vulkan_bridge.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -75,6 +77,9 @@ $(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android
 
 $(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h include/android_dex.h include/android_boot.h include/android_runtime.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c -lz -o $@
+
+$(HOST_DEX_VM_TEST): src/android_dex_vm.c src/android_dex_method.c src/android_dex_image.c src/android_dex.c src/android_zip.c tests/test_android_dex_vm.c include/android_dex_vm.h include/android_dex.h include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_dex_vm.c src/android_dex_method.c src/android_dex_image.c src/android_dex.c src/android_zip.c tests/test_android_dex_vm.c -lz -o $@
 
 $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_jni.c tests/test_android_jni.c -o $@
@@ -127,13 +132,17 @@ $(HOST_GUEST_MEMORY_TEST): src/guest_memory.c src/a64_translate.c src/a64_jit.c 
 $(HOST_GUEST_CPU_TEST): src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_cpu.c include/guest_cpu.h include/guest_memory.h include/a64_translate.h include/a64_jit.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_cpu.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST) $(HOST_NATIVE_LOADER_TEST) $(HOST_GUEST_MEMORY_TEST) $(HOST_GUEST_CPU_TEST)
+$(HOST_VULKAN_BRIDGE_TEST): src/android_vulkan_bridge.c src/android_linker.c src/android_elf.c src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_android_vulkan_bridge.c include/android_vulkan_bridge.h include/android_linker.h include/guest_cpu.h include/guest_memory.h include/a64_translate.h include/a64_jit.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_vulkan_bridge.c src/android_linker.c src/android_elf.c src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_android_vulkan_bridge.c -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_DEX_VM_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST) $(HOST_NATIVE_LOADER_TEST) $(HOST_GUEST_MEMORY_TEST) $(HOST_GUEST_CPU_TEST) $(HOST_VULKAN_BRIDGE_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
 	./$(HOST_CONTROL_TEST)
 	./$(HOST_PACKAGE_TEST)
 	./$(HOST_PACKAGE_MANIFEST_TEST)
+	./$(HOST_DEX_VM_TEST)
 	./$(HOST_JNI_TEST)
 	./$(HOST_RUNTIME_TEST)
 	./$(HOST_MANIFEST_TEST)
@@ -151,6 +160,7 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_NATIVE_LOADER_TEST)
 	./$(HOST_GUEST_MEMORY_TEST)
 	./$(HOST_GUEST_CPU_TEST)
+	./$(HOST_VULKAN_BRIDGE_TEST)
 
 $(ZLIB_PS4_DIR):
 	mkdir -p $@

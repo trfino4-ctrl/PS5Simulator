@@ -1,0 +1,162 @@
+#include "android_vulkan_bridge.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define TEST_GUEST_BASE UINT64_C(0x10000)
+#define TEST_CALLOUT_BASE UINT64_C(0x700000000000)
+#define TEST_STOP_PC UINT64_C(0x20000)
+
+static int g_create_called;
+
+static VkResult VKAPI_CALL fake_enumerate_instance_version(uint32_t *version) {
+    if (version == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    *version = VK_API_VERSION_1_3;
+    return VK_SUCCESS;
+}
+
+static VkResult VKAPI_CALL fake_create_instance(
+    const VkInstanceCreateInfo *create_info,
+    const VkAllocationCallbacks *allocator,
+    VkInstance *instance) {
+    if (create_info == NULL || instance == NULL || allocator != NULL ||
+        create_info->sType != VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO ||
+        create_info->pApplicationInfo == NULL ||
+        strcmp(create_info->pApplicationInfo->pApplicationName,
+               "APEX Vulkan Bridge Test") != 0 ||
+        strcmp(create_info->pApplicationInfo->pEngineName,
+               "APEX TransLayer") != 0)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    g_create_called = 1;
+    *instance = (VkInstance)(uintptr_t)UINT64_C(0x12345678);
+    return VK_SUCCESS;
+}
+
+static void VKAPI_CALL fake_destroy_instance(
+    VkInstance instance, const VkAllocationCallbacks *allocator) {
+    assert(instance == (VkInstance)(uintptr_t)UINT64_C(0x12345678));
+    assert(allocator == NULL);
+}
+
+static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
+    VkInstance instance, const char *name) {
+    (void)instance;
+    if (strcmp(name, "vkEnumerateInstanceVersion") == 0)
+        return (PFN_vkVoidFunction)fake_enumerate_instance_version;
+    if (strcmp(name, "vkCreateInstance") == 0)
+        return (PFN_vkVoidFunction)fake_create_instance;
+    if (strcmp(name, "vkDestroyInstance") == 0)
+        return (PFN_vkVoidFunction)fake_destroy_instance;
+    return NULL;
+}
+
+static void run_callout(
+    ApexGuestCpuRunner *runner, uint64_t address, uint64_t x0,
+    uint64_t x1, uint64_t x2) {
+    ApexGuestCpuStatus status;
+    runner->state.pc = address;
+    runner->state.x[0] = x0;
+    runner->state.x[1] = x1;
+    runner->state.x[2] = x2;
+    runner->state.x[30] = TEST_STOP_PC;
+    status = apex_guest_cpu_run(runner, 1u, NULL);
+    assert(status == APEX_GUEST_CPU_HALTED);
+}
+
+int main(void) {
+    uint8_t guest_memory[4096];
+    ApexGuestAddressSpace space;
+    ApexGuestCpuRunner runner;
+    ApexAndroidLinker linker;
+    ApexAndroidVulkanBridge bridge;
+    A64CpuState initial_state;
+    const uint64_t app_info_address = TEST_GUEST_BASE + 0x100u;
+    const uint64_t create_info_address = TEST_GUEST_BASE + 0x200u;
+    const uint64_t app_name_address = TEST_GUEST_BASE + 0x300u;
+    const uint64_t engine_name_address = TEST_GUEST_BASE + 0x340u;
+    const uint64_t output_handle_address = TEST_GUEST_BASE + 0x400u;
+    const uint64_t version_address = TEST_GUEST_BASE + 0x500u;
+    const char function_name[] = "vkCreateInstance";
+    VkApplicationInfo app_info;
+    VkInstanceCreateInfo create_info;
+    VkInstance instance = VK_NULL_HANDLE;
+    uint32_t version = 0u;
+
+    memset(guest_memory, 0, sizeof(guest_memory));
+    memset(&initial_state, 0, sizeof(initial_state));
+    memset(&bridge, 0, sizeof(bridge));
+    apex_guest_address_space_init(&space);
+    assert(apex_guest_address_space_map(
+        &space, TEST_GUEST_BASE, sizeof(guest_memory), guest_memory,
+        APEX_GUEST_MEM_READ | APEX_GUEST_MEM_WRITE |
+        APEX_GUEST_MEM_EXEC) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_cpu_runner_init(
+        &runner, &space, &initial_state, TEST_STOP_PC) == APEX_GUEST_CPU_OK);
+    apex_android_linker_reset(&linker);
+
+    assert(apex_android_vulkan_bridge_init(
+        &bridge, &runner, &linker, TEST_CALLOUT_BASE,
+        fake_get_instance_proc_addr) == APEX_ANDROID_VULKAN_OK);
+    assert(runner.callout_count == APEX_ANDROID_VULKAN_CALLOUT_COUNT);
+    assert(linker.callout_count == APEX_ANDROID_VULKAN_CALLOUT_COUNT);
+
+    assert(apex_guest_address_space_write(
+        &space, TEST_GUEST_BASE + 0x40u, function_name,
+        sizeof(function_name)) == APEX_GUEST_MEMORY_OK);
+    run_callout(&runner, bridge.guest_addresses[0], 0u,
+                TEST_GUEST_BASE + 0x40u, 0u);
+    assert(runner.state.x[0] == bridge.guest_addresses[3]);
+
+    run_callout(&runner, bridge.guest_addresses[1], version_address, 0u, 0u);
+    assert(apex_guest_address_space_read(
+        &space, version_address, &version, sizeof(version)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(version == VK_API_VERSION_1_3);
+
+    memset(&app_info, 0, sizeof(app_info));
+    app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    app_info.pApplicationName =
+        (const char *)(uintptr_t)app_name_address;
+    app_info.applicationVersion = 1u;
+    app_info.pEngineName =
+        (const char *)(uintptr_t)engine_name_address;
+    app_info.engineVersion = 1u;
+    app_info.apiVersion = VK_API_VERSION_1_0;
+
+    memset(&create_info, 0, sizeof(create_info));
+    create_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    create_info.pApplicationInfo =
+        (const VkApplicationInfo *)(uintptr_t)app_info_address;
+
+    assert(apex_guest_address_space_write(
+        &space, app_info_address, &app_info, sizeof(app_info)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_write(
+        &space, create_info_address, &create_info, sizeof(create_info)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_write(
+        &space, app_name_address, "APEX Vulkan Bridge Test",
+        sizeof("APEX Vulkan Bridge Test")) == APEX_GUEST_MEMORY_OK);
+    assert(apex_guest_address_space_write(
+        &space, engine_name_address, "APEX TransLayer",
+        sizeof("APEX TransLayer")) == APEX_GUEST_MEMORY_OK);
+
+    g_create_called = 0;
+    run_callout(&runner, bridge.guest_addresses[3], create_info_address,
+                0u, output_handle_address);
+    assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+    assert(g_create_called == 1);
+    assert(apex_guest_address_space_read(
+        &space, output_handle_address, &instance, sizeof(instance)) ==
+        APEX_GUEST_MEMORY_OK);
+    assert(instance == (VkInstance)(uintptr_t)UINT64_C(0x12345678));
+
+    run_callout(&runner, bridge.guest_addresses[4],
+                (uint64_t)(uintptr_t)instance, 0u, 0u);
+
+    apex_guest_cpu_runner_destroy(&runner);
+    puts("Android Vulkan guest bootstrap bridge: all tests passed");
+    return 0;
+}

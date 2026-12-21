@@ -227,6 +227,8 @@ static void test_compressed_xapk_split_manifest(void) {
     assert(apex_package_inspect_path("build/test_manifest_split.xapk",&info)==APEX_PACKAGE_OK);
     ApexAndroidBootSession boot;
     assert(info.nested_apk_count==1u && info.inspected_apk_count==1u);
+    assert(info.base_apk_count==1u && info.config_split_apk_count==0u &&
+           info.feature_split_apk_count==0u);
     assert_manifest(&info);
     assert(apex_android_boot_prepare(&boot, "build/test_manifest_split.xapk") ==
            APEX_ANDROID_BOOT_BLOCKED_SPLITS);
@@ -235,6 +237,22 @@ static void test_compressed_xapk_split_manifest(void) {
     apex_android_boot_reset(&boot);
     remove("build/test_manifest_split.xapk");
 }
+static void test_xapk_rejects_invalid_nested_apk(void) {
+    const uint8_t invalid_apk[] = { 'n', 'o', 't', '-', 'a', '-', 'z', 'i', 'p' };
+    uint8_t xapk[4096];
+    size_t x;
+    ApexPackageInfo info;
+    x = build_zip_one(xapk, sizeof(xapk), "base.apk", invalid_apk,
+                      sizeof(invalid_apk), 8u, 0);
+    assert(x != 0u);
+    write_file("build/test_invalid_nested.xapk", xapk, x);
+    assert(apex_package_inspect_path("build/test_invalid_nested.xapk", &info) ==
+           APEX_PACKAGE_OK);
+    assert(info.nested_apk_count == 1u && info.inspected_apk_count == 0u &&
+           info.skipped_apk_count == 1u);
+    remove("build/test_invalid_nested.xapk");
+}
+
 static void test_manifest_crc_failure_fails_closed(void) {
     Buffer manifest; uint8_t apk[16384]; size_t m,b; ApexPackageInfo info;
     m=build_manifest(&manifest);
@@ -255,6 +273,7 @@ static void test_manifest_crc_failure_fails_closed(void) {
 int main(void) {
     test_standalone_compressed_apk_manifest();
     test_compressed_xapk_split_manifest();
+    test_xapk_rejects_invalid_nested_apk();
     test_manifest_crc_failure_fails_closed();
     test_dex_header_and_archive_validation();
     puts("APK/XAPK manifest, DEX inspection and boot preflight: PASS");

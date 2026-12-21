@@ -5,6 +5,13 @@ on:
   push:
     branches:
       - translayer-foundation
+      - 'integration/**'
+    paths:
+      - "translayer/**"
+      - ".github/workflows/translayer-build.yml"
+  pull_request:
+    branches:
+      - translayer-foundation
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"
@@ -17,10 +24,45 @@ jobs:
     name: Test engines and build PS4 package
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
+
+      - name: Initialize only build-time PS4 graphics dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule update --init --recursive --depth=1 \
+            translayer/graphics/opengnm \
+            translayer/graphics/opengnm-psbc \
+            translayer/graphics/vulkan-ps4 \
+            translayer/graphics/Vulkan-Headers
+
+      - name: Verify pinned Android runtime and graphics upstreams
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_gitlink() {
+            local path="$1"
+            local expected="$2"
+            actual="$(git ls-tree HEAD -- "$path" | awk '{print $3}')"
+            if [ "$actual" != "$expected" ]; then
+              echo "Unexpected pinned gitlink for $path: $actual" >&2
+              exit 1
+            fi
+          }
+          check_gitlink translayer/upstream/art-universal bf98d476e02d3aa0b3cae6df713fd04943e4ccac
+          check_gitlink translayer/upstream/bionic 731631f300090436d7f5df80d50b6275c8c60a93
+          check_gitlink translayer/graphics/angle 1f0aaaa31663b9dd0f1854832bfe519f5dc76f2f
+          check_gitlink translayer/graphics/vulkan-ps4 f4d940b723771b3fe637e8ac0704bb5d6ab19622
+          check_gitlink translayer/graphics/Vulkan-Headers b32b336a4e540ca06c830c48deee337b6f5bca20
+          check_gitlink translayer/upstream/ps4-kit 9c4db0d987978a6f8220df19c1b2b7f4ca25ffb1
+          grep -Fq 'url = https://github.com/iHaiDeeZ/ps4-kit.git' .gitmodules
+          test -f translayer/graphics/vulkan-ps4/Makefile.orbis
+          test -f translayer/graphics/Vulkan-Headers/include/vulkan/vulkan.h
+          test -f translayer/graphics/opengnm/LICENSE
+          test -f translayer/graphics/opengnm-psbc/Makefile.orbis
 
       - name: Prepare zlib for host tests and PS4 DEFLATE support
         shell: bash
@@ -43,7 +85,7 @@ jobs:
       - name: Generate package icon
         run: python3 translayer/tools/make_icon.py
 
-      - name: Test AArch64 decoder, IR, x86-64 JIT, Android ELF stager, control profiles, JNI registry, Android runtime lifecycle, AXML parser, manifest/runtime integration Android system properties Android logging Android asset file access and NDK AAsset and Bionic system-property, liblog compatibility and streaming APK ZIP/DEFLATE reader
+      - name: Test AArch64 decoder, Android ELF/JNI/runtime, APK/XAPK, Vulkan guest bootstrap bridge and compatibility suites
         run: make -C translayer test
 
       - name: Apply OpenGNM OpenOrbis API compatibility patch
@@ -65,7 +107,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y glslc libvulkan-dev python3-mako
           mkdir -p translayer/graphics/SPIRV-Headers/include/spirv
-          ln -sfn "$GITHUB_WORKSPACE/translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml" "$GITHUB_WORKSPACE/translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml"
+          # Stage the vendored SPIR-V registry as a regular file. A symlink
+          # created on the host can become dangling in the OpenOrbis container.
+          rm -f translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml
+          test -s translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml
+          cp translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml
 
           cat > translayer/graphics/opengnm-psbc/config.mak <<'EOF'
           OPENGNM_INCLUDE=../opengnm/include
@@ -135,6 +181,25 @@ jobs:
               assert struct.unpack_from("<I", data, 0x24 + 0x10 + 0x08 + 4)[0] == 0xffffffff, f"{name}: shader code offset table is invalid"
               print(f"{name}: {len(data)} bytes, GNM stage {stage}, header valid")
           PY
+
+      - name: Build experimental Vulkan-PS4 backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c '
+            # The host job stages this registry as a regular file so the
+            # cross-build does not depend on host-only symlink resolution.
+            test -s graphics/SPIRV-Headers/include/spirv/spir-v.xml
+            # This generated Mesa translation unit references the standard
+            # GL_INVALID_ENUM token without including a GL token header.
+            # Define the Khronos value only for this isolated PS4 cross-build.
+            sed -i "s/-DHAVE_SYSCONF=1/-DHAVE_SYSCONF=1 -DGL_INVALID_ENUM=0x0500/" graphics/opengnm-psbc/config.orbis.mak
+            make -C graphics/opengnm-psbc -f Makefile.orbis -j2
+            test -s graphics/opengnm-psbc/libpsbc.orbis.a
+            make -C graphics/vulkan-ps4 -f Makefile.orbis -j2
+            test -s graphics/vulkan-ps4/libvulkan_ps4.a
+            test -s graphics/vulkan-ps4/libvulkan_ps4.so
+          '
 
       - name: Build Linux x86-64 packaging utilities
         shell: bash

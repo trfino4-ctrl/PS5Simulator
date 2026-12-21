@@ -20,6 +20,9 @@ typedef enum {
 typedef struct {
     uint32_t container_entries;
     uint32_t nested_apk_count;
+    uint32_t base_apk_count;
+    uint32_t config_split_apk_count;
+    uint32_t feature_split_apk_count;
     uint32_t inspected_apk_count;
     uint32_t skipped_apk_count;
     uint32_t apk_entries;
