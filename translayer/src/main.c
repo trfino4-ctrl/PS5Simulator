@@ -21,6 +21,7 @@ typedef unsigned int u_int;
 #include "a64_jit.h"
 #include "android_elf.h"
 #include "android_package.h"
+#include "android_runtime.h"
 
 /*
  * APEX TransLayer - PS4 native front-end and APK/XAPK inventory milestone.
@@ -59,6 +60,8 @@ typedef struct {
     uint8_t zip_valid;
     uint8_t has_manifest;
     uint8_t has_dex;
+    uint8_t manifest_parsed;
+    ApexManifestInfo manifest;
 } PackageInfo;
 
 typedef struct {
@@ -73,6 +76,9 @@ typedef struct {
     int jit_test_result;
     char scan_message[72];
     PackageInfo packages[MAX_PACKAGES];
+    ApexAndroidRuntime selected_runtime;
+    ApexAndroidStatus runtime_status;
+    int runtime_configured;
 } AppState;
 
 static const Color C_BG       = {  8,  12,  20};
@@ -394,9 +400,33 @@ static void add_package(AppState *app, const char *directory, const char *name) 
             item->asset_bytes = package_info.asset_bytes;
             item->has_manifest = package_info.has_manifest;
             item->has_dex = package_info.has_dex;
+            item->manifest_parsed = package_info.manifest_parsed;
+            if (package_info.manifest_parsed)
+                item->manifest = package_info.manifest;
         }
     }
     app->package_count++;
+}
+
+static void refresh_selected_runtime(AppState *app) {
+    const PackageInfo *item;
+
+    if (app == NULL) return;
+    apex_android_runtime_reset(&app->selected_runtime);
+    app->runtime_configured = 0;
+    app->runtime_status = APEX_ANDROID_ERR_METADATA;
+
+    if (app->selected_package < 0 ||
+        app->selected_package >= app->package_count)
+        return;
+
+    item = &app->packages[app->selected_package];
+    if (!item->manifest_parsed) return;
+
+    app->runtime_status = apex_android_runtime_init_from_manifest_info(
+        &app->selected_runtime, &item->manifest);
+    app->runtime_configured =
+        (app->runtime_status == APEX_ANDROID_OK) ? 1 : 0;
 }
 
 static void scan_directory(AppState *app, const char *path) {
@@ -420,6 +450,7 @@ static void scan_packages(AppState *app) {
     scan_directory(app, "/data/TransLayer/imports");
     scan_directory(app, "/mnt/usb0");
     scan_directory(app, "/mnt/usb1");
+    refresh_selected_runtime(app);
     app->scan_complete = 1;
     app->last_scan_ok = 1;
     snprintf(app->scan_message, sizeof(app->scan_message),
@@ -564,6 +595,10 @@ static void draw_library(const AppState *app) {
         draw_text(item->zip_valid ? "ZIP STRUCTURE: VALID" : "ZIP STRUCTURE: UNKNOWN",
                   1342, 478, 2, item->zip_valid ? C_GREEN : C_YELLOW);
         draw_text("PRESS X FOR ANALYSIS", 1342, 554, 2, C_WHITE);
+        draw_text("APP ID", 1342, 594, 2, C_MUTED);
+        draw_text_limited(item->manifest_parsed ? item->manifest.package_name :
+                          "NOT DECODED", 1460, 594, 1,
+                          item->manifest_parsed ? C_WHITE : C_YELLOW, 36);
         draw_text("MANIFEST", 1342, 634, 2, C_MUTED);
         draw_text(item->has_manifest ? "FOUND" : "NOT FOUND",
                   1580, 634, 2, item->has_manifest ? C_GREEN : C_YELLOW);
@@ -585,6 +620,10 @@ static void draw_library(const AppState *app) {
         draw_text("ASSET FILES", 1342, 884, 2, C_MUTED);
         snprintf(value, sizeof(value), "%u", (unsigned)item->asset_files);
         draw_text(value, 1580, 884, 2, C_WHITE);
+        draw_text("RUNTIME SESSION", 1342, 932, 1, C_MUTED);
+        draw_text(app->runtime_configured ? "CONFIGURED" : "NOT READY",
+                  1580, 932, 1,
+                  app->runtime_configured ? C_GREEN : C_YELLOW);
     } else {
         draw_text("NO FILE SELECTED", 1342, 440, 2, C_MUTED);
         draw_text("USE TRIANGLE TO RESCAN", 1342, 492, 2, C_MUTED);
@@ -651,7 +690,9 @@ static void draw_analyzer(const AppState *app) {
     snprintf(value, sizeof(value), "%u", (unsigned)item->packed_asset_files);
     draw_text("PACKED ASSETS", 1450, 926, 1, C_MUTED);
     draw_text(value, 1690, 926, 1, C_WHITE);
-    draw_text("BINARY MANIFEST DECODING AND APP EXECUTION ARE NOT IMPLEMENTED.",
+    draw_text(app->runtime_configured ?
+              "RUNTIME METADATA LOADED; NATIVE APP EXECUTION PENDING." :
+              "VALID MANIFEST REQUIRED; NATIVE APP EXECUTION PENDING.",
               1030, 960, 1, C_YELLOW);
 }
 
@@ -803,6 +844,7 @@ static void move_selection(AppState *app, int delta) {
     if (app->selected_package < app->scroll) app->scroll = app->selected_package;
     if (app->selected_package >= app->scroll + MAX_VISIBLE)
         app->scroll = app->selected_package - MAX_VISIBLE + 1;
+    refresh_selected_runtime(app);
 }
 
 int main(void) {
@@ -886,6 +928,7 @@ int main(void) {
         frame_id++;
     }
 
+    apex_android_runtime_reset(&app.selected_runtime);
     shutdown_graphics();
     if (pad_handle >= 0) scePadClose(pad_handle);
     if (user_service_ready) sceUserServiceTerminate();
