@@ -443,6 +443,7 @@ static void test_register_offset_load_store_jit(void) {
     put_test_le(bytes + 32, UINT64_C(0x2222333344445555), 8);
     put_test_le(bytes + 60, UINT32_C(0xaabbccdd), 4);
     put_test_le(bytes + 48, UINT64_C(0x3333444455556666), 8);
+    put_test_le(bytes + 104, UINT64_C(0x5555666677778888), 8);
     memcpy(reference_bytes, bytes, sizeof(bytes));
     reference_memory.data = reference_bytes;
     reference_memory.guest_base = memory.guest_base;
@@ -456,8 +457,9 @@ static void test_register_offset_load_store_jit(void) {
     state.x[10] = UINT64_C(0x4040); state.x[11] = UINT64_C(0xfffffffe);
     state.x[12] = UINT64_C(0x4444555566667777);
     state.x[13] = UINT64_C(0x4050); state.x[14] = 8;
+    state.x[16] = UINT64_C(0x4070); state.x[17] = UINT64_MAX;
 
-    block.count = 5;
+    block.count = 6;
     block.ops[0] = make_op(A64_OP_LDR, 0, 1, 2, 8, 0, 3, 0, 0x8000);
     block.ops[0].condition = 3; /* UXTX */
     block.ops[1] = make_op(A64_OP_LDR, 3, 4, 5, 8, 0, 3, 3, 0x8004);
@@ -468,6 +470,8 @@ static void test_register_offset_load_store_jit(void) {
     block.ops[3].condition = 6; /* SXTW #3 */
     block.ops[4] = make_op(A64_OP_STR, 12, 13, 14, 8, 0, 3, 0, 0x8010);
     block.ops[4].condition = 3; /* UXTX */
+    block.ops[5] = make_op(A64_OP_LDR, 15, 16, 17, 8, 0, 3, 3, 0x8014);
+    block.ops[5].condition = 7; /* SXTX #3 */
 
     reference = state;
     CHECK(a64_execute_block(&block, &reference, &reference_memory) == A64_OK,
@@ -478,10 +482,12 @@ static void test_register_offset_load_store_jit(void) {
     CHECK(state.x[0] == UINT64_C(0x1111222233334444) &&
           state.x[3] == UINT64_C(0x2222333344445555) &&
           state.x[6] == UINT64_C(0xaabbccdd) &&
-          state.x[9] == UINT64_C(0x3333444455556666),
+          state.x[9] == UINT64_C(0x3333444455556666) &&
+          state.x[15] == UINT64_C(0x5555666677778888),
           "register-offset JIT loads all expected values");
     CHECK(state.x[0] == reference.x[0] && state.x[3] == reference.x[3] &&
-          state.x[6] == reference.x[6] && state.x[9] == reference.x[9],
+          state.x[6] == reference.x[6] && state.x[9] == reference.x[9] &&
+          state.x[15] == reference.x[15],
           "register-offset loads match interpreter");
     CHECK(memcmp(bytes, reference_bytes, sizeof(bytes)) == 0,
           "register-offset store matches interpreter memory");
