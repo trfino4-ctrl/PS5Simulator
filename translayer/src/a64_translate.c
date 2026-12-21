@@ -373,6 +373,22 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* TBZ/TBNZ: bit number is b5:b40; the branch displacement is signed imm14. */
+ if ((insn & UINT32_C(0x7e000000)) == UINT32_C(0x36000000)) {
+  uint32_t imm14=(insn>>5)&UINT32_C(0x3fff);
+  int64_t signed_imm=(imm14&UINT32_C(0x2000))
+      ? (int64_t)imm14-INT64_C(0x4000) : (int64_t)imm14;
+  uint8_t bit=(uint8_t)(((insn>>19)&UINT32_C(0x1f)) |
+                        (((insn>>31)&1u)<<5));
+  op->opcode=((insn>>24)&1u)?A64_OP_CBNZ:A64_OP_CBZ;
+  op->width=bit>=32?64:32;
+  op->rn=(uint8_t)(insn&31u);
+  op->shift_type=1; /* Conditional branch tests the selected register bit. */
+  op->shift_amount=bit;
+  op->immediate=pc+(uint64_t)(signed_imm*4);
+  return A64_OK;
+ }
+
  /* BR/BLR use an X register as the indirect branch target. */
  if ((insn & UINT32_C(0xfffffc1f)) == UINT32_C(0xd61f0000) ||
      (insn & UINT32_C(0xfffffc1f)) == UINT32_C(0xd63f0000)) {
@@ -690,7 +706,13 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
    }
    case A64_OP_CBZ:
    case A64_OP_CBNZ:
-    left=read_gpr(state,op->rn,op->width,0);
+    if (op->shift_type==0) {
+     left=read_gpr(state,op->rn,op->width,0);
+    } else if (op->shift_type==1 && op->shift_amount<op->width) {
+     left=(read_gpr(state,op->rn,op->width,0)>>op->shift_amount)&1u;
+    } else {
+     return A64_ERR_INTERNAL;
+    }
     if ((op->opcode==A64_OP_CBZ && left==0) ||
         (op->opcode==A64_OP_CBNZ && left!=0))
      state->pc=op->immediate;

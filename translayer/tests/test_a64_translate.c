@@ -86,6 +86,31 @@ static void test_cbz_cbnz(void){
  CHECK(a64_execute_block(&block,&cpu,NULL)==1,"CBNZ exits block");
  CHECK(cpu.pc==0x8ffc,"CBNZ sign-extends backward branch");
 }
+static void test_tbz_tbnz(void){
+ const uint32_t tbz[]={UINT32_C(0xb6280040)}; /* TBZ X0,#5, PC+8 */
+ const uint32_t tbnz[]={UINT32_C(0xb747ffe1)}; /* TBNZ X1,#40, PC-4 */
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ CHECK(translate_words(tbz,1,0xa000,&block)==A64_OK,"TBZ X,#5 translates");
+ CHECK(block.terminal==1 && block.ops[0].opcode==A64_OP_CBZ,
+       "TBZ is represented as a terminal zero-bit branch");
+ CHECK(block.ops[0].shift_type==1 && block.ops[0].shift_amount==5 &&
+       block.ops[0].width==64,"TBZ bit index and X width decode correctly");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"TBZ executes");
+ CHECK(cpu.pc==0xa008,"TBZ takes the branch when selected bit is zero");
+ memset(&cpu,0,sizeof(cpu));cpu.x[0]=UINT64_C(1)<<5;
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"not-taken TBZ exits block");
+ CHECK(cpu.pc==0xa004,"TBZ falls through when selected bit is one");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[1]=UINT64_C(1)<<40;
+ CHECK(translate_words(tbnz,1,0xb000,&block)==A64_OK,"TBNZ X,#40 translates");
+ CHECK(block.ops[0].opcode==A64_OP_CBNZ && block.ops[0].shift_amount==40,
+       "TBNZ high X-register bit index decodes correctly");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"TBNZ executes");
+ CHECK(cpu.pc==0xaffc,"TBNZ takes signed backward imm14 branch when bit is one");
+ memset(&cpu,0,sizeof(cpu));
+ CHECK(a64_execute_block(&block,&cpu,NULL)==1,"not-taken TBNZ exits block");
+ CHECK(cpu.pc==0xb004,"TBNZ falls through when selected bit is zero");
+}
 static void test_adds_and_conditional_branch(void){
  const uint32_t add_branch[]={UINT32_C(0xb1000420),UINT32_C(0x54000040)};
  const uint32_t sub_branch[]={UINT32_C(0xf1000420),UINT32_C(0x54000044)};
@@ -530,7 +555,7 @@ static void test_error_reporting(void){
 int main(void){
  test_add_sub_and_w_zero_extension();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
- test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
+ test_tbz_tbnz();test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();
  test_literal_load_and_indirect_branches();test_register_offset_load_store();
  test_signed_narrow_loads();test_logical_immediates();

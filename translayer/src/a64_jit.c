@@ -594,16 +594,35 @@ static void emit_branch(CodeWriter *w, const A64IROp *op) {
         emit_guest_read(w, op->rn, 64, 0, X_RAX);
     } else if (op->opcode == A64_OP_CBZ || op->opcode == A64_OP_CBNZ) {
         emit_guest_read(w, op->rn, op->width, 0, X_R10);
-        if (op->width == 64) {
-            emit_u8(w, 0x4d); emit_u8(w, 0x85); emit_u8(w, 0xd2);
+        if (op->shift_type == 1) {
+            if ((op->width != 32 && op->width != 64) ||
+                op->shift_amount >= op->width) {
+                w->failed = 1;
+                return;
+            }
+            emit_u8(w, op->width == 64 ? 0x49 : 0x41);
+            emit_u8(w, 0x0f); emit_u8(w, 0xba); emit_u8(w, 0xe2);
+            emit_u8(w, op->shift_amount); /* BT R10/R10D, imm8 */
         } else {
-            emit_u8(w, 0x45); emit_u8(w, 0x85); emit_u8(w, 0xd2);
+            if (op->shift_type != 0 ||
+                (op->width != 32 && op->width != 64)) {
+                w->failed = 1;
+                return;
+            }
+            if (op->width == 64) {
+                emit_u8(w, 0x4d); emit_u8(w, 0x85); emit_u8(w, 0xd2);
+            } else {
+                emit_u8(w, 0x45); emit_u8(w, 0x85); emit_u8(w, 0xd2);
+            }
         }
         emit_movabs_rax(w, op->pc + 4);
         emit_movabs_rcx(w, op->immediate);
         emit_u8(w, 0x48); emit_u8(w, 0x0f);
-        emit_u8(w, op->opcode == A64_OP_CBZ ? 0x44 : 0x45);
-        emit_u8(w, 0xc1); /* CMOVZ/CMOVNZ RAX, RCX */
+        if (op->shift_type == 1)
+            emit_u8(w, op->opcode == A64_OP_CBZ ? 0x43 : 0x42);
+        else
+            emit_u8(w, op->opcode == A64_OP_CBZ ? 0x44 : 0x45);
+        emit_u8(w, 0xc1); /* CMOVNC/CMOVC for TBZ/TBNZ; CMOVZ/CMOVNZ for CBZ/CBNZ */
     } else if (op->opcode == A64_OP_B_COND) {
         emit_mov_reg_mem(w, X_RAX, X_RDI, state_nzcv_offset(), 0);
         emit_u8(w, 0xc1); emit_u8(w, 0xe8); emit_u8(w, 28); /* shr eax,28 */
@@ -814,6 +833,11 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
             case A64_OP_CBNZ:
             case A64_OP_B_COND:
                 if (op->opcode == A64_OP_B_COND && op->condition > 14)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                if ((op->opcode == A64_OP_CBZ || op->opcode == A64_OP_CBNZ) &&
+                    ((op->width != 32 && op->width != 64) ||
+                     op->shift_type > 1 ||
+                     (op->shift_type == 1 && op->shift_amount >= op->width)))
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_branch(w, op);
                 if (w->failed) return A64_JIT_ERR_CAPACITY;
