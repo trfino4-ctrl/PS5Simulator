@@ -59,6 +59,11 @@ static void test_conditional_branch_taken_and_not_taken(void) {
     ApexAndroidDexVmResult result;
     assert(run(code, (uint32_t)(sizeof(code) / sizeof(code[0])),
         registers, 2u, 32u, &result) == APEX_ANDROID_DEX_VM_OK);
+    if (result.return_value != 9u) {
+        (void)printf("branch debug: return=%u v0=%u v1=%u pc=%u steps=%u\\n",
+            result.return_value, registers[0], registers[1],
+            result.final_pc, result.instructions_executed);
+    }
     assert(result.return_value == 9u);
 
     registers[0] = 1u;
