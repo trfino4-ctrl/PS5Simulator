@@ -2,6 +2,7 @@
 #define APEX_ANDROID_NATIVE_DEPS_H
 
 #include "android_elf.h"
+#include "android_linker.h"
 #include "android_native_libs.h"
 #include <stdint.h>
 
@@ -11,6 +12,7 @@ extern "C" {
 
 #define APEX_ANDROID_DEPS_MAX_MODULES APEX_ANDROID_NATIVE_MAX_LIBRARIES
 #define APEX_ANDROID_DEPS_NO_PROVIDER UINT8_MAX
+#define APEX_ANDROID_DEPS_EXTERNAL_PROVIDER (UINT8_MAX - 1u)
 
 typedef enum {
     APEX_DEPS_OK = 0,
@@ -58,6 +60,10 @@ typedef struct {
  */
 ApexAndroidDependencyStatus apex_android_native_build_dependency_plan(
     const char *staging_directory, const char *root_file_name,
+    ApexAndroidDependencyPlan *out_plan);
+ApexAndroidDependencyStatus apex_android_native_build_dependency_plan_with_linker(
+    const char *staging_directory, const char *root_file_name,
+    const ApexAndroidLinker *platform_linker,
     ApexAndroidDependencyPlan *out_plan);
 const char *apex_android_dependency_status_string(
     ApexAndroidDependencyStatus status);
