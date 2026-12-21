@@ -269,6 +269,23 @@ static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
     if (set_flags) emit_store_nzcv_from_host_flags(w, subtract);
 }
 
+static void emit_variable_shift(CodeWriter *w, const A64IROp *op) {
+    uint8_t modrm;
+    emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+    emit_guest_read(w, op->rm, op->width, 0, X_RCX);
+    if (op->width == 64) emit_u8(w, 0x48);
+    emit_u8(w, 0xd3); /* shift/rotate r/m, CL */
+    switch ((A64IROpcode)op->opcode) {
+        case A64_OP_LSLV: modrm = 0xe0; break; /* SHL */
+        case A64_OP_LSRV: modrm = 0xe8; break; /* SHR */
+        case A64_OP_ASRV: modrm = 0xf8; break; /* SAR */
+        case A64_OP_RORV: modrm = 0xc8; break; /* ROR */
+        default: w->failed = 1; return;
+    }
+    emit_u8(w, modrm);
+    emit_guest_write_rax(w, op->rd, 0);
+}
+
 static void emit_madd_msub(CodeWriter *w, const A64IROp *op) {
     int width64 = op->width == 64;
 
@@ -787,6 +804,15 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_add_sub_reg(w, op);
+                break;
+            case A64_OP_LSLV:
+            case A64_OP_LSRV:
+            case A64_OP_ASRV:
+            case A64_OP_RORV:
+                if (op->width != 32 && op->width != 64)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_variable_shift(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
                 break;
             case A64_OP_MADD:
             case A64_OP_MSUB:

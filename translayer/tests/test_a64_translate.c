@@ -49,6 +49,32 @@ static void test_madd_msub(void){
  CHECK(cpu.x[8]==UINT64_C(0xffffffff),
        "MADD W wraps at 32 bits and zero-extends its result");
 }
+static void test_variable_shifts(void){
+ const uint32_t code[]={
+  UINT32_C(0x9ac22020), /* LSLV X0,X1,X2 */
+  UINT32_C(0x9ac52483), /* LSRV X3,X4,X5 */
+  UINT32_C(0x1ac828e6), /* ASRV W6,W7,W8 */
+  UINT32_C(0x1acb2d49)  /* RORV W9,W10,W11 */
+ };
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=UINT64_C(0x0123456789abcdef);cpu.x[2]=4;
+ cpu.x[4]=UINT64_C(0x8000000000000000);cpu.x[5]=1;
+ cpu.x[7]=UINT32_C(0x80000000);cpu.x[8]=4;
+ cpu.x[10]=UINT32_C(0x80000001);cpu.x[11]=33;
+ CHECK(translate_words(code,4,UINT64_C(0x2600),&block)==A64_OK,
+       "LSLV/LSRV/ASRV/RORV encodings translate");
+ CHECK(block.count==4 && block.ops[0].opcode==A64_OP_LSLV &&
+       block.ops[1].opcode==A64_OP_LSRV && block.ops[2].opcode==A64_OP_ASRV &&
+       block.ops[3].opcode==A64_OP_RORV,
+       "variable shift opcodes decode correctly");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "variable shifts execute in the interpreter");
+ CHECK(cpu.x[0]==UINT64_C(0x123456789abcdef0),"LSLV shifts 64-bit input left");
+ CHECK(cpu.x[3]==UINT64_C(0x4000000000000000),"LSRV shifts 64-bit input right");
+ CHECK(cpu.x[6]==UINT64_C(0xf8000000),"ASRV preserves the 32-bit sign");
+ CHECK(cpu.x[9]==UINT64_C(0xc0000000),
+       "RORV masks 32-bit shift count and rotates right");
+}
 static void test_add_sub_register(void){
  const uint32_t code[]={UINT32_C(0x8b020020),UINT32_C(0xcb020023),
                         UINT32_C(0x0b0604a4)};
@@ -576,7 +602,7 @@ static void test_error_reporting(void){
        "truncated instruction rejected");
 }
 int main(void){
- test_add_sub_and_w_zero_extension();test_madd_msub();test_add_sub_register();test_movz_movk();test_logical_ops();
+ test_add_sub_and_w_zero_extension();test_madd_msub();test_variable_shifts();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_tbz_tbnz();test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();

@@ -154,6 +154,20 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* LSLV/LSRV/ASRV/RORV: data-processing two-source variable shifts. */
+ key=insn & UINT32_C(0x7fe0fc00);
+ if (key==UINT32_C(0x1ac02000) || key==UINT32_C(0x1ac02400) ||
+     key==UINT32_C(0x1ac02800) || key==UINT32_C(0x1ac02c00)) {
+  op->opcode=key==UINT32_C(0x1ac02000)?A64_OP_LSLV:
+             (key==UINT32_C(0x1ac02400)?A64_OP_LSRV:
+              (key==UINT32_C(0x1ac02800)?A64_OP_ASRV:A64_OP_RORV));
+  op->width=(insn>>31)?64:32;
+  op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);
+  op->rm=(uint8_t)((insn>>16)&31u);
+  return A64_OK;
+ }
+
  /* ADD/SUB shifted-register forms, S=0, LSL/LSR only. */
  if ((insn & UINT32_C(0x1f200000)) == UINT32_C(0x0b000000)) {
   uint8_t sf=(uint8_t)(insn>>31), subtract=(uint8_t)((insn>>30)&1u);
@@ -558,6 +572,26 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     write_gpr(state,op->rd,op->width,0,result);
     break;
    }
+   case A64_OP_LSLV:
+   case A64_OP_LSRV:
+   case A64_OP_ASRV:
+   case A64_OP_RORV: {
+    uint64_t amount, mask=width_mask(op->width);
+    left=read_gpr(state,op->rn,op->width,0);
+    right=read_gpr(state,op->rm,op->width,0);
+    amount=right&(uint64_t)(op->width-1u);
+    if (op->opcode==A64_OP_LSLV) result=left<<amount;
+    else if (op->opcode==A64_OP_LSRV) result=left>>amount;
+    else if (op->opcode==A64_OP_ASRV) {
+     result=left>>amount;
+     if (amount!=0 && (left&(UINT64_C(1)<<(op->width-1u))))
+      result|=mask^(mask>>amount);
+    } else {
+     result=amount==0?left:((left>>amount)|(left<<(op->width-amount)));
+    }
+    write_gpr(state,op->rd,op->width,0,result&mask);
+    break;
+   }
    case A64_OP_MADD:
    case A64_OP_MSUB: {
     left=read_gpr(state,op->rn,op->width,0);
@@ -761,7 +795,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
   "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED",
-  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM","MADD","MSUB"
+  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM","MADD","MSUB","LSLV","LSRV","ASRV","RORV"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];

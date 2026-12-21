@@ -110,6 +110,39 @@ static void test_madd_msub_jit(void) {
           "MADD/MSUB JIT matches the reference interpreter");
 }
 
+static void test_variable_shifts_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1] = UINT64_C(0x0123456789abcdef); state.x[2] = 4;
+    state.x[4] = UINT64_C(0x8000000000000000); state.x[5] = 1;
+    state.x[7] = UINT32_C(0x80000000); state.x[8] = 4;
+    state.x[10] = UINT32_C(0x80000001); state.x[11] = 33;
+    block.count = 4;
+    block.ops[0] = make_op(A64_OP_LSLV, 0, 1, 2, 64, 0, 0, 0, 0x2200);
+    block.ops[1] = make_op(A64_OP_LSRV, 3, 4, 5, 64, 0, 0, 0, 0x2204);
+    block.ops[2] = make_op(A64_OP_ASRV, 6, 7, 8, 32, 0, 0, 0, 0x2208);
+    block.ops[3] = make_op(A64_OP_RORV, 9, 10, 11, 32, 0, 0, 0, 0x220c);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == A64_OK,
+          "variable shift reference interpreter executes");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "variable shift JIT compiles");
+    CHECK(result == A64_OK, "variable shift JIT returns normally");
+    CHECK(state.x[0] == UINT64_C(0x123456789abcdef0) &&
+          state.x[3] == UINT64_C(0x4000000000000000),
+          "LSLV/LSRV JIT compute 64-bit results");
+    CHECK(state.x[6] == UINT64_C(0xf8000000) &&
+          state.x[9] == UINT64_C(0xc0000000),
+          "ASRV/RORV JIT compute 32-bit results");
+    CHECK(state.x[0] == reference.x[0] && state.x[3] == reference.x[3] &&
+          state.x[6] == reference.x[6] && state.x[9] == reference.x[9],
+          "variable shift JIT matches the reference interpreter");
+}
+
 static void test_add_sub_register_operations(void) {
     A64Block block;
     A64CpuState state;
@@ -975,6 +1008,7 @@ static void test_rejects_unsupported_and_invalid(void) {
 int main(void) {
     test_arithmetic_and_move_wide();
     test_add_sub_register_operations();
+    test_variable_shifts_jit();
     test_madd_msub_jit();
     test_logical_register_operations();
     test_shifted_logical_and_zero_register();

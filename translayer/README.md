@@ -232,7 +232,7 @@ A game should only be marked compatible after a reproducible test on real hardwa
 
 ## AArch64 instruction coverage
 
-The tested subset contains 40 IR operations across the following instruction families:
+The tested subset contains 44 IR operations across the following instruction families:
 
 | AArch64 instruction family | Behavior |
 |---|---|
@@ -241,6 +241,7 @@ The tested subset contains 40 IR operations across the following instruction fam
 | ADR / ADRP | PC-relative address generation |
 | ADD / SUB immediate and shifted register | 32-bit and 64-bit forms, including flag-setting forms |
 | MADD / MSUB | 32-bit and 64-bit multiply-accumulate/subtract, including MUL/MNEG aliases |
+| LSLV / LSRV / ASRV / RORV | 32-bit and 64-bit variable shifts and rotations, with counts reduced modulo width |
 | AND / ORR / EOR shifted register | LSL and LSR operand shifts |
 | AND / ORR / EOR / ANDS immediate | Expanded bitmask-immediate forms |
 | SBFM / BFM / UBFM | Sign/bitfield/unsigned bitfield operations and common aliases |
