@@ -100,6 +100,7 @@ int64_t apex_android_aasset_get_remaining_length64(
 const void *apex_android_aasset_get_buffer(ApexAndroidAAsset *asset) {
     uint64_t length = 0u;
     uint64_t original_position = 0u;
+    uint64_t seek_position = 0u;
     size_t filled = 0u;
     void *buffer;
 
@@ -116,7 +117,7 @@ const void *apex_android_aasset_get_buffer(ApexAndroidAAsset *asset) {
     if (buffer == NULL) return NULL;
 
     if (apex_android_asset_seek(&asset->file, 0, APEX_ASSET_SEEK_SET,
-                                &original_position) != APEX_ASSET_OK) {
+                                &seek_position) != APEX_ASSET_OK) {
         free(buffer);
         return NULL;
     }
@@ -132,7 +133,7 @@ const void *apex_android_aasset_get_buffer(ApexAndroidAAsset *asset) {
         if (status != APEX_ASSET_OK || bytes_read == 0u) {
             (void)apex_android_asset_seek(&asset->file,
                 (int64_t)original_position, APEX_ASSET_SEEK_SET,
-                &original_position);
+                &seek_position);
             free(buffer);
             return NULL;
         }
@@ -141,7 +142,7 @@ const void *apex_android_aasset_get_buffer(ApexAndroidAAsset *asset) {
 
     if (apex_android_asset_seek(&asset->file, (int64_t)original_position,
                                 APEX_ASSET_SEEK_SET,
-                                &original_position) != APEX_ASSET_OK) {
+                                &seek_position) != APEX_ASSET_OK) {
         free(buffer);
         return NULL;
     }
