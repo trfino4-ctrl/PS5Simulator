@@ -116,7 +116,19 @@ static const Color C_GREEN    = { 75, 218, 151};
 static const Color C_YELLOW   = {235, 190,  92};
 static const Color C_RED      = {240, 113, 121};
 
+/* OpenOrbis SDK variants do not all expose LncAppParam in their public headers.
+   Keep the documented launch ABI locally so this compiles across SDK revisions. */
+typedef struct ApexLncAppParam {
+    uint32_t size;
+    uint32_t user_id;
+    uint32_t app_opt;
+    uint64_t crash_report;
+    int32_t launch_flags;
+} ApexLncAppParam;
 extern "C" int sceSysmoduleLoadModuleInternal(uint32_t id);
+extern "C" int sceSystemServiceLaunchApp(const char *title_id,
+                                           const char *argv[],
+                                           ApexLncAppParam *parameters);
 
 static int g_video = -1;
 static void *g_video_mem = NULL;
@@ -1073,11 +1085,11 @@ static void launch_orbisweb(AppState *app, int user_id) {
 
     /* OrbisWeb's released PS4 package uses title ID WISP00001. */
     (void)sceSysmoduleLoadModuleInternal(0x80000010u); /* SystemService */
-    LncAppParam parameters;
+    ApexLncAppParam parameters;
     memset(&parameters, 0, sizeof(parameters));
     parameters.size = sizeof(parameters);
     parameters.user_id = (uint32_t)user_id;
-    parameters.LaunchAppCheck_flag = LaunchApp_None;
+    parameters.launch_flags = 0;
     app->browser_launch_result = sceSystemServiceLaunchApp("WISP00001", NULL, &parameters);
 }
 
