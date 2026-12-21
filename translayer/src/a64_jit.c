@@ -468,6 +468,74 @@ static void emit_branch(CodeWriter *w, const A64IROp *op) {
     emit_u8(w, 0xc3);
 }
 
+static void emit_add_signed_offset(CodeWriter *w, uint64_t encoded_offset) {
+    int64_t offset = (int64_t)encoded_offset;
+    uint64_t magnitude;
+    if (offset == 0) return;
+    if (offset > 0) {
+        magnitude = (uint64_t)offset;
+        emit_movabs_rcx(w, magnitude);
+        emit_u8(w, 0x48); emit_u8(w, 0x01); emit_u8(w, 0xc8); /* add rax,rcx */
+        emit_jump_if(w, 0x2); /* unsigned address overflow */
+    } else {
+        magnitude = (uint64_t)(-(offset + 1)) + 1u;
+        emit_movabs_rcx(w, magnitude);
+        emit_u8(w, 0x48); emit_u8(w, 0x29); emit_u8(w, 0xc8); /* sub rax,rcx */
+        emit_jump_if(w, 0x2); /* unsigned address underflow */
+    }
+}
+
+static void emit_pair_memory_access(CodeWriter *w, const A64IROp *op) {
+    uint8_t total_width = (uint8_t)(op->width * 2u);
+    int post_index = op->shift_type == 2;
+
+    /* RAX = guest effective address. Post-index accesses the old base. */
+    emit_guest_read(w, op->rn, 64, 1, X_RAX);
+    if (!post_index) emit_add_signed_offset(w, op->immediate);
+
+    /* Validate both elements as one contiguous range before touching memory. */
+    emit_u8(w, 0x48); emit_u8(w, 0x85); emit_u8(w, 0xf6); /* test rsi,rsi */
+    emit_jump_if(w, 0x4);
+    emit_u8(w, 0x4c); emit_u8(w, 0x8b); emit_u8(w, 0x96);
+    emit_u32(w, (uint32_t)offsetof(A64Memory, guest_base)); /* r10 = guest_base */
+    emit_u8(w, 0x4c); emit_u8(w, 0x39); emit_u8(w, 0xd0); /* cmp rax,r10 */
+    emit_jump_if(w, 0x2);
+    emit_u8(w, 0x4c); emit_u8(w, 0x29); emit_u8(w, 0xd0); /* rax -= r10 */
+    emit_u8(w, 0x4c); emit_u8(w, 0x8b); emit_u8(w, 0x9e);
+    emit_u32(w, (uint32_t)offsetof(A64Memory, size)); /* r11 = size */
+    emit_u8(w, 0x4c); emit_u8(w, 0x39); emit_u8(w, 0xd8); /* cmp rax,r11 */
+    emit_jump_if(w, 0x7);
+    emit_u8(w, 0x49); emit_u8(w, 0x29); emit_u8(w, 0xc3); /* r11 -= rax */
+    emit_u8(w, 0x49); emit_u8(w, 0x83); emit_u8(w, 0xfb); emit_u8(w, total_width);
+    emit_jump_if(w, 0x2);
+    emit_u8(w, 0x48); emit_u8(w, 0x8b); emit_u8(w, 0x0e); /* rcx = data */
+    emit_u8(w, 0x48); emit_u8(w, 0x85); emit_u8(w, 0xc9);
+    emit_jump_if(w, 0x4);
+    emit_u8(w, 0x48); emit_u8(w, 0x01); emit_u8(w, 0xc1); /* rcx += delta */
+
+    if (op->opcode == A64_OP_LDP) {
+        emit_mov_reg_mem(w, X_RAX, X_RCX, 0, op->width == 8);
+        emit_guest_write_rax(w, op->rd, 0);
+        emit_mov_reg_mem(w, X_RAX, X_RCX, (int32_t)op->width, op->width == 8);
+        emit_guest_write_rax(w, op->rm, 0);
+    } else if (op->opcode == A64_OP_STP) {
+        emit_guest_read(w, op->rd, op->width == 8 ? 64 : 32, 0, X_RAX);
+        emit_mov_mem_reg(w, X_RCX, 0, X_RAX, op->width == 8);
+        emit_guest_read(w, op->rm, op->width == 8 ? 64 : 32, 0, X_RAX);
+        emit_mov_mem_reg(w, X_RCX, (int32_t)op->width, X_RAX, op->width == 8);
+    } else {
+        w->failed = 1;
+        return;
+    }
+
+    /* Writeback happens only after both memory elements succeed. */
+    if (op->shift_type != 0) {
+        emit_guest_read(w, op->rn, 64, 1, X_RAX);
+        emit_add_signed_offset(w, op->immediate);
+        emit_guest_write_rax(w, op->rn, 1);
+    }
+}
+
 static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
     uint32_t i;
     for (i = 0; i < block->count && !w->failed; ++i) {
@@ -517,6 +585,15 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_logical(w, op);
+                break;
+            case A64_OP_LDP:
+            case A64_OP_STP:
+                if ((op->width != 4 && op->width != 8) ||
+                    op->shift_type > 2 ||
+                    (op->shift_type != 0 && op->rn != 31 &&
+                     (op->rn == op->rd || op->rn == op->rm)))
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_pair_memory_access(w, op);
                 break;
             case A64_OP_LDR:
             case A64_OP_STR:
