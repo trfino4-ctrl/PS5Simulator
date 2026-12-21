@@ -252,7 +252,8 @@ static void test_register_offset_load_store(void){
   UINT32_C(0xf8657883), /* LDR X3,[X4,X5,LSL #3] */
   UINT32_C(0xb86858e6), /* LDR W6,[X7,W8,UXTW #2] */
   UINT32_C(0xf86bd949), /* LDR X9,[X10,W11,SXTW #3] */
-  UINT32_C(0xf82e69ac)  /* STR X12,[X13,X14] */
+  UINT32_C(0xf82e69ac), /* STR X12,[X13,X14] */
+  UINT32_C(0xf871fa0f)  /* LDR X15,[X16,X17,SXTX #3] */
  };
  A64Block block;A64CpuState cpu;uint8_t bytes[128];A64Memory memory;
  memset(bytes,0,sizeof(bytes));
@@ -261,6 +262,7 @@ static void test_register_offset_load_store(void){
  put64(bytes+32,UINT64_C(0x2222333344445555));
  put32(bytes+60,UINT32_C(0xaabbccdd));
  put64(bytes+48,UINT64_C(0x3333444455556666));
+ put64(bytes+104,UINT64_C(0x5555666677778888));
  memset(&cpu,0,sizeof(cpu));
  cpu.x[1]=UINT64_C(0x4000);cpu.x[2]=8;
  cpu.x[4]=UINT64_C(0x4010);cpu.x[5]=2;
@@ -268,9 +270,10 @@ static void test_register_offset_load_store(void){
  cpu.x[10]=UINT64_C(0x4040);cpu.x[11]=UINT64_C(0xfffffffe);
  cpu.x[12]=UINT64_C(0x4444555566667777);
  cpu.x[13]=UINT64_C(0x4050);cpu.x[14]=8;
- CHECK(translate_words(code,5,UINT64_C(0x8000),&block)==A64_OK,
+ cpu.x[16]=UINT64_C(0x4070);cpu.x[17]=UINT64_MAX;
+ CHECK(translate_words(code,6,UINT64_C(0x8000),&block)==A64_OK,
        "register-offset LDR/STR encodings translate");
- CHECK(block.count==5,"register-offset block retains every operation");
+ CHECK(block.count==6,"register-offset block retains every operation");
  CHECK(block.ops[0].shift_type==3 && block.ops[0].condition==3,
        "UXTX register offset metadata is preserved");
  CHECK(block.ops[1].shift_amount==3 && block.ops[1].condition==3,
@@ -279,6 +282,8 @@ static void test_register_offset_load_store(void){
        "UXTW register offset metadata is preserved");
  CHECK(block.ops[3].shift_amount==3 && block.ops[3].condition==6,
        "SXTW register offset metadata is preserved");
+ CHECK(block.ops[5].shift_amount==3 && block.ops[5].condition==7,
+       "SXTX register offset metadata is preserved");
  CHECK(a64_execute_block(&block,&cpu,&memory)==A64_OK,
        "register-offset LDR/STR block executes");
  CHECK(cpu.x[0]==UINT64_C(0x1111222233334444),
@@ -291,6 +296,8 @@ static void test_register_offset_load_store(void){
        "SXTW scaled offset load sign-extends the W index");
  CHECK(get64(bytes+88)==UINT64_C(0x4444555566667777),
        "register-offset STR writes to base plus X index");
+ CHECK(cpu.x[15]==UINT64_C(0x5555666677778888),
+       "SXTX scaled offset load sign-extends the X index");
 
  memset(&cpu,0,sizeof(cpu));cpu.x[1]=UINT64_C(0x4078);cpu.x[2]=8;
  CHECK(translate_words(code,1,UINT64_C(0x8100),&block)==A64_OK,
