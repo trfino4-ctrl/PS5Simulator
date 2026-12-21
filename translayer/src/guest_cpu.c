@@ -34,6 +34,60 @@ static int block_uses_memory(const A64Block *block) {
     return 0;
 }
 
+static ApexGuestCpuCallout *find_callout(
+    ApexGuestCpuRunner *runner, uint64_t guest_address) {
+    uint32_t i;
+    if (runner == NULL || guest_address == 0u) return NULL;
+    for (i = 0u; i < runner->callout_count; ++i) {
+        if (runner->callouts[i].guest_address == guest_address)
+            return &runner->callouts[i];
+    }
+    return NULL;
+}
+
+ApexGuestCpuStatus apex_guest_cpu_register_callout(
+    ApexGuestCpuRunner *runner, uint64_t guest_address,
+    ApexGuestCpuCalloutFn callback, void *context) {
+    ApexGuestCpuCallout *callout;
+    if (runner == NULL || !runner->initialized ||
+        guest_address == 0u || callback == NULL)
+        return APEX_GUEST_CPU_ERR_ARGUMENT;
+    if (find_callout(runner, guest_address) != NULL)
+        return APEX_GUEST_CPU_ERR_CALLOUT_DUPLICATE;
+    if (runner->callout_count >= APEX_GUEST_CPU_MAX_CALLOUTS)
+        return APEX_GUEST_CPU_ERR_CALLOUT_LIMIT;
+    callout = &runner->callouts[runner->callout_count++];
+    callout->guest_address = guest_address;
+    callout->callback = callback;
+    callout->context = context;
+    return APEX_GUEST_CPU_OK;
+}
+
+ApexGuestCpuStatus apex_guest_cpu_unregister_callout(
+    ApexGuestCpuRunner *runner, uint64_t guest_address) {
+    uint32_t i;
+    if (runner == NULL || !runner->initialized || guest_address == 0u)
+        return APEX_GUEST_CPU_ERR_ARGUMENT;
+    for (i = 0u; i < runner->callout_count; ++i) {
+        if (runner->callouts[i].guest_address == guest_address) {
+            uint32_t j;
+            for (j = i + 1u; j < runner->callout_count; ++j)
+                runner->callouts[j - 1u] = runner->callouts[j];
+            --runner->callout_count;
+            memset(&runner->callouts[runner->callout_count], 0,
+                   sizeof(runner->callouts[0]));
+            return APEX_GUEST_CPU_OK;
+        }
+    }
+    return APEX_GUEST_CPU_ERR_CALLOUT;
+}
+
+void apex_guest_cpu_clear_callouts(ApexGuestCpuRunner *runner) {
+    if (runner == NULL) return;
+    memset(runner->callouts, 0, sizeof(runner->callouts));
+    runner->callout_count = 0u;
+}
+
 static ApexGuestCpuCacheEntry *find_cached_block(
     ApexGuestCpuRunner *runner, uint64_t guest_pc) {
     uint32_t i;
@@ -164,6 +218,29 @@ ApexGuestCpuStatus apex_guest_cpu_run(
         if (runner->stop_pc != 0u && current_pc == runner->stop_pc)
             return APEX_GUEST_CPU_HALTED;
 
+        {
+            ApexGuestCpuCallout *callout = find_callout(runner, current_pc);
+            if (callout != NULL) {
+                ApexGuestCpuCalloutFn callback = callout->callback;
+                void *context = callout->context;
+                ApexGuestCpuCalloutAction action;
+                if (stats->callouts_executed >= instruction_budget)
+                    return APEX_GUEST_CPU_BUDGET_EXHAUSTED;
+                action = callback(&runner->state, runner->space, context);
+                ++stats->callouts_executed;
+                if (action == APEX_GUEST_CPU_CALLOUT_RETURN) {
+                    runner->state.pc = runner->state.x[30];
+                } else if (action != APEX_GUEST_CPU_CALLOUT_BRANCH) {
+                    stats->last_error_pc = current_pc;
+                    return APEX_GUEST_CPU_ERR_CALLOUT;
+                }
+                if (runner->stop_pc != 0u &&
+                    runner->state.pc == runner->stop_pc)
+                    return APEX_GUEST_CPU_HALTED;
+                continue;
+            }
+        }
+
         if (runner->code_generation != runner->space->code_generation) {
             clear_cache(runner);
             runner->code_generation = runner->space->code_generation;
@@ -219,6 +296,9 @@ const char *apex_guest_cpu_status_string(ApexGuestCpuStatus status) {
         case APEX_GUEST_CPU_ERR_UNSUPPORTED: return "unsupported AArch64 instruction";
         case APEX_GUEST_CPU_ERR_MEMORY: return "guest data memory access failed";
         case APEX_GUEST_CPU_ERR_INTERNAL: return "guest CPU execution failed";
+        case APEX_GUEST_CPU_ERR_CALLOUT: return "guest native callout failed";
+        case APEX_GUEST_CPU_ERR_CALLOUT_LIMIT: return "guest native callout limit reached";
+        case APEX_GUEST_CPU_ERR_CALLOUT_DUPLICATE: return "guest native callout address is already registered";
         default: return "unknown guest CPU status";
     }
 }
