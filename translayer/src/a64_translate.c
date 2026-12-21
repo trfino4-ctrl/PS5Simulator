@@ -415,12 +415,20 @@ A64Status a64_translate_block(const uint8_t *code, size_t code_size,
  return A64_OK;
 }
 
-static int memory_range(const A64Memory *m, uint64_t address, uint8_t width, size_t *offset) {
+static int memory_range(const A64Memory *m, uint64_t address,
+                         size_t size, int is_write, size_t *offset) {
  uint64_t delta;
- if (!m || !m->data || address<m->guest_base) return 0;
- delta=address-m->guest_base;
- if (delta>(uint64_t)m->size || (uint64_t)width>(uint64_t)m->size-delta) return 0;
- *offset=(size_t)delta; return 1;
+ if (!m || size == 0u) return 0;
+ if (m->data != NULL) {
+  if (address < m->guest_base) return 0;
+  delta = address - m->guest_base;
+  if (delta > (uint64_t)m->size ||
+      (uint64_t)size > (uint64_t)m->size - delta) return 0;
+  if (offset != NULL) *offset = (size_t)delta;
+  return 1;
+ }
+ return m->validate != NULL && m->read != NULL && m->write != NULL &&
+        m->validate(m->context, address, size, is_write);
 }
 static uint64_t read_memory_le(const uint8_t *p, uint8_t width) {
  uint64_t v=0; uint8_t i;
@@ -430,6 +438,30 @@ static uint64_t read_memory_le(const uint8_t *p, uint8_t width) {
 static void write_memory_le(uint8_t *p, uint8_t width, uint64_t value) {
  uint8_t i;
  for (i=0;i<width;++i) p[i]=(uint8_t)(value>>(8u*i));
+}
+static int memory_read_value(A64Memory *m, uint64_t address,
+                             uint8_t width, uint64_t *out_value) {
+ size_t offset = 0u;
+ if (out_value != NULL) *out_value = 0u;
+ if (!out_value || (width != 1u && width != 2u &&
+                    width != 4u && width != 8u) ||
+     !memory_range(m, address, width, 0, &offset)) return 0;
+ if (m->data != NULL) {
+  *out_value = read_memory_le(m->data + offset, width);
+  return 1;
+ }
+ return m->read(m->context, address, width, out_value);
+}
+static int memory_write_value(A64Memory *m, uint64_t address,
+                              uint8_t width, uint64_t value) {
+ size_t offset = 0u;
+ if ((width != 1u && width != 2u && width != 4u && width != 8u) ||
+     !memory_range(m, address, width, 1, &offset)) return 0;
+ if (m->data != NULL) {
+  write_memory_le(m->data + offset, width, value);
+  return 1;
+ }
+ return m->write(m->context, address, width, value);
 }
 
 static int add_signed_address(uint64_t base, uint64_t encoded_offset,
@@ -542,13 +574,11 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
            (op->opcode==A64_OP_ORR?(left|right):(left^right));
     write_gpr(state,op->rd,op->width,0,result); break;
    case A64_OP_LDR_LITERAL: {
-    size_t off;
     if ((op->width!=4 && op->width!=8) ||
         (op->shift_type!=0 && !(op->width==4 && op->shift_type==1)))
      return A64_ERR_INTERNAL;
-    if (!memory_range(memory,op->immediate,op->width,&off))
+    if (!memory_read_value(memory,op->immediate,op->width,&result))
      return A64_ERR_MEMORY;
-    result=read_memory_le(memory->data+off,op->width);
     if (op->shift_type==1)
      result=(uint64_t)(int64_t)(int32_t)(uint32_t)result;
     write_gpr(state,op->rd,
@@ -558,7 +588,6 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
    case A64_OP_LDR:
    case A64_OP_LDR_SIGNED:
    case A64_OP_STR: {
-    size_t off;
     uint64_t base=read_gpr(state,op->rn,64,1), address, writeback=0;
     if (op->shift_type==3) {
      uint64_t index;
@@ -583,23 +612,27 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
       writeback=address;
      }
     }
-    if (!memory_range(memory,address,op->width,&off)) return A64_ERR_MEMORY;
+    if (!memory_range(memory,address,op->width,
+                      op->opcode==A64_OP_STR,NULL)) return A64_ERR_MEMORY;
     if (op->opcode==A64_OP_LDR_SIGNED) {
      if ((op->width!=1 && op->width!=2 && op->width!=4) ||
          (op->result_width!=32 && op->result_width!=64) ||
          (op->width==4 && op->result_width==32))
       return A64_ERR_INTERNAL;
-     result=read_memory_le(memory->data+off,op->width);
+     if (!memory_read_value(memory,address,op->width,&result))
+      return A64_ERR_MEMORY;
      if (op->width==1) result=(uint64_t)(int64_t)(int8_t)result;
      else if (op->width==2) result=(uint64_t)(int64_t)(int16_t)result;
      else result=(uint64_t)(int64_t)(int32_t)result;
      write_gpr(state,op->rd,op->result_width,0,result);
     } else if (op->opcode==A64_OP_LDR) {
-     result=read_memory_le(memory->data+off,op->width);
+     if (!memory_read_value(memory,address,op->width,&result))
+      return A64_ERR_MEMORY;
      write_gpr(state,op->rd,op->width==8?64:32,0,result);
     } else {
      result=read_gpr(state,op->rd,op->width==8?64:32,0);
-     write_memory_le(memory->data+off,op->width,result);
+     if (!memory_write_value(memory,address,op->width,result))
+      return A64_ERR_MEMORY;
     }
     if (op->shift_type==1 || op->shift_type==2)
      write_gpr(state,op->rn,64,1,writeback);
@@ -610,7 +643,6 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     uint64_t base=read_gpr(state,op->rn,64,1), address, writeback;
     uint64_t first_value=0, second_value=0;
     int64_t displacement=(int64_t)op->immediate;
-    size_t off;
     if ((op->width!=4 && op->width!=8) || op->shift_type>2)
      return A64_ERR_INTERNAL;
     if (op->shift_type==2) {
@@ -634,18 +666,23 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
      }
      writeback=address;
     }
-    if (!memory_range(memory,address,(uint8_t)(op->width*2u),&off))
+    if (!memory_range(memory,address,(size_t)(op->width*2u),
+                      op->opcode==A64_OP_STP,NULL))
      return A64_ERR_MEMORY;
     if (op->opcode==A64_OP_LDP) {
-     first_value=read_memory_le(memory->data+off,op->width);
-     second_value=read_memory_le(memory->data+off+op->width,op->width);
+     if (!memory_read_value(memory,address,op->width,&first_value) ||
+         address > UINT64_MAX - op->width ||
+         !memory_read_value(memory,address+op->width,op->width,&second_value))
+      return A64_ERR_MEMORY;
      write_gpr(state,op->rd,op->width==8?64:32,0,first_value);
      write_gpr(state,op->rm,op->width==8?64:32,0,second_value);
     } else {
      first_value=read_gpr(state,op->rd,op->width==8?64:32,0);
      second_value=read_gpr(state,op->rm,op->width==8?64:32,0);
-     write_memory_le(memory->data+off,op->width,first_value);
-     write_memory_le(memory->data+off+op->width,op->width,second_value);
+     if (!memory_write_value(memory,address,op->width,first_value) ||
+         address > UINT64_MAX - op->width ||
+         !memory_write_value(memory,address+op->width,op->width,second_value))
+      return A64_ERR_MEMORY;
     }
     if (op->shift_type!=0)
      write_gpr(state,op->rn,64,1,writeback);
