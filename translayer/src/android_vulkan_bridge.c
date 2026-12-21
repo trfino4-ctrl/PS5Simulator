@@ -1613,6 +1613,7 @@ static ApexGuestCpuCalloutAction callout_cmd_draw(
         fn((VkCommandBuffer)(uintptr_t)cb_value,
            (uint32_t)st->x[1],(uint32_t)st->x[2],(uint32_t)st->x[3],
            (int32_t)st->x[4],(uint32_t)st->x[5]);
+        st->x[0]=0u;
     } else {
         PFN_vkCmdDraw fn=(PFN_vkCmdDraw)
             resolve_host_function(b,b->instance,"vkCmdDraw");
@@ -1620,6 +1621,7 @@ static ApexGuestCpuCalloutAction callout_cmd_draw(
         fn((VkCommandBuffer)(uintptr_t)cb_value,
            (uint32_t)st->x[1],(uint32_t)st->x[2],(uint32_t)st->x[3],
            (uint32_t)st->x[4]);
+        st->x[0]=0u;
     }
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
@@ -1643,6 +1645,7 @@ static ApexGuestCpuCalloutAction callout_cmd_dynamic_state(
                (size_t)count*sizeof(rects[0])))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
         fn(cmd,first,count,rects);
+        st->x[0]=0u;
     }else{
         VkViewport viewports[64];
         PFN_vkCmdSetViewport fn=(PFN_vkCmdSetViewport)
@@ -1651,6 +1654,7 @@ static ApexGuestCpuCalloutAction callout_cmd_dynamic_state(
                (size_t)count*sizeof(viewports[0])))
             return APEX_GUEST_CPU_CALLOUT_ERROR;
         fn(cmd,first,count,viewports);
+        st->x[0]=0u;
     }
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
@@ -1662,6 +1666,7 @@ static ApexGuestCpuCalloutAction callout_queue_submit(
     VkCommandBuffer host_commands[MAX_SUBMITS][MAX_COMMANDS_PER_SUBMIT];
     uint64_t queue_value=0u;
     uint32_t i,j,count=(uint32_t)st->x[1];
+    ApexAndroidVulkanHandle *queue_entry;
     VkResult result;
     PFN_vkQueueSubmit fn=(PFN_vkQueueSubmit)
         resolve_host_function(b,b->instance,"vkQueueSubmit");
@@ -1671,6 +1676,9 @@ static ApexGuestCpuCalloutAction callout_queue_submit(
                               st->x[0],&queue_value) ||
        !read_guest_bytes(sp,st->x[2],guest_infos,
                          (size_t)count*sizeof(guest_infos[0])))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    queue_entry=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_QUEUE,st->x[0]);
+    if(queue_entry==NULL || queue_entry->owner_guest_handle==0u)
         return APEX_GUEST_CPU_CALLOUT_ERROR;
     memset(host_infos,0,sizeof(host_infos));
     memset(host_commands,0,sizeof(host_commands));
@@ -1694,8 +1702,20 @@ static ApexGuestCpuCalloutAction callout_queue_submit(
                 return APEX_GUEST_CPU_CALLOUT_ERROR;
             for(j=0u;j<guest->commandBufferCount;++j){
                 uint64_t host_command=0u;
+                ApexAndroidVulkanHandle *command_entry;
+                ApexAndroidVulkanHandle *pool_entry;
                 if(!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,
                        guest_commands[j],&host_command))
+                    return APEX_GUEST_CPU_CALLOUT_ERROR;
+                command_entry=find_guest_handle(
+                    b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_BUFFER,guest_commands[j]);
+                if(command_entry==NULL)
+                    return APEX_GUEST_CPU_CALLOUT_ERROR;
+                pool_entry=find_guest_handle(
+                    b,APEX_ANDROID_VULKAN_HANDLE_COMMAND_POOL,
+                    command_entry->owner_guest_handle);
+                if(pool_entry==NULL ||
+                   pool_entry->owner_guest_handle!=queue_entry->owner_guest_handle)
                     return APEX_GUEST_CPU_CALLOUT_ERROR;
                 host_commands[i][j]=(VkCommandBuffer)(uintptr_t)host_command;
             }
