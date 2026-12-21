@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.10 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.7.11 foundation. The APK native-library dependency planner, multi-module ELF loader, sparse guest-memory mapping and bounded AArch64 CPU runner are present. This release adds an end-to-end loader-to-CPU test that maps a staged ARM64 ELF image into guest memory and executes a small guest function through the CPU runner/JIT. This validates the native execution plumbing only; Android application startup, complete Bionic/JNI ABI coverage, graphics/audio integration and full game compatibility are still not implemented.
 
 ## Architecture
 
@@ -16,6 +16,13 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.11
+
+- Added an end-to-end test that builds a two-library ARM64 ELF dependency set, resolves and stages its native images, maps PT_LOAD segments into sparse guest memory, then starts the guest CPU at a function address inside the loaded root image.
+- The guest function executes real AArch64 instructions through the bounded guest CPU dispatcher and JIT, returns through X30, and verifies the expected X0 result and halt address.
+- The native-loader host test now links the same guest CPU/JIT implementation used by the standalone CPU tests, so loader-to-memory-to-CPU integration is exercised in CI.
+- This is a controlled native-code execution fixture, not an Android app launch: NativeActivity startup, Bionic/JNI ABI trampolines, Android services, graphics/audio and complete title compatibility remain pending.
 
 ## Included in milestone 0.6.9
 
@@ -273,7 +280,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.7.10**
+Package version: **0.7.11**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -310,7 +317,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.7.6 | Map each loaded ELF PT_LOAD segment into sparse guest memory using its R/W/X flags; exercise translated LDR/STR on loaded images | Added |
 | 0.7.7 | Bounded AArch64 guest fetch/decode/execute loop, generation-aware block cache, JIT for register-only blocks and checked interpreter for memory blocks | Added for supported instruction subset |
 | 0.7.8 | Guest native-callout registry for BL/BLR/PLT targets, host callback dispatch, LR-based return and explicit callback failure | Added as a generic bridge |
-| 0.7.9 | Virtual SONAME providers and version-aware native symbol resolution to registered guest callout addresses; virtual providers satisfy DT_NEEDED checks | Added as linker infrastructure; Android system shims and automatic load-map provider integration remain pending |
+| 0.7.9 | Virtual SONAME providers and version-aware native symbol resolution to registered guest callout addresses; virtual providers satisfy DT_NEEDED checks | Added as linker infrastructure |
+| 0.7.10 | Multi-module ELF load-map, supported cross-module relocations, PT_LOAD guest mapping and bounded guest CPU dispatcher | Added for supported AArch64 subset |
+| 0.7.11 | End-to-end staged ELF → guest memory → AArch64 CPU/JIT execution test | Added; Android application bootstrap remains pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
