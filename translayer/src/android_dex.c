@@ -375,6 +375,9 @@ const char *apex_android_dex_status_string(ApexAndroidDexStatus s) {
         case APEX_ANDROID_DEX_ERR_CLASS_DATA:return "DEX class_data_item is malformed or out of bounds";
         case APEX_ANDROID_DEX_ERR_METHOD_NOT_FOUND:return "DEX method is not defined by its class data";
         case APEX_ANDROID_DEX_ERR_NO_CODE:return "DEX method has no executable code item";
+        case APEX_ANDROID_DEX_ERR_METHOD_AMBIGUOUS:return "DEX method name is overloaded; a prototype is required";
+        case APEX_ANDROID_DEX_ERR_CLASS_NOT_FOUND:return "DEX class descriptor is not defined";
+        case APEX_ANDROID_DEX_ERR_STRING_DATA:return "DEX modified UTF-8 string data is malformed";
         default:return "unknown DEX inspection status";
     }
 }

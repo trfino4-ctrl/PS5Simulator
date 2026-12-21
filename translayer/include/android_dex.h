@@ -26,7 +26,10 @@ typedef enum {
     APEX_ANDROID_DEX_ERR_METHOD_INDEX = -1713,
     APEX_ANDROID_DEX_ERR_CLASS_DATA = -1714,
     APEX_ANDROID_DEX_ERR_METHOD_NOT_FOUND = -1715,
-    APEX_ANDROID_DEX_ERR_NO_CODE = -1716
+    APEX_ANDROID_DEX_ERR_NO_CODE = -1716,
+    APEX_ANDROID_DEX_ERR_METHOD_AMBIGUOUS = -1717,
+    APEX_ANDROID_DEX_ERR_CLASS_NOT_FOUND = -1718,
+    APEX_ANDROID_DEX_ERR_STRING_DATA = -1719
 } ApexAndroidDexStatus;
 typedef struct {
     uint32_t version, file_size, header_size, map_offset;
@@ -51,6 +54,18 @@ typedef struct {
 ApexAndroidDexStatus apex_android_dex_inspect_header(
     const uint8_t *header, size_t header_size, uint64_t archive_file_size,
     ApexAndroidDexInfo *out_info);
+/* Resolve a DEX class descriptor (for example Lcom/example/Game;) to type_idx. */
+ApexAndroidDexStatus apex_android_dex_find_class_by_descriptor(
+    const uint8_t *dex_data, size_t dex_size, const char *descriptor,
+    uint32_t *out_class_idx);
+
+/* Resolve a unique method name in a class. Use UINT32_MAX for any prototype;
+ * overloaded names then return APEX_ANDROID_DEX_ERR_METHOD_AMBIGUOUS. */
+ApexAndroidDexStatus apex_android_dex_find_method_by_name(
+    const uint8_t *dex_data, size_t dex_size, uint32_t class_idx,
+    const char *method_name, uint32_t prototype_idx,
+    ApexAndroidDexMethodInfo *out_info);
+
 /* Resolve a method_id through its owning class_data_item to code_off. */
 ApexAndroidDexStatus apex_android_dex_find_method_by_index(
     const uint8_t *dex_data, size_t dex_size, uint32_t method_idx,

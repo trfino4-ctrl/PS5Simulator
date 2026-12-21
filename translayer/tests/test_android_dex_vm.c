@@ -306,6 +306,41 @@ static void test_method_resolver_rejects_bad_indices_and_class_data(void) {
         APEX_ANDROID_DEX_ERR_CLASS_DATA);
 }
 
+
+static void test_dex_class_and_method_name_lookup(void) {
+    uint8_t dex[272];
+    uint32_t class_idx = UINT32_MAX;
+    ApexAndroidDexMethodInfo method;
+    build_method_dex(dex);
+
+    assert(apex_android_dex_find_class_by_descriptor(
+        dex, sizeof(dex), "Lcom/example/Test;", &class_idx) ==
+        APEX_ANDROID_DEX_OK);
+    assert(class_idx == 0u);
+    assert(apex_android_dex_find_method_by_name(
+        dex, sizeof(dex), class_idx, "run", UINT32_MAX, &method) ==
+        APEX_ANDROID_DEX_OK);
+    assert(method.method_idx == 0u && method.code_offset == 236u);
+
+    assert(apex_android_dex_find_class_by_descriptor(
+        dex, sizeof(dex), "Lcom/example/Missing;", &class_idx) ==
+        APEX_ANDROID_DEX_ERR_CLASS_NOT_FOUND);
+    assert(apex_android_dex_find_method_by_name(
+        dex, sizeof(dex), 0u, "missing", UINT32_MAX, &method) ==
+        APEX_ANDROID_DEX_ERR_METHOD_NOT_FOUND);
+}
+
+static void test_dex_mutf8_malformed_data_fails_closed(void) {
+    uint8_t dex[272];
+    uint32_t class_idx = UINT32_MAX;
+    build_method_dex(dex);
+    dex[209u] = 0xc2u; /* truncated modified UTF-8 sequence */
+    dex[210u] = 0u;
+    assert(apex_android_dex_find_class_by_descriptor(
+        dex, sizeof(dex), "Lcom/example/Test;", &class_idx) ==
+        APEX_ANDROID_DEX_ERR_STRING_DATA);
+}
+
 int main(void) {
     test_const_arithmetic_return();
     test_move_formats_and_const16();
@@ -318,6 +353,8 @@ int main(void) {
     test_code_item_rejects_bad_ranges_and_handlers();
     test_method_id_resolves_code_item_and_executes();
     test_method_resolver_rejects_bad_indices_and_class_data();
+    test_dex_class_and_method_name_lookup();
+    test_dex_mutf8_malformed_data_fails_closed();
     puts("DEX integer interpreter subset and safety bounds: PASS");
     return 0;
 }
