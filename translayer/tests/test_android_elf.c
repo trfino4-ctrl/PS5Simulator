@@ -111,12 +111,12 @@ static void make_tls_fixture(uint8_t file[FIXTURE_SIZE]) {
     ph = file + 64u + 2u * 56u;
     put32(ph, 7u);             /* PT_TLS */
     put32(ph + 4u, 4u);        /* PF_R */
-    put64(ph + 8u, 0x120u);
-    put64(ph + 16u, 0x120u);
+    put64(ph + 8u, 0x124u);
+    put64(ph + 16u, 0x124u);
     put64(ph + 32u, 8u);
     put64(ph + 40u, 24u);
     put64(ph + 48u, 8u);
-    for (i = 0u; i < 8u; ++i) file[0x120u + i] = (uint8_t)(0xa0u + i);
+    for (i = 0u; i < 8u; ++i) file[0x124u + i] = (uint8_t)(0xa0u + i);
 }
 
 static void test_tls_metadata_and_template(void) {
@@ -129,10 +129,18 @@ static void test_tls_metadata_and_template(void) {
     make_tls_fixture(file);
     CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
           "valid PT_TLS metadata is accepted");
-    CHECK(info.has_tls && info.tls_vaddr == 0x120u &&
+    CHECK(info.has_tls && info.tls_vaddr == 0x124u &&
           info.tls_file_size == 8u && info.tls_memory_size == 24u &&
-          info.tls_alignment == 8u,
-          "PT_TLS template bounds and effective alignment are retained");
+          info.tls_alignment == 8u && info.tls_alignment_skew == 4u,
+          "PT_TLS bounds, effective alignment and nonzero alignment skew are retained");
+
+    make_tls_fixture(file);
+    put64(file + 64u + 2u * 56u + 48u, 0u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK &&
+          info.tls_alignment == 1u && info.tls_alignment_skew == 0u,
+          "zero PT_TLS alignment is normalized to one with zero skew");
+
+    make_tls_fixture(file);
     CHECK(apex_elf_load_image(file, sizeof(file), UINT64_C(0x100000),
           image, sizeof(image), &info) == APEX_ELF_OK,
           "ELF containing PT_TLS is staged");

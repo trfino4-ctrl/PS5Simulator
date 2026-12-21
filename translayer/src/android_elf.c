@@ -370,6 +370,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     uint64_t init_vaddr = 0, init_array_vaddr = 0, init_array_size = 0;
     uint64_t tls_offset = 0, tls_vaddr = 0, tls_file_size = 0;
     uint64_t tls_memory_size = 0, tls_alignment = 1;
+    uint64_t tls_alignment_skew = 0;
     uint64_t strtab=0,strsz=0,symtab=0,syment=0,hash=0,gnu_hash=0;
     uint64_t versym=0,verneed=0,verneednum=0,verdef=0,verdefnum=0;
     uint64_t soname_index=UINT64_MAX,needed_indices[APEX_ELF_MAX_NEEDED];
@@ -477,6 +478,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
             tls_file_size = p_filesz;
             tls_memory_size = p_memsz;
             tls_alignment = p_align > 1u ? p_align : 1u;
+            tls_alignment_skew = p_vaddr % tls_alignment;
         }
     }
 
@@ -522,6 +524,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
         info.tls_file_size = tls_file_size;
         info.tls_memory_size = tls_memory_size;
         info.tls_alignment = tls_alignment;
+        info.tls_alignment_skew = tls_alignment_skew;
     }
 
     if (info.has_dynamic) {

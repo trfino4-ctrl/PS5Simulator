@@ -54,6 +54,7 @@ typedef struct {
     uint64_t tls_file_size;
     uint64_t tls_memory_size;
     uint64_t tls_alignment; /* PT_TLS p_align; 0/1 is normalized to 1. */
+    uint64_t tls_alignment_skew; /* PT_TLS p_vaddr modulo effective alignment. */
     uint64_t rela_vaddr;
     uint64_t rela_size;
     uint64_t rela_entry_size;
