@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.12
+VERSION     := 0.7.13
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -183,8 +183,8 @@ sce_sys/icon0.png: package-assets/icon0.png
 	mkdir -p sce_sys
 	cp $< $@
 
-pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png
-	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png"
+pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb
+	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BINDIR)/PkgTool.Core pkg_build $< .
@@ -192,4 +192,4 @@ $(CONTENT_ID).pkg: pkg.gp4
 pkg: $(CONTENT_ID).pkg
 
 clean:
-	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_sys/param.sfo sce_sys/icon0.png $(CONTENT_ID).pkg
+	rm -rf $(INTDIR) eboot.bin pkg.gp4 sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.spv assets/shaders/triangle.frag.spv assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(CONTENT_ID).pkg
