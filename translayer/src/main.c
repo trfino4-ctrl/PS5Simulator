@@ -109,6 +109,11 @@ typedef struct {
     uint32_t fps_window_frames;
     uint64_t fps_window_start_us;
     int fps_value;
+    int settings_tab;
+    int settings_selected_action;
+    int settings_selected_button;
+    uint8_t custom_button_map[12];
+    uint8_t controls_saved;
 } AppState;
 
 static const Color C_BG       = {  8,  12,  20};
@@ -850,42 +855,109 @@ static void draw_analyzer(const AppState *app) {
     }
 }
 
-static void draw_settings(int controller_connected) {
-    draw_text("SETTINGS", 376, 154, 3, C_WHITE);
-    draw_text("PERSONALIZE YOUR APEX EXPERIENCE", 378, 200, 2, C_MUTED);
-
-    draw_card(376, 246, 710, 330, C_PANEL, C_ACCENT);
-    draw_text("CONTROLLER", 412, 284, 2, C_WHITE);
-    draw_text(controller_connected ? "DUALSHOCK 4 CONNECTED" : "WAITING FOR CONTROLLER",
-              412, 346, 2, controller_connected ? C_GREEN : C_YELLOW);
-    draw_text("D-PAD LEFT / RIGHT  CHANGE PAGE", 412, 414, 1, C_MUTED);
-    draw_text("D-PAD UP / DOWN     SELECT GAME", 412, 456, 1, C_MUTED);
-    draw_text("X  OPEN / CONFIRM     O  BACK", 412, 498, 1, C_ACCENT);
-    draw_text("TRIANGLE  RESCAN APK FOLDER", 412, 540, 1, C_MUTED);
-
-    draw_card(1110, 246, 746, 330, C_PANEL, C_PURPLE);
-    draw_text("GAME STORAGE", 1146, 284, 2, C_WHITE);
-    draw_text("/DATA/APKS", 1146, 350, 3, C_ACCENT);
-    draw_text("APK / XAPK FILES ARE SCANNED AUTOMATICALLY.", 1146, 412, 1, C_MUTED);
-    draw_text("PHONE FTP TRANSFERS AND BROWSER DOWNLOADS", 1146, 456, 1, C_MUTED);
-    draw_text("USE THIS SAME FOLDER.", 1146, 488, 1, C_MUTED);
-    draw_text("AUTO REFRESH: ABOUT 3 SECONDS", 1146, 540, 1, C_GREEN);
-
-    draw_card(376, 612, 710, 330, C_PANEL, C_YELLOW);
-    draw_text("APPEARANCE", 412, 650, 2, C_WHITE);
-    draw_text("DARK APEX THEME", 412, 718, 2, C_ACCENT);
-    draw_text("PURPLE + BLUE ACCENT COLORS", 412, 766, 1, C_MUTED);
-    draw_text("GAME ART COMES FROM THE APK ICON", 412, 822, 1, C_WHITE);
-    draw_text("NO RANDOM GAME COVER IMAGES", 412, 864, 1, C_MUTED);
-
-    draw_card(1110, 612, 746, 330, C_PANEL, C_RED);
-    draw_text("COMPATIBILITY STATUS", 1146, 650, 2, C_WHITE);
-    draw_text("AARCH64 TRANSLATOR: AVAILABLE", 1146, 718, 1, C_GREEN);
-    draw_text("APK SCANNER: AVAILABLE", 1146, 766, 1, C_GREEN);
-    draw_text("ANDROID APP EXECUTION: INCOMPLETE", 1146, 814, 1, C_YELLOW);
-    draw_text("GPU API TRANSLATION: IN DEVELOPMENT", 1146, 862, 1, C_YELLOW);
+static const char *CONTROL_ACTIONS[12] = {
+    "JUMP", "INTERACT", "ATTACK", "AIM", "SPRINT", "CROUCH",
+    "RELOAD", "SWITCH WEAPON", "WEAPON WHEEL", "LOCK ON", "PAUSE", "MAP / DPAD"
+};
+static const char *CONTROL_BUTTONS[15] = {
+    "X", "CIRCLE", "SQUARE", "TRIANGLE", "L1", "R1", "L2", "R2",
+    "L3", "R3", "DPAD UP", "DPAD DOWN", "DPAD LEFT", "DPAD RIGHT", "OPTIONS"
+};
+static const uint32_t CONTROL_BUTTON_MASKS[15] = {
+    ORBIS_PAD_BUTTON_CROSS, ORBIS_PAD_BUTTON_CIRCLE,
+    ORBIS_PAD_BUTTON_SQUARE, ORBIS_PAD_BUTTON_TRIANGLE,
+    ORBIS_PAD_BUTTON_L1, ORBIS_PAD_BUTTON_R1,
+    ORBIS_PAD_BUTTON_L2, ORBIS_PAD_BUTTON_R2,
+    ORBIS_PAD_BUTTON_L3, ORBIS_PAD_BUTTON_R3,
+    ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN,
+    ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_RIGHT, ORBIS_PAD_BUTTON_OPTIONS
+};
+static void save_control_assignments(AppState *app) {
+    char path[MAX_PATH_LEN];
+    FILE *f;
+    if (!app) return;
+    (void)mkdir("/data/apex", 0777);
+    if (app->selected_package >= 0 && app->selected_package < app->package_count) {
+        char safe_name[96];
+        size_t n = 0;
+        const char *src = app->packages[app->selected_package].name;
+        while (*src && n + 1 < sizeof(safe_name)) {
+            char ch = *src++;
+            if (ch == '.') break;
+            safe_name[n++] = (isalnum((unsigned char)ch) || ch == '_' || ch == '-') ? ch : '_';
+        }
+        safe_name[n] = '\\0';
+        snprintf(path, sizeof(path), "/data/apex/controls_%s.cfg", safe_name[0] ? safe_name : "default");
+    } else {
+        snprintf(path, sizeof(path), "/data/apex/controls_default.cfg");
+    }
+    f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "APEX_CONTROLS_V1\\n");
+    for (int i = 0; i < 12; ++i)
+        fprintf(f, "%d=%u\\n", i, (unsigned)app->custom_button_map[i]);
+    fclose(f);
+    app->controls_saved = 1;
 }
-
+static void draw_settings(const AppState *app, int controller_connected) {
+    draw_text("SETTINGS", 376, 132, 3, C_WHITE);
+    draw_text("DUALSHOCK 4 CONFIGURATION", 378, 178, 1, C_MUTED);
+    const char *tabs[3] = {"BUTTON MAPPING", "STICKS", "PROFILES"};
+    for (int i = 0; i < 3; ++i) {
+        int x = 376 + i * 300;
+        draw_card(x, 210, 280, 54, C_PANEL2, app->settings_tab == i ? C_ACCENT : C_BORDER);
+        draw_text(tabs[i], x + 20, 230, 1, app->settings_tab == i ? C_ACCENT : C_MUTED);
+    }
+    draw_card(376, 286, 790, 650, C_PANEL, C_PURPLE);
+    draw_card(1190, 286, 666, 650, C_PANEL, C_ACCENT);
+    if (app->settings_tab == 0) {
+        draw_text("ACTION", 410, 318, 1, C_MUTED);
+        draw_text("ASSIGNED DS4 BUTTON", 790, 318, 1, C_MUTED);
+        for (int i = 0; i < 12; ++i) {
+            int y = 354 + i * 43;
+            Color row = i == app->settings_selected_action ? C_PANEL2 : C_PANEL;
+            fill_rect(400, y - 8, 740, 36, row);
+            if (i == app->settings_selected_action) fill_rect(400, y - 8, 4, 36, C_ACCENT);
+            draw_text(CONTROL_ACTIONS[i], 420, y, 1, i == app->settings_selected_action ? C_WHITE : C_MUTED);
+            unsigned b = app->custom_button_map[i] < 15 ? app->custom_button_map[i] : 0;
+            draw_text(CONTROL_BUTTONS[b], 820, y, 1, i == app->settings_selected_action ? C_ACCENT : C_WHITE);
+        }
+        draw_text("UP / DOWN: CHOOSE ACTION", 1224, 330, 1, C_MUTED);
+        draw_text("LEFT / RIGHT: CHOOSE BUTTON", 1224, 370, 1, C_MUTED);
+        draw_text("PRESS X: ASSIGN SELECTED BUTTON", 1224, 410, 1, C_ACCENT);
+        draw_text("DUALSHOCK 4", 1370, 478, 2, C_WHITE);
+        /* Simple controller silhouette with individually labelled face buttons. */
+        fill_rect(1300, 550, 440, 190, C_PANEL2);
+        fill_rect(1270, 590, 150, 150, C_PANEL2);
+        fill_rect(1620, 590, 150, 150, C_PANEL2);
+        draw_text("L1", 1320, 526, 1, C_ACCENT);
+        draw_text("R1", 1660, 526, 1, C_ACCENT);
+        draw_text("SQUARE", 1450, 580, 1, C_MUTED);
+        draw_text("TRIANGLE", 1450, 610, 1, C_MUTED);
+        draw_text("CIRCLE", 1450, 640, 1, C_MUTED);
+        draw_text("X", 1450, 670, 1, C_ACCENT);
+        draw_text("DPAD", 1320, 780, 1, C_WHITE);
+        draw_text("L3 / R3", 1510, 780, 1, C_WHITE);
+        draw_text(controller_connected ? "CONTROLLER CONNECTED" : "CONTROLLER DISCONNECTED",
+                  1224, 840, 1, controller_connected ? C_GREEN : C_YELLOW);
+        draw_text(app->controls_saved ? "PROFILE SAVED FOR SELECTED GAME" : "UNSAVED CHANGES",
+                  1224, 876, 1, app->controls_saved ? C_GREEN : C_YELLOW);
+        draw_text("SAVE: PRESS OPTIONS", 1224, 910, 1, C_ACCENT);
+    } else if (app->settings_tab == 1) {
+        draw_text("STICK SETTINGS", 410, 330, 2, C_WHITE);
+        draw_text("LEFT STICK: MOVEMENT", 410, 410, 1, C_ACCENT);
+        draw_text("RIGHT STICK: CAMERA / LOOK", 410, 460, 1, C_ACCENT);
+        draw_text("DEADZONE AND SENSITIVITY CONTROLS", 410, 540, 1, C_MUTED);
+        draw_text("COMING WITH INPUT CALIBRATION", 410, 590, 1, C_YELLOW);
+    } else {
+        draw_text("PER-GAME CONTROL PROFILES", 410, 330, 2, C_WHITE);
+        draw_text("SELECT A GAME IN THE LIBRARY FIRST.", 410, 410, 1, C_ACCENT);
+        draw_text("SAVE CREATES A SEPARATE PROFILE FILE.", 410, 460, 1, C_MUTED);
+        draw_text("/DATA/APEX/CONTROLS_GAME.CFG", 410, 520, 1, C_MUTED);
+    }
+    draw_text("L1 / R1: SETTINGS TABS", 410, 972, 1, C_MUTED);
+    draw_text("X: SELECT     OPTIONS: SAVE     CIRCLE: BACK", 1040, 972, 1, C_ACCENT);
+}
 static void run_jit_self_test(AppState *app) {
     A64Block block;
     A64CpuState cpu;
@@ -1155,7 +1227,7 @@ static void render(const AppState *app, int controller_connected) {
     if (app->page == 0) draw_overview(app, controller_connected);
     else if (app->page == 1) draw_library(app);
     else if (app->page == 2) draw_analyzer(app);
-    else if (app->page == 3) draw_settings(controller_connected);
+    else if (app->page == 3) draw_settings(app, controller_connected);
     else if (app->page == 4) draw_cpu_lab(app);
     else if (app->page == 5) draw_gpu_lab(app);
     else draw_browser(app);
