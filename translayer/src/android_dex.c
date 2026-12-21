@@ -1,6 +1,7 @@
 #include "android_dex.h"
 #include "android_zip.h"
 #include <string.h>
+#include <stdlib.h>
 #define DEX_ENDIAN_CONSTANT UINT32_C(0x12345678)
 #define DEX_ADLER_MODULUS UINT32_C(65521)
 #define DEX_ADLER_BLOCK 5552u
