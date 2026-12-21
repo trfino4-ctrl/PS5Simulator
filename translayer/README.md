@@ -458,6 +458,10 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/Makefile — OpenOrbis package rules and host test targets.
 
 
+## Upstream integration
+
+The candidate ART and Vulkan backends, pinned source revisions, license checks and PS4-specific porting gates are documented in [UPSTREAM_INTEGRATION.md](UPSTREAM_INTEGRATION.md). These are evaluated candidates, not yet linked runtime components.
+
 ## Third-party code
 
 OpenGNM is included as a pinned MIT-licensed Git submodule; its upstream license remains in `graphics/opengnm/LICENSE`.

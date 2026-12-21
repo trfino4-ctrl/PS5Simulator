@@ -8,6 +8,12 @@ on:
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"
+  pull_request:
+    branches:
+      - translayer-foundation
+    paths:
+      - "translayer/**"
+      - ".github/workflows/translayer-build.yml"
 
 permissions:
   contents: read
