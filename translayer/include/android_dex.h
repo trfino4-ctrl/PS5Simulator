@@ -22,7 +22,11 @@ typedef enum {
     APEX_ANDROID_DEX_ERR_RANGE = -1709,
     APEX_ANDROID_DEX_ERR_CHECKSUM = -1710,
     APEX_ANDROID_DEX_ERR_LIMIT = -1711,
-    APEX_ANDROID_DEX_ERR_MAP = -1712
+    APEX_ANDROID_DEX_ERR_MAP = -1712,
+    APEX_ANDROID_DEX_ERR_METHOD_INDEX = -1713,
+    APEX_ANDROID_DEX_ERR_CLASS_DATA = -1714,
+    APEX_ANDROID_DEX_ERR_METHOD_NOT_FOUND = -1715,
+    APEX_ANDROID_DEX_ERR_NO_CODE = -1716
 } ApexAndroidDexStatus;
 typedef struct {
     uint32_t version, file_size, header_size, map_offset;
@@ -31,6 +35,15 @@ typedef struct {
     uint32_t data_size, data_offset;
 } ApexAndroidDexInfo;
 typedef struct {
+    uint32_t method_idx;
+    uint32_t class_idx;
+    uint32_t proto_idx;
+    uint32_t name_idx;
+    uint32_t access_flags;
+    uint32_t code_offset;
+    uint8_t is_direct; /* 1: direct method; 0: virtual method */
+} ApexAndroidDexMethodInfo;
+typedef struct {
     uint32_t dex_file_count, validated_file_count, first_version;
     uint64_t total_uncompressed_bytes;
     ApexAndroidDexStatus status;
@@ -38,6 +51,10 @@ typedef struct {
 ApexAndroidDexStatus apex_android_dex_inspect_header(
     const uint8_t *header, size_t header_size, uint64_t archive_file_size,
     ApexAndroidDexInfo *out_info);
+/* Resolve a method_id through its owning class_data_item to code_off. */
+ApexAndroidDexStatus apex_android_dex_find_method_by_index(
+    const uint8_t *dex_data, size_t dex_size, uint32_t method_idx,
+    ApexAndroidDexMethodInfo *out_info);
 ApexAndroidDexStatus apex_android_dex_inspect_apk(
     const char *apk_path, ApexAndroidDexArchiveInfo *out_info);
 const char *apex_android_dex_status_string(ApexAndroidDexStatus status);

@@ -371,6 +371,10 @@ const char *apex_android_dex_status_string(ApexAndroidDexStatus s) {
         case APEX_ANDROID_DEX_ERR_CHECKSUM:return "DEX Adler-32 checksum mismatch";
         case APEX_ANDROID_DEX_ERR_LIMIT:return "DEX file count or total size limit exceeded";
         case APEX_ANDROID_DEX_ERR_MAP:return "DEX map list is malformed or inconsistent with its header";
+        case APEX_ANDROID_DEX_ERR_METHOD_INDEX:return "DEX method index is out of range";
+        case APEX_ANDROID_DEX_ERR_CLASS_DATA:return "DEX class_data_item is malformed or out of bounds";
+        case APEX_ANDROID_DEX_ERR_METHOD_NOT_FOUND:return "DEX method is not defined by its class data";
+        case APEX_ANDROID_DEX_ERR_NO_CODE:return "DEX method has no executable code item";
         default:return "unknown DEX inspection status";
     }
 }

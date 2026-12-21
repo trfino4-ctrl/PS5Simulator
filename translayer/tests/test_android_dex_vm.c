@@ -204,6 +204,106 @@ static void test_code_item_rejects_bad_ranges_and_handlers(void) {
         16u, &result) == APEX_ANDROID_DEX_VM_ERR_TRY_CATCH);
 }
 
+
+static void build_method_dex(uint8_t dex[272]) {
+    const char descriptor[] = "Lcom/example/Test;";
+    const char method_name[] = "run";
+    size_t i;
+    memset(dex, 0, 272u);
+    memcpy(dex, "dex\n035\0", 8u);
+    put32(dex + 32u, 272u); /* file_size */
+    put32(dex + 36u, 112u); /* header_size */
+    put32(dex + 40u, UINT32_C(0x12345678)); /* endian_tag */
+    put32(dex + 52u, 176u); /* map_off */
+
+    put32(dex + 56u, 2u); put32(dex + 60u, 112u); /* string_ids */
+    put32(dex + 64u, 1u); put32(dex + 68u, 120u); /* type_ids */
+    put32(dex + 72u, 1u); put32(dex + 76u, 124u); /* proto_ids */
+    put32(dex + 80u, 0u); put32(dex + 84u, 0u);   /* field_ids */
+    put32(dex + 88u, 1u); put32(dex + 92u, 136u); /* method_ids */
+    put32(dex + 96u, 1u); put32(dex + 100u, 144u); /* class_defs */
+    put32(dex + 104u, 96u); put32(dex + 108u, 176u); /* data */
+
+    put32(dex + 112u, 208u); /* string_id[0] -> class descriptor */
+    put32(dex + 116u, 228u); /* string_id[1] -> method name */
+    put32(dex + 120u, 0u);   /* type_id[0].descriptor_idx */
+    put32(dex + 124u, 0u);   /* proto shorty_idx */
+    put32(dex + 128u, 0u);   /* proto return_type_idx */
+    put32(dex + 132u, 0u);   /* proto parameters_off */
+    put16(dex + 136u, 0u);   /* method class_idx */
+    put16(dex + 138u, 0u);   /* method proto_idx */
+    put32(dex + 140u, 1u);   /* method name_idx */
+
+    put32(dex + 144u, 0u); /* class_idx */
+    put32(dex + 148u, 1u); /* access_flags */
+    put32(dex + 152u, UINT32_MAX); /* superclass_idx */
+    put32(dex + 156u, 0u); /* interfaces_off */
+    put32(dex + 160u, UINT32_MAX); /* source_file_idx */
+    put32(dex + 164u, 0u); /* annotations_off */
+    put32(dex + 168u, 196u); /* class_data_off */
+    put32(dex + 172u, 0u); /* static_values_off */
+
+    put32(dex + 176u, 1u); /* map_list size */
+    put16(dex + 180u, UINT16_C(0x1000)); /* map type */
+    put16(dex + 182u, 0u);
+    put32(dex + 184u, 1u);
+    put32(dex + 188u, 176u);
+    /* class_data_item: 0 static, 0 instance, 1 direct, 0 virtual. */
+    dex[196u] = 0u; dex[197u] = 0u;
+    dex[198u] = 1u; dex[199u] = 0u;
+    dex[200u] = 0u; /* method_idx_diff = 0 */
+    dex[201u] = 1u; /* public */
+    dex[202u] = 0xecu; dex[203u] = 0x01u; /* code_off = 236 */
+
+    dex[208u] = (uint8_t)(sizeof(descriptor) - 1u);
+    for (i = 0u; i < sizeof(descriptor) - 1u; ++i)
+        dex[209u + i] = (uint8_t)descriptor[i];
+    dex[209u + sizeof(descriptor) - 1u] = 0u;
+    dex[228u] = (uint8_t)(sizeof(method_name) - 1u);
+    memcpy(dex + 229u, method_name, sizeof(method_name));
+
+    put16(dex + 236u, 1u);  /* registers_size */
+    put16(dex + 238u, 0u);  /* ins_size */
+    put16(dex + 240u, 0u);  /* outs_size */
+    put16(dex + 242u, 0u);  /* tries_size */
+    put32(dex + 244u, 0u);  /* debug_info_off */
+    put32(dex + 248u, 2u);  /* insns_size */
+    put16(dex + 252u, UINT16_C(0x7012)); /* const/4 v0, #7 */
+    put16(dex + 254u, UINT16_C(0x000f)); /* return v0 */
+}
+
+static void test_method_id_resolves_code_item_and_executes(void) {
+    uint8_t dex[272];
+    uint32_t registers[1] = {0u};
+    ApexAndroidDexMethodInfo method;
+    ApexAndroidDexVmResult result;
+    build_method_dex(dex);
+
+    assert(apex_android_dex_find_method_by_index(
+        dex, sizeof(dex), 0u, &method) == APEX_ANDROID_DEX_OK);
+    assert(method.method_idx == 0u && method.class_idx == 0u);
+    assert(method.proto_idx == 0u && method.name_idx == 1u);
+    assert(method.access_flags == 1u && method.is_direct == 1u);
+    assert(method.code_offset == 236u);
+    assert(apex_android_dex_vm_execute_code_item(
+        dex, sizeof(dex), method.code_offset, registers, 1u, 16u,
+        &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == 7u);
+}
+
+static void test_method_resolver_rejects_bad_indices_and_class_data(void) {
+    uint8_t dex[272];
+    ApexAndroidDexMethodInfo method;
+    build_method_dex(dex);
+    assert(apex_android_dex_find_method_by_index(
+        dex, sizeof(dex), 1u, &method) ==
+        APEX_ANDROID_DEX_ERR_METHOD_INDEX);
+    put32(dex + 168u, 271u); /* class_data_off points into truncated tail */
+    assert(apex_android_dex_find_method_by_index(
+        dex, sizeof(dex), 0u, &method) ==
+        APEX_ANDROID_DEX_ERR_CLASS_DATA);
+}
+
 int main(void) {
     test_const_arithmetic_return();
     test_move_formats_and_const16();
@@ -214,6 +314,8 @@ int main(void) {
     test_void_return_and_no_return();
     test_real_code_item_decode_and_execute();
     test_code_item_rejects_bad_ranges_and_handlers();
+    test_method_id_resolves_code_item_and_executes();
+    test_method_resolver_rejects_bad_indices_and_class_data();
     puts("DEX integer interpreter subset and safety bounds: PASS");
     return 0;
 }
