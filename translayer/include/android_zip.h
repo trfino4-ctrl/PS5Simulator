@@ -21,9 +21,14 @@ typedef struct {
     uint16_t compression_method, general_purpose_flags;
     uint32_t crc32;
     uint64_t compressed_size, uncompressed_size;
+    uint8_t is_directory;
 } ApexZipEntryInfo;
 ApexZipStatus apex_zip_archive_open(const char *path, ApexZipArchive **out_archive);
 void apex_zip_archive_close(ApexZipArchive *archive);
+ApexZipStatus apex_zip_archive_entry_count(ApexZipArchive *archive,
+    uint32_t *out_count);
+ApexZipStatus apex_zip_archive_entry_info(ApexZipArchive *archive,
+    uint32_t index, ApexZipEntryInfo *out_info);
 ApexZipStatus apex_zip_entry_open(ApexZipArchive *archive, const char *entry_name,
     ApexZipReader **out_reader, ApexZipEntryInfo *out_info);
 ApexZipStatus apex_zip_reader_read(ApexZipReader *reader, void *buffer,
