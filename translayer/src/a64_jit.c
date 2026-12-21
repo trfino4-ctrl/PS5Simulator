@@ -271,6 +271,28 @@ static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
 
 static void emit_condition_boolean(CodeWriter *w, uint8_t condition);
 
+static void emit_adc_sbc(CodeWriter *w, const A64IROp *op) {
+    int subtract = op->opcode == A64_OP_SBC || op->opcode == A64_OP_SBCS;
+    int set_flags = op->opcode == A64_OP_ADCS || op->opcode == A64_OP_SBCS;
+
+    emit_guest_read(w, op->rn, op->width, 0, X_RAX);
+    emit_guest_read(w, op->rm, op->width, 0, X_RCX);
+    emit_mov_reg_mem(w, X_RDX, X_RDI, state_nzcv_offset(), 0);
+    emit_u8(w, 0xc1); emit_u8(w, 0xea); emit_u8(w, 29); /* SHR EDX,29 */
+    emit_u8(w, 0x83); emit_u8(w, 0xe2); emit_u8(w, 1);  /* AND EDX,1 */
+    if (subtract) {
+        emit_u8(w, 0x83); emit_u8(w, 0xf2); emit_u8(w, 1); /* XOR EDX,1 */
+    }
+    emit_u8(w, 0x0f); emit_u8(w, 0xba); emit_u8(w, 0xe2); emit_u8(w, 0); /* BT EDX,0 -> CF */
+
+    if (op->width == 64) emit_u8(w, 0x48);
+    emit_u8(w, subtract ? 0x19 : 0x11);
+    emit_u8(w, 0xc8); /* SBB/ADC RAX/EAX,RCX/ECX */
+
+    emit_guest_write_rax(w, op->rd, 0);
+    if (set_flags) emit_store_nzcv_from_host_flags(w, subtract);
+}
+
 static void emit_csel(CodeWriter *w, const A64IROp *op) {
     int width64 = op->width == 64;
 
@@ -839,6 +861,15 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_add_sub_reg(w, op);
+                break;
+            case A64_OP_ADC:
+            case A64_OP_SBC:
+            case A64_OP_ADCS:
+            case A64_OP_SBCS:
+                if (op->width != 32 && op->width != 64)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_adc_sbc(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
                 break;
             case A64_OP_CSEL:
                 if ((op->width != 32 && op->width != 64) ||

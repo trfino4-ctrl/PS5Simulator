@@ -22,6 +22,28 @@ static void update_nzcv(A64CpuState *state, uint64_t left, uint64_t right,
   flags|=UINT32_C(1)<<28;
  state->nzcv=flags;
 }
+static void update_carry_arithmetic_nzcv(
+    A64CpuState *state, uint64_t left, uint64_t right,
+    uint64_t result, uint8_t width, int subtract, uint32_t carry_in
+) {
+ uint64_t mask=width_mask(width), sign=UINT64_C(1)<<(width-1u);
+ uint32_t flags=0;
+ left&=mask; right&=mask; result&=mask;
+ if (result&sign) flags|=UINT32_C(1)<<31;
+ if (result==0) flags|=UINT32_C(1)<<30;
+ if (subtract) {
+  /* A64 C means no borrow. Borrow-in is (1-C). */
+  if (carry_in ? left>=right : left>right) flags|=UINT32_C(1)<<29;
+  if (((left^right)&(left^result)&sign)!=0) flags|=UINT32_C(1)<<28;
+ } else {
+  if (left>mask-right || (carry_in && left==mask-right))
+   flags|=UINT32_C(1)<<29;
+  if (((~(left^right))&(left^result)&sign)!=0)
+   flags|=UINT32_C(1)<<28;
+ }
+ state->nzcv=flags;
+}
+
 static void update_nz_only(A64CpuState *state, uint64_t result, uint8_t width) {
  uint64_t masked=result&width_mask(width);
  uint32_t flags=0;
@@ -140,6 +162,19 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
                     (subtract?A64_OP_SUB_IMM:A64_OP_ADD_IMM);
   op->width=sf?64:32; op->rd=(uint8_t)(insn&31u);
   op->rn=(uint8_t)((insn>>5)&31u); op->immediate=imm;
+  return A64_OK;
+ }
+
+ /* ADC/ADCS/SBC/SBCS use C as carry-in (or NOT-borrow for subtraction). */
+ if ((insn & UINT32_C(0x1fe0fc00)) == UINT32_C(0x1a000000)) {
+  uint8_t subtract=(uint8_t)((insn>>30)&1u);
+  uint8_t flags=(uint8_t)((insn>>29)&1u);
+  op->opcode=flags?(subtract?A64_OP_SBCS:A64_OP_ADCS):
+                    (subtract?A64_OP_SBC:A64_OP_ADC);
+  op->width=(insn>>31)?64:32;
+  op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);
+  op->rm=(uint8_t)((insn>>16)&31u);
   return A64_OK;
  }
 
@@ -608,6 +643,23 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     write_gpr(state,op->rd,op->width,0,result&mask);
     break;
    }
+   case A64_OP_ADC:
+   case A64_OP_SBC:
+   case A64_OP_ADCS:
+   case A64_OP_SBCS: {
+    int subtract=(op->opcode==A64_OP_SBC || op->opcode==A64_OP_SBCS);
+    int set_flags=(op->opcode==A64_OP_ADCS || op->opcode==A64_OP_SBCS);
+    uint32_t carry_in=(state->nzcv>>29)&1u;
+    uint64_t mask=width_mask(op->width);
+    left=read_gpr(state,op->rn,op->width,0);
+    right=read_gpr(state,op->rm,op->width,0);
+    result=subtract?left-right-(uint64_t)(1u-carry_in)
+                   :left+right+(uint64_t)carry_in;
+    if (set_flags)
+     update_carry_arithmetic_nzcv(state,left,right,result,op->width,subtract,carry_in);
+    write_gpr(state,op->rd,op->width,0,result&mask);
+    break;
+   }
    case A64_OP_CSEL: {
     left=read_gpr(state,op->rn,op->width,0);
     right=read_gpr(state,op->rm,op->width,0);
@@ -822,7 +874,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
   "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED",
-  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM","MADD","MSUB","LSLV","LSRV","ASRV","RORV","CSEL"
+  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM","MADD","MSUB","LSLV","LSRV","ASRV","RORV","CSEL","ADC","SBC","ADCS","SBCS"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];

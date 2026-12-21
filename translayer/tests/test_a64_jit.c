@@ -196,6 +196,53 @@ static void test_csel_family_jit(void) {
           "CSEL JIT takes Xn when condition is true");
 }
 
+static void test_adc_sbc_family_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result=-99;
+
+    memset(&block,0,sizeof(block));
+    memset(&state,0,sizeof(state));
+    state.nzcv=UINT32_C(0x20000000); /* C=1 */
+    state.x[1]=5;state.x[2]=7;
+    state.x[4]=UINT32_C(0xffffffff);state.x[5]=0;
+    state.x[7]=10;state.x[8]=3;
+    state.x[10]=0;state.x[11]=1;
+    block.count=4;
+    block.ops[0]=make_op(A64_OP_ADC,0,1,2,64,0,0,0,0x2400);
+    block.ops[1]=make_op(A64_OP_ADCS,3,4,5,32,0,0,0,0x2404);
+    block.ops[2]=make_op(A64_OP_SBC,6,7,8,64,0,0,0,0x2408);
+    block.ops[3]=make_op(A64_OP_SBCS,9,10,11,32,0,0,0,0x240c);
+    reference=state;
+    CHECK(a64_execute_block(&block,&reference,NULL)==A64_OK,
+          "ADC/SBC reference interpreter executes");
+    CHECK(compile_and_run(&block,&state,NULL,&result),
+          "ADC/SBC JIT compiles");
+    CHECK(result==A64_OK,"ADC/SBC JIT returns normally");
+    CHECK(state.x[0]==13 && state.x[3]==0 && state.x[6]==7 &&
+          state.x[9]==UINT64_C(0xffffffff),
+          "ADC/ADCS/SBC/SBCS JIT arithmetic results are correct");
+    CHECK(state.nzcv==reference.nzcv,
+          "ADCS/SBCS JIT NZCV flags match the interpreter");
+    CHECK(state.x[0]==reference.x[0] && state.x[3]==reference.x[3] &&
+          state.x[6]==reference.x[6] && state.x[9]==reference.x[9],
+          "ADC/SBC JIT agrees with interpreter");
+
+    memset(&block,0,sizeof(block));
+    memset(&state,0,sizeof(state));
+    state.x[1]=9;state.x[2]=3;state.nzcv=0;
+    block.count=1;
+    block.ops[0]=make_op(A64_OP_SBC,0,1,2,64,0,0,0,0x2410);
+    reference=state;
+    CHECK(a64_execute_block(&block,&reference,NULL)==A64_OK,
+          "SBC borrow reference executes");
+    CHECK(compile_and_run(&block,&state,NULL,&result),
+          "SBC borrow JIT compiles");
+    CHECK(state.x[0]==5 && state.x[0]==reference.x[0],
+          "SBC JIT treats C=0 as one unit of borrow");
+}
+
 static void test_add_sub_register_operations(void) {
     A64Block block;
     A64CpuState state;
@@ -1061,6 +1108,7 @@ static void test_rejects_unsupported_and_invalid(void) {
 int main(void) {
     test_arithmetic_and_move_wide();
     test_add_sub_register_operations();
+    test_adc_sbc_family_jit();
     test_csel_family_jit();
     test_variable_shifts_jit();
     test_madd_msub_jit();

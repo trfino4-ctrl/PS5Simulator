@@ -112,6 +112,41 @@ static void test_csel_family(void){
  CHECK(cpu.x[3]==41,"CSINC uses Xm+1 when NE is false");
  CHECK(cpu.x[3]==41,"CSINC uses Xm+1 when NE is false");
 }
+static void test_adc_sbc_family(void){
+ const uint32_t code[]={
+  UINT32_C(0x9a020020), /* ADC X0,X1,X2 */
+  UINT32_C(0x3a050083), /* ADCS W3,W4,W5 */
+  UINT32_C(0xda0800e6), /* SBC X6,X7,X8 */
+  UINT32_C(0x7a0b0149)  /* SBCS W9,W10,W11 */
+ };
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.nzcv=UINT32_C(0x20000000); /* C=1 */
+ cpu.x[1]=5;cpu.x[2]=7;
+ cpu.x[4]=UINT32_C(0xffffffff);cpu.x[5]=0;
+ cpu.x[7]=10;cpu.x[8]=3;
+ cpu.x[10]=0;cpu.x[11]=1;
+ CHECK(translate_words(code,4,UINT64_C(0x2800),&block)==A64_OK,
+       "ADC/ADCS/SBC/SBCS encodings translate");
+ CHECK(block.count==4 && block.ops[0].opcode==A64_OP_ADC &&
+       block.ops[1].opcode==A64_OP_ADCS && block.ops[2].opcode==A64_OP_SBC &&
+       block.ops[3].opcode==A64_OP_SBCS,
+       "carry arithmetic opcodes decode correctly");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "carry arithmetic executes in the interpreter");
+ CHECK(cpu.x[0]==13,"ADC consumes the incoming carry bit");
+ CHECK(cpu.x[3]==0,"ADCS wraps the 32-bit sum with carry");
+ CHECK(cpu.x[6]==7,"SBC subtracts without borrow when C is set");
+ CHECK(cpu.x[9]==UINT64_C(0xffffffff),"SBCS subtracts with the expected W result");
+ CHECK(cpu.nzcv==UINT32_C(0x80000000),
+       "SBCS updates N/Z/C/V using no-borrow carry semantics");
+
+ memset(&cpu,0,sizeof(cpu));cpu.nzcv=0;cpu.x[7]=9;cpu.x[8]=3;
+ CHECK(translate_words(code+2,1,UINT64_C(0x2810),&block)==A64_OK,
+       "SBC encoding translates for borrow input");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "SBC executes with incoming borrow");
+ CHECK(cpu.x[6]==5,"SBC uses C=0 as an incoming borrow");
+}
 static void test_add_sub_register(void){
  const uint32_t code[]={UINT32_C(0x8b020020),UINT32_C(0xcb020023),
                         UINT32_C(0x0b0604a4)};
@@ -639,7 +674,7 @@ static void test_error_reporting(void){
        "truncated instruction rejected");
 }
 int main(void){
- test_add_sub_and_w_zero_extension();test_madd_msub();test_variable_shifts();test_csel_family();test_add_sub_register();test_movz_movk();test_logical_ops();
+ test_add_sub_and_w_zero_extension();test_madd_msub();test_variable_shifts();test_csel_family();test_adc_sbc_family();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_tbz_tbnz();test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();
