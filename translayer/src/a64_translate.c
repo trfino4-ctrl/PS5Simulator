@@ -151,6 +151,16 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
  op->raw_instruction = insn;
  if (insn == UINT32_C(0xd503201f)) { op->opcode=A64_OP_NOP; return A64_OK; }
 
+ /* MRS/MSR TPIDR_EL0. Keep other system-register accesses fail-closed. */
+ if ((insn & UINT32_C(0xffffffe0)) == UINT32_C(0xd53bd040)) {
+  op->opcode=A64_OP_MRS_TPIDR_EL0; op->rd=(uint8_t)(insn&31u);
+  op->width=64; return A64_OK;
+ }
+ if ((insn & UINT32_C(0xffffffe0)) == UINT32_C(0xd51bd040)) {
+  op->opcode=A64_OP_MSR_TPIDR_EL0; op->rn=(uint8_t)(insn&31u);
+  op->width=64; return A64_OK;
+ }
+
  /* ADD/SUB immediate, S=0. Register 31 denotes SP in this encoding. */
  if ((insn & UINT32_C(0x1f000000)) == UINT32_C(0x11000000)) {
   uint8_t sf=(uint8_t)(insn>>31), flags=(uint8_t)((insn>>29)&1u);
@@ -581,6 +591,10 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
   state->pc=op->pc+4;
   switch ((A64IROpcode)op->opcode) {
    case A64_OP_NOP: break;
+   case A64_OP_MRS_TPIDR_EL0:
+    write_gpr(state,op->rd,64,0,state->tpidr_el0); break;
+   case A64_OP_MSR_TPIDR_EL0:
+    state->tpidr_el0=read_gpr(state,op->rn,64,0); break;
    case A64_OP_MOVZ:
     result=op->immediate<<op->shift_amount;
     write_gpr(state,op->rd,op->width,0,result); break;

@@ -140,6 +140,10 @@ static int32_t state_nzcv_offset(void) {
     return (int32_t)offsetof(A64CpuState, nzcv);
 }
 
+static int32_t state_tpidr_el0_offset(void) {
+    return (int32_t)offsetof(A64CpuState, tpidr_el0);
+}
+
 static void emit_guest_read(CodeWriter *w, uint8_t reg, uint8_t width,
                             int reg31_is_sp, unsigned host_reg) {
     if (reg == 31 && !reg31_is_sp) {
@@ -827,6 +831,16 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
         emit_pc_advance(w, op->pc);
         switch ((A64IROpcode)op->opcode) {
             case A64_OP_NOP:
+                break;
+            case A64_OP_MRS_TPIDR_EL0:
+                if (op->width != 64) return A64_JIT_ERR_UNSUPPORTED;
+                emit_mov_reg_mem(w, X_RAX, X_RDI, state_tpidr_el0_offset(), 1);
+                emit_guest_write_rax(w, op->rd, 0);
+                break;
+            case A64_OP_MSR_TPIDR_EL0:
+                if (op->width != 64) return A64_JIT_ERR_UNSUPPORTED;
+                emit_guest_read(w, op->rn, 64, 0, X_RAX);
+                emit_store_rax_state(w, (size_t)state_tpidr_el0_offset());
                 break;
             case A64_OP_MOVZ:
             case A64_OP_MOVK:

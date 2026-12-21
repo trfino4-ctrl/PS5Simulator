@@ -1105,7 +1105,37 @@ static void test_rejects_unsupported_and_invalid(void) {
           "null block is rejected");
 }
 
+static void test_tpidr_el0_system_registers_jit(void) {
+    A64Block block;
+    A64CpuState jit_state, reference_state;
+    int result = -99;
+    memset(&block, 0, sizeof(block));
+    memset(&jit_state, 0, sizeof(jit_state));
+    jit_state.x[1] = UINT64_C(0x0fedcba987654321);
+    jit_state.tpidr_el0 = UINT64_C(0xaaaaaaaa55555555);
+    block.count = 4;
+    block.ops[0] = make_op(A64_OP_MSR_TPIDR_EL0, 0, 1, 0, 64, 0, 0, 0, 0x2a00);
+    block.ops[1] = make_op(A64_OP_MRS_TPIDR_EL0, 0, 0, 0, 64, 0, 0, 0, 0x2a04);
+    block.ops[2] = make_op(A64_OP_MRS_TPIDR_EL0, 31, 0, 0, 64, 0, 0, 0, 0x2a08);
+    block.ops[3] = make_op(A64_OP_MSR_TPIDR_EL0, 0, 31, 0, 64, 0, 0, 0, 0x2a0c);
+    reference_state = jit_state;
+    CHECK(a64_execute_block(&block, &reference_state, NULL) == A64_OK,
+          "TPIDR_EL0 reference interpreter executes");
+    CHECK(compile_and_run(&block, &jit_state, NULL, &result),
+          "TPIDR_EL0 JIT block compiles and executes");
+    CHECK(result == A64_OK, "TPIDR_EL0 JIT returns normal block status");
+    CHECK(jit_state.x[0] == UINT64_C(0x0fedcba987654321),
+          "JIT MRS reads the TPIDR_EL0 value written by MSR");
+    CHECK(jit_state.tpidr_el0 == 0,
+          "JIT treats XZR correctly for TPIDR_EL0 writes");
+    CHECK(jit_state.x[0] == reference_state.x[0] &&
+          jit_state.tpidr_el0 == reference_state.tpidr_el0 &&
+          jit_state.pc == reference_state.pc,
+          "TPIDR_EL0 JIT matches the reference interpreter");
+}
+
 int main(void) {
+    test_tpidr_el0_system_registers_jit();
     test_arithmetic_and_move_wide();
     test_add_sub_register_operations();
     test_adc_sbc_family_jit();

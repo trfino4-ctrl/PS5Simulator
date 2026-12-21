@@ -9,6 +9,23 @@ static A64Status translate_words(const uint32_t *words,size_t count,uint64_t pc,
  for(i=0;i<count;++i)put32(bytes+i*4,words[i]);
  return a64_translate_block(bytes,count*4,pc,block);
 }
+static void test_tpidr_el0_system_registers(void){
+ const uint32_t code[]={UINT32_C(0xd51bd041),UINT32_C(0xd53bd040),
+                        UINT32_C(0xd53bd05f),UINT32_C(0xd51bd05f)};
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=UINT64_C(0x123456789abcdef0);
+ CHECK(translate_words(code,4,UINT64_C(0x2900),&block)==A64_OK,
+       "MRS/MSR TPIDR_EL0 encodings translate");
+ CHECK(block.count==4 && block.ops[0].opcode==A64_OP_MSR_TPIDR_EL0 &&
+       block.ops[1].opcode==A64_OP_MRS_TPIDR_EL0,
+       "TPIDR_EL0 access directions and instruction count decode correctly");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "TPIDR_EL0 accesses execute in the interpreter");
+ CHECK(cpu.x[0]==UINT64_C(0x123456789abcdef0),
+       "MRS reads the value previously written by MSR");
+ CHECK(cpu.tpidr_el0==0,
+       "MSR from XZR writes zero and MRS to XZR discards its result");
+}
 static void test_add_sub_and_w_zero_extension(void){
  const uint32_t code[]={UINT32_C(0x91001420),UINT32_C(0xd1000c04),UINT32_C(0x11001c62)};
  A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
@@ -674,6 +691,7 @@ static void test_error_reporting(void){
        "truncated instruction rejected");
 }
 int main(void){
+ test_tpidr_el0_system_registers();
  test_add_sub_and_w_zero_extension();test_madd_msub();test_variable_shifts();test_csel_family();test_adc_sbc_family();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_tbz_tbnz();test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();

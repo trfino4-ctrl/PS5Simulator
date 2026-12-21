@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.13 graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.16 AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,13 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.16
+
+- Added AArch64 `MRS TPIDR_EL0` and `MSR TPIDR_EL0` decoding and execution in both the checked IR interpreter and x86-64 JIT.
+- The guest CPU state now retains its TPIDR_EL0 value, and XZR behavior is covered in interpreter and JIT tests.
+- This is only the CPU-register prerequisite for Android thread-local storage. PT_TLS allocation, TLS relocations, `__tls_get_addr`, guest thread creation and per-thread Bionic state are not implemented by this milestone.
+- Other system-register instructions remain unsupported and fail closed.
 
 ## Included in milestone 0.7.15
 

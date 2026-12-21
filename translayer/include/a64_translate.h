@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 #define A64_MAX_BLOCK_OPS 64
-#define A64_SUPPORTED_OP_COUNT 49
+#define A64_SUPPORTED_OP_COUNT 51
 typedef enum {
  A64_OK=0, A64_ERR_ARGUMENT=-1, A64_ERR_SHORT_INSTRUCTION=-2,
  A64_ERR_UNSUPPORTED=-3, A64_ERR_BLOCK_FULL=-4, A64_ERR_MEMORY=-5,
@@ -23,9 +23,14 @@ typedef enum {
  A64_OP_AND_IMM, A64_OP_ORR_IMM, A64_OP_EOR_IMM, A64_OP_ANDS_IMM,
  A64_OP_SBFM, A64_OP_BFM, A64_OP_UBFM, A64_OP_MADD, A64_OP_MSUB,
  A64_OP_LSLV, A64_OP_LSRV, A64_OP_ASRV, A64_OP_RORV, A64_OP_CSEL,
- A64_OP_ADC, A64_OP_SBC, A64_OP_ADCS, A64_OP_SBCS
+ A64_OP_ADC, A64_OP_SBC, A64_OP_ADCS, A64_OP_SBCS,
+ A64_OP_MRS_TPIDR_EL0, A64_OP_MSR_TPIDR_EL0
 } A64IROpcode;
-typedef struct { uint64_t x[31]; uint64_t sp; uint64_t pc; uint32_t nzcv; } A64CpuState;
+typedef struct {
+ uint64_t x[31]; uint64_t sp; uint64_t pc; uint32_t nzcv;
+ /* Guest AArch64 TPIDR_EL0; thread-local storage is not allocated yet. */
+ uint64_t tpidr_el0;
+} A64CpuState;
 typedef int (*A64MemoryValidateFn)(void *context, uint64_t address,
                                    size_t size, int is_write);
 typedef int (*A64MemoryReadFn)(void *context, uint64_t address,
