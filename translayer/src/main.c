@@ -1286,6 +1286,7 @@ int main(void) {
     AppState app;
     memset(&app, 0, sizeof(app));
     app.page = 0;
+    { const uint8_t defaults[12] = {0,3,2,6,8,1,2,3,4,9,14,10}; memcpy(app.custom_button_map, defaults, sizeof(defaults)); }
     snprintf(app.scan_message, sizeof(app.scan_message), "PRESS TRIANGLE TO INDEX APK / XAPK FILES");
 
     int user_id = -1;
@@ -1339,20 +1340,44 @@ int main(void) {
         uint32_t pressed = buttons & ~previous_buttons;
         previous_buttons = buttons;
 
-        if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 16))
-            change_page(&app, -1);
-        if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
-            change_page(&app, 1);
+        if (app.page == 3) {
+            if (pressed & ORBIS_PAD_BUTTON_L1) app.settings_tab = (app.settings_tab + 2) % 3;
+            if (pressed & ORBIS_PAD_BUTTON_R1) app.settings_tab = (app.settings_tab + 1) % 3;
+            if (app.settings_tab == 0) {
+                if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
+                    app.settings_selected_action = (app.settings_selected_action + 11) % 12;
+                if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
+                    app.settings_selected_action = (app.settings_selected_action + 1) % 12;
+                if (pressed & ORBIS_PAD_BUTTON_LEFT)
+                    app.settings_selected_button = (app.settings_selected_button + 14) % 15;
+                if (pressed & ORBIS_PAD_BUTTON_RIGHT)
+                    app.settings_selected_button = (app.settings_selected_button + 1) % 15;
+                if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+                    app.custom_button_map[app.settings_selected_action] =
+                        (uint8_t)app.settings_selected_button;
+                    app.controls_saved = 0;
+                }
+            }
+        } else {
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 16))
+                change_page(&app, -1);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
+                change_page(&app, 1);
+            if (pressed & ORBIS_PAD_BUTTON_L1) change_page(&app, -1);
+            if (pressed & ORBIS_PAD_BUTTON_R1) change_page(&app, 1);
+        }
         if (pressed & ORBIS_PAD_BUTTON_L3) app.fps_visible = (uint8_t)!app.fps_visible;
-        if (pressed & ORBIS_PAD_BUTTON_L1) change_page(&app, -1);
-        if (pressed & ORBIS_PAD_BUTTON_R1) change_page(&app, 1);
         if (app.page == 1 &&
             should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
             move_selection(&app, -1);
         if (app.page == 1 &&
             should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
             move_selection(&app, 1);
-        if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) || (pressed & ORBIS_PAD_BUTTON_OPTIONS))
+        if (pressed & ORBIS_PAD_BUTTON_OPTIONS) {
+            if (app.page == 3) save_control_assignments(&app);
+            else scan_packages(&app);
+        }
+        if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) && app.page != 3)
             scan_packages(&app);
         if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
         if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2 &&
