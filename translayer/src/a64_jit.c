@@ -863,6 +863,7 @@ A64JitStatus a64_jit_compile(const A64Block *block,
 
     memset(out, 0, sizeof(*out));
     out->allocator = *allocator;
+    out->fallback_block = *block;
     memset(&out->buffer, 0, sizeof(out->buffer));
 
     rc = out->allocator.allocate(out->allocator.context,
@@ -899,7 +900,14 @@ int a64_jit_execute(const A64JitCode *code, A64CpuState *state,
         void *object;
         A64JitFunction function;
     } entry;
-    if (!code || !code->buffer.executable || !state) return A64_ERR_ARGUMENT;
+    if (!code || !state) return A64_ERR_ARGUMENT;
+    /* Sparse guest address spaces are callback-backed and not contiguous host
+     * buffers. Execute their IR through the checked interpreter until a JIT
+     * callback stub is emitted for each memory instruction. */
+    if (memory != NULL && memory->data == NULL && memory->validate != NULL &&
+        memory->read != NULL && memory->write != NULL)
+        return a64_execute_block(&code->fallback_block, state, memory);
+    if (!code->buffer.executable) return A64_ERR_ARGUMENT;
     entry.object = code->buffer.executable;
     return entry.function(state, memory);
 }
