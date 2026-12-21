@@ -22,10 +22,13 @@ static int g_cmd_viewport_called;
 static int g_cmd_scissor_called;
 static int g_cmd_bind_pipeline_called;
 static const VkPipeline TEST_PIPELINE = (VkPipeline)(uintptr_t)UINT64_C(0xDADA);
+static const VkRenderPass TEST_RENDER_PASS = (VkRenderPass)(uintptr_t)UINT64_C(0xE0E0);
 static int g_queue_submit_called;
 static int g_shader_module_created;
 static int g_descriptor_layout_created;
 static int g_pipeline_layout_created;
+static int g_render_pass_created;
+static int g_render_pass_destroyed;
 static const VkShaderModule TEST_SHADER_MODULE = (VkShaderModule)(uintptr_t)UINT64_C(0xABCD);
 static const VkDescriptorSetLayout TEST_DESCRIPTOR_LAYOUT = (VkDescriptorSetLayout)(uintptr_t)UINT64_C(0xBCDE);
 static const VkPipelineLayout TEST_PIPELINE_LAYOUT = (VkPipelineLayout)(uintptr_t)UINT64_C(0xCDEF);
@@ -193,13 +196,34 @@ static VkResult VKAPI_CALL fake_create_graphics_pipelines(
     assert(infos[0].pStages[0].module==TEST_SHADER_MODULE);
     assert(strcmp(infos[0].pStages[0].pName,"main")==0);
     assert(infos[0].layout==TEST_PIPELINE_LAYOUT);
-    assert(infos[0].renderPass==(VkRenderPass)(uintptr_t)UINT64_C(0xE0E0));
+    assert(infos[0].renderPass==TEST_RENDER_PASS);
     *out=TEST_PIPELINE; return VK_SUCCESS;
 }
 static void VKAPI_CALL fake_destroy_pipeline(
     VkDevice d,VkPipeline p,const VkAllocationCallbacks *a) {
     assert(d==TEST_DEVICE && p==TEST_PIPELINE && a==NULL);
 }
+
+static VkResult VKAPI_CALL fake_create_render_pass(
+    VkDevice d, const VkRenderPassCreateInfo *i,
+    const VkAllocationCallbacks *a, VkRenderPass *out) {
+    assert(d == TEST_DEVICE && a == NULL && i != NULL);
+    assert(i->sType == VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
+    assert(i->attachmentCount == 1u && i->pAttachments != NULL);
+    assert(i->pAttachments[0].format == VK_FORMAT_R8G8B8A8_UNORM);
+    assert(i->subpassCount == 1u && i->pSubpasses != NULL);
+    assert(i->pSubpasses[0].pipelineBindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS);
+    assert(i->pSubpasses[0].colorAttachmentCount == 1u);
+    assert(i->pSubpasses[0].pColorAttachments[0].attachment == 0u);
+    assert(i->dependencyCount == 1u && i->pDependencies != NULL);
+    ++g_render_pass_created; *out = TEST_RENDER_PASS; return VK_SUCCESS;
+}
+static void VKAPI_CALL fake_destroy_render_pass(
+    VkDevice d, VkRenderPass p, const VkAllocationCallbacks *a) {
+    assert(d == TEST_DEVICE && p == TEST_RENDER_PASS && a == NULL);
+    ++g_render_pass_destroyed;
+}
+
 static VkResult VKAPI_CALL fake_create_shader_module(
     VkDevice d, const VkShaderModuleCreateInfo *i,
     const VkAllocationCallbacks *a, VkShaderModule *out) {
@@ -421,6 +445,8 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
     if (strcmp(name, "vkCmdBindPipeline") == 0) return (PFN_vkVoidFunction)fake_cmd_bind_pipeline;
     if (strcmp(name, "vkCreateGraphicsPipelines") == 0) return (PFN_vkVoidFunction)fake_create_graphics_pipelines;
     if (strcmp(name, "vkDestroyPipeline") == 0) return (PFN_vkVoidFunction)fake_destroy_pipeline;
+    if (strcmp(name, "vkCreateRenderPass") == 0) return (PFN_vkVoidFunction)fake_create_render_pass;
+    if (strcmp(name, "vkDestroyRenderPass") == 0) return (PFN_vkVoidFunction)fake_destroy_render_pass;
     if (strcmp(name, "vkCreateShaderModule") == 0) return (PFN_vkVoidFunction)fake_create_shader_module;
     if (strcmp(name, "vkDestroyShaderModule") == 0) return (PFN_vkVoidFunction)fake_destroy_shader_module;
     if (strcmp(name, "vkCreateDescriptorSetLayout") == 0) return (PFN_vkVoidFunction)fake_create_descriptor_set_layout;
@@ -982,6 +1008,67 @@ int main(void) {
     run_callout4(&runner, bridge.guest_addresses[46],
         (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)descriptor_layout, 0u, 0u);
     assert(runner.state.x[0] == 0u);
+
+
+    /* Render-pass arrays are copied from guest memory and handles stay opaque. */
+    {
+        VkAttachmentDescription attachment;
+        VkAttachmentReference color_ref;
+        VkSubpassDescription subpass;
+        VkSubpassDependency dependency;
+        VkRenderPassCreateInfo render_info;
+        uint64_t info_addr = TEST_GUEST_BASE + 0x2100u;
+        uint64_t attachment_addr = TEST_GUEST_BASE + 0x2200u;
+        uint64_t color_addr = TEST_GUEST_BASE + 0x2300u;
+        uint64_t subpass_addr = TEST_GUEST_BASE + 0x2400u;
+        uint64_t dependency_addr = TEST_GUEST_BASE + 0x2500u;
+        uint64_t output_addr = TEST_GUEST_BASE + 0x2600u;
+        uint64_t render_guest = 0u;
+        memset(&attachment, 0, sizeof(attachment));
+        attachment.format = VK_FORMAT_R8G8B8A8_UNORM;
+        attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        memset(&color_ref, 0, sizeof(color_ref));
+        color_ref.attachment = 0u;
+        color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        memset(&subpass, 0, sizeof(subpass));
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = 1u;
+        subpass.pColorAttachments = (const VkAttachmentReference *)(uintptr_t)color_addr;
+        memset(&dependency, 0, sizeof(dependency));
+        dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+        dependency.dstSubpass = 0u;
+        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        memset(&render_info, 0, sizeof(render_info));
+        render_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        render_info.attachmentCount = 1u;
+        render_info.pAttachments = (const VkAttachmentDescription *)(uintptr_t)attachment_addr;
+        render_info.subpassCount = 1u;
+        render_info.pSubpasses = (const VkSubpassDescription *)(uintptr_t)subpass_addr;
+        render_info.dependencyCount = 1u;
+        render_info.pDependencies = (const VkSubpassDependency *)(uintptr_t)dependency_addr;
+        assert(apex_guest_address_space_write(&space, attachment_addr, &attachment, sizeof(attachment)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, color_addr, &color_ref, sizeof(color_ref)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, subpass_addr, &subpass, sizeof(subpass)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, dependency_addr, &dependency, sizeof(dependency)) == APEX_GUEST_MEMORY_OK);
+        assert(apex_guest_address_space_write(&space, info_addr, &render_info, sizeof(render_info)) == APEX_GUEST_MEMORY_OK);
+        run_callout4(&runner, bridge.guest_addresses[52], (uint64_t)(uintptr_t)device,
+            info_addr, 0u, output_addr);
+        assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
+        assert(apex_guest_address_space_read(&space, output_addr, &render_guest, sizeof(render_guest)) == APEX_GUEST_MEMORY_OK);
+        assert(render_guest != (uint64_t)(uintptr_t)TEST_RENDER_PASS);
+        assert(g_render_pass_created == 1);
+        run_callout4(&runner, bridge.guest_addresses[53], (uint64_t)(uintptr_t)device,
+            render_guest, 0u, 0u);
+        assert(runner.state.x[0] == 0u && g_render_pass_destroyed == 1);
+    }
 
     /* Create a graphics pipeline from guest stage/layout/render-pass handles. */
     {
