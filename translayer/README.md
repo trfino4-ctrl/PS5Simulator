@@ -17,6 +17,12 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
+## Included in milestone 0.7.14
+
+- The AArch64 ELF inspector now validates `DT_INIT`, `DT_INIT_ARRAY` and `DT_INIT_ARRAYSZ` metadata, including executable-segment, range and pointer-width checks.
+- Added a bounded collector that returns `DT_INIT` first, followed by non-null, relocated init-array guest addresses. It reports required capacity without partially writing the output buffer.
+- This stage only discovers constructor addresses. It does not execute constructors; guest-callout shims, TLS, Bionic/JNI services and Android process startup are still required.
+
 ## Included in milestone 0.7.13
 
 - Added a pinned OpenGNM-PSBC host submodule and CI steps to generate Mesa/GLSL support headers, compile GLSL to SPIR-V, then compile PS4-base GFX7 vertex and pixel shader binaries.
@@ -307,7 +313,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.7.11**
+Package version: **0.7.14**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -347,6 +353,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.7.9 | Virtual SONAME providers and version-aware native symbol resolution to registered guest callout addresses; virtual providers satisfy DT_NEEDED checks | Added as linker infrastructure |
 | 0.7.10 | Multi-module ELF load-map, supported cross-module relocations, PT_LOAD guest mapping and bounded guest CPU dispatcher | Added for supported AArch64 subset |
 | 0.7.11 | End-to-end staged ELF → guest memory → AArch64 CPU/JIT execution test | Added; Android application bootstrap remains pending |
+| 0.7.14 | Validate DT_INIT/DT_INIT_ARRAY metadata and collect constructor guest addresses | Added; constructor execution remains pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
@@ -355,7 +362,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
 - The PS4 CPU is x86-64; an ARM64 Android native library cannot be executed as-is.
 - **This release does not provide complete ARM64 coverage, a full Android dynamic linker, Bionic/JNI runtime or Android emulator.**
-- The current JIT is a per-block compiler. A persistent block cache, invalidation, symbol resolution, TLS, constructors and Android runtime integration are future work.
+- The current JIT is a per-block compiler. A persistent block cache, invalidation, symbol resolution, TLS, constructor execution and Android runtime integration are future work.
 - Instruction translation and ELF staging alone are insufficient: Android dynamic linking, Bionic/JNI, threading, memory behavior, graphics, audio and lifecycle must also be handled.
 - OpenOrbis is a homebrew toolchain, not a ready-made Android/Vulkan compatibility runtime.
 - The project targets user-provided APK/XAPK files. It does not ship Android games, firmware, proprietary Sony SDK files or copyrighted game data.
@@ -367,7 +374,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/a64_translate.c — AArch64 decoder and IR execution engine.
 - translayer/src/a64_jit.c — x86-64 code emitter and JIT block lifecycle.
 - translayer/src/a64_jit_memory.c — native RW-to-RX executable-memory provider.
-- translayer/src/android_elf.c — bounded AArch64 ELF64 inspector, RELA/RELR stager and relocation resolver.
+- translayer/src/android_elf.c — bounded AArch64 ELF64 inspector, RELA/RELR stager, symbol relocation resolver and DT_INIT/DT_INIT_ARRAY metadata collector.
 - translayer/src/android_linker.c — bounded loaded-module symbol registry and guest-address resolver.
 - translayer/include/android_linker.h — loaded-module registry and resolver API.
 - translayer/tests/test_android_linker.c — module registration, symbol lookup and fail-closed tests.

@@ -47,6 +47,9 @@ typedef struct {
     uint64_t load_bias;
     uint64_t dynamic_vaddr;
     uint64_t dynamic_size;
+    uint64_t init_vaddr;
+    uint64_t init_array_vaddr;
+    uint64_t init_array_size;
     uint64_t rela_vaddr;
     uint64_t rela_size;
     uint64_t rela_entry_size;
@@ -67,6 +70,7 @@ typedef struct {
     uint16_t elf_type;
     uint16_t machine;
     uint8_t has_dynamic, loaded;
+    uint8_t has_init, has_init_array;
     uint8_t has_symtab, has_versym, has_verneed, has_verdef, has_relr;
     char soname[APEX_ELF_NAME_CAPACITY];
     char needed[APEX_ELF_MAX_NEEDED][APEX_ELF_NAME_CAPACITY];
@@ -107,6 +111,12 @@ ApexElfStatus apex_elf_get_symbol(const uint8_t *file, size_t file_size,
 ApexElfStatus apex_elf_load_image_resolved(const uint8_t *file,size_t file_size,
     uint64_t load_bias,ApexElfSymbolResolver resolver,void *resolver_context,
     uint8_t *image,size_t image_capacity,ApexElfInfo *out);
+/* Read DT_INIT followed by relocated DT_INIT_ARRAY entries from a loaded image.
+ * Zero and -1 array sentinels are skipped. The caller must check that every
+ * returned guest address is executable in the complete process address space. */
+ApexElfStatus apex_elf_get_init_functions(const ApexElfInfo *info,
+    const uint8_t *loaded_image, size_t image_capacity,
+    uint64_t *out_functions, size_t function_capacity, size_t *out_count);
 
 const char *apex_elf_status_string(ApexElfStatus status);
 

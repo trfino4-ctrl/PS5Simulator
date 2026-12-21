@@ -23,6 +23,9 @@ enum {
     DT_RELAENT = 9,
     DT_STRSZ = 10,
     DT_SONAME = 14,
+    DT_INIT = 12,
+    DT_INIT_ARRAY = 25,
+    DT_INIT_ARRAYSZ = 27,
     DT_HASH = 4,
     DT_REL = 17,
     DT_RELSZ = 18,
@@ -54,6 +57,7 @@ enum {
 #define DT_ANDROID_RELRCOUNT UINT64_C(0x6fffe005)
 #define ELF_SYMBOL_ENTRY_SIZE 24u
 #define ELF_RELR_ENTRY_SIZE 8u
+#define ELF_INIT_ARRAY_ENTRY_SIZE 8u
 #define ELF_SHN_UNDEF 0u
 #define ELF_SHN_ABS 0xfff1u
 #define ELF_SHN_LORESERVE 0xff00u
@@ -113,6 +117,21 @@ static int vaddr_in_segments(const ApexElfInfo *info,
         const ApexElfSegment *segment = &info->segments[i];
         uint64_t delta;
         if (address < segment->virtual_address) continue;
+        delta = address - segment->virtual_address;
+        if (delta <= segment->memory_size &&
+            length <= segment->memory_size - delta) return 1;
+    }
+    return 0;
+}
+
+static int vaddr_in_executable_segment(const ApexElfInfo *info,
+                                       uint64_t address, uint64_t length) {
+    uint32_t i;
+    for (i = 0; i < info->segment_count; ++i) {
+        const ApexElfSegment *segment = &info->segments[i];
+        uint64_t delta;
+        if ((segment->flags & PF_X) == 0u || address < segment->virtual_address)
+            continue;
         delta = address - segment->virtual_address;
         if (delta <= segment->memory_size &&
             length <= segment->memory_size - delta) return 1;
@@ -347,6 +366,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     uint64_t dynamic_offset = 0;
     uint64_t dynamic_vaddr = 0;
     uint64_t dynamic_size = 0;
+    uint64_t init_vaddr = 0, init_array_vaddr = 0, init_array_size = 0;
     uint64_t strtab=0,strsz=0,symtab=0,syment=0,hash=0,gnu_hash=0;
     uint64_t versym=0,verneed=0,verneednum=0,verdef=0,verdefnum=0;
     uint64_t soname_index=UINT64_MAX,needed_indices[APEX_ELF_MAX_NEEDED];
@@ -360,6 +380,7 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
     int have_symtab=0,have_syment=0,have_versym=0,have_verneed=0,have_verdef=0;
     int have_android_relr=0;
     int dynamic_terminated=0;
+    int have_init=0, have_init_array=0, have_init_array_size=0;
 
     if (!file || !out) return APEX_ELF_ERR_ARGUMENT;
     memset(&info, 0, sizeof(info));
@@ -512,6 +533,9 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
                 case DT_VERDEF: verdef=value;have_verdef=1;break;
                 case DT_VERDEFNUM: verdefnum=value;break;
                 case DT_SONAME: soname_index=value;break;
+                case DT_INIT: init_vaddr=value;have_init=1;break;
+                case DT_INIT_ARRAY: init_array_vaddr=value;have_init_array=1;break;
+                case DT_INIT_ARRAYSZ: init_array_size=value;have_init_array_size=1;break;
                 case DT_RELA: rela = value; break;
                 case DT_RELASZ: relasz = value; break;
                 case DT_RELAENT: relaent = value; break;
@@ -538,6 +562,28 @@ ApexElfStatus apex_elf_inspect(const uint8_t *file, size_t file_size,
             }
         }
         if (!dynamic_terminated) return APEX_ELF_ERR_FORMAT;
+
+        if (have_init) {
+            info.has_init = 1u;
+            info.init_vaddr = init_vaddr;
+            if (init_vaddr != 0u &&
+                ((init_vaddr & 3u) != 0u ||
+                 !vaddr_in_executable_segment(&info, init_vaddr, 4u)))
+                return APEX_ELF_ERR_RANGE;
+        }
+        if (have_init_array != have_init_array_size)
+            return APEX_ELF_ERR_FORMAT;
+        if (have_init_array) {
+            if ((init_array_size % ELF_INIT_ARRAY_ENTRY_SIZE) != 0u)
+                return APEX_ELF_ERR_FORMAT;
+            if (init_array_size != 0u &&
+                (init_array_vaddr == 0u ||
+                 !vaddr_in_segments(&info, init_array_vaddr, init_array_size)))
+                return APEX_ELF_ERR_RANGE;
+            info.has_init_array = 1u;
+            info.init_array_vaddr = init_array_vaddr;
+            info.init_array_size = init_array_size;
+        }
 
         if(needed_count||soname_index!=UINT64_MAX||have_symtab||have_strtab||have_strsz) {
             uint64_t stroff;
@@ -940,6 +986,66 @@ ApexElfStatus apex_elf_load_image_resolved(const uint8_t *f,size_t n,uint64_t bi
     }
     info.load_bias=bias;info.loaded=1;*out=info;st=APEX_ELF_OK;
 done: free(used);free(values);return st;
+}
+
+ApexElfStatus apex_elf_get_init_functions(const ApexElfInfo *info,
+    const uint8_t *image, size_t image_capacity,
+    uint64_t *out_functions, size_t function_capacity, size_t *out_count) {
+    uint64_t array_offset = 0u, index;
+    size_t required = 0u, written = 0u;
+
+    if (out_count != NULL) *out_count = 0u;
+    if (info == NULL || image == NULL || out_count == NULL ||
+        (function_capacity != 0u && out_functions == NULL) || !info->loaded)
+        return APEX_ELF_ERR_ARGUMENT;
+    if (info->image_size > (uint64_t)image_capacity)
+        return APEX_ELF_ERR_BUFFER_TOO_SMALL;
+    if (!info->has_init && info->init_vaddr != 0u)
+        return APEX_ELF_ERR_FORMAT;
+    if (!info->has_init_array && info->init_array_size != 0u)
+        return APEX_ELF_ERR_FORMAT;
+
+    if (info->has_init && info->init_vaddr != 0u) {
+        if ((info->init_vaddr & 3u) != 0u ||
+            !vaddr_in_executable_segment(info, info->init_vaddr, 4u))
+            return APEX_ELF_ERR_RANGE;
+        if (info->load_bias > UINT64_MAX - info->init_vaddr)
+            return APEX_ELF_ERR_OVERFLOW;
+        ++required;
+    }
+
+    if (info->has_init_array) {
+        if ((info->init_array_size % ELF_INIT_ARRAY_ENTRY_SIZE) != 0u ||
+            info->init_array_vaddr < info->min_vaddr)
+            return APEX_ELF_ERR_FORMAT;
+        array_offset = info->init_array_vaddr - info->min_vaddr;
+        if (array_offset > info->image_size ||
+            info->init_array_size > info->image_size - array_offset)
+            return APEX_ELF_ERR_RANGE;
+        for (index = 0u; index < info->init_array_size;
+             index += ELF_INIT_ARRAY_ENTRY_SIZE) {
+            uint64_t function = read_u64(image + (size_t)(array_offset + index));
+            if (function == 0u || function == UINT64_MAX) continue;
+            if ((function & 3u) != 0u) return APEX_ELF_ERR_FORMAT;
+            if (required == SIZE_MAX) return APEX_ELF_ERR_OVERFLOW;
+            ++required;
+        }
+    }
+
+    *out_count = required;
+    if (required > function_capacity) return APEX_ELF_ERR_BUFFER_TOO_SMALL;
+
+    if (info->has_init && info->init_vaddr != 0u)
+        out_functions[written++] = info->load_bias + info->init_vaddr;
+    if (info->has_init_array) {
+        for (index = 0u; index < info->init_array_size;
+             index += ELF_INIT_ARRAY_ENTRY_SIZE) {
+            uint64_t function = read_u64(image + (size_t)(array_offset + index));
+            if (function == 0u || function == UINT64_MAX) continue;
+            out_functions[written++] = function;
+        }
+    }
+    return APEX_ELF_OK;
 }
 
 const char *apex_elf_status_string(ApexElfStatus status) {

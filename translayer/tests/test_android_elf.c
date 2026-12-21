@@ -88,6 +88,21 @@ static void make_fixture(uint8_t file[FIXTURE_SIZE]) {
     put64(file + RELA_OFFSET + 16, 0x55);
 }
 
+static void make_init_fixture(uint8_t file[FIXTURE_SIZE]) {
+    make_fixture(file);
+    /* Expand PT_DYNAMIC to 11 entries: the original seven tags, init tags,
+     * then a terminating DT_NULL. It ends exactly at the string table. */
+    put64(file + 64u + 56u + 32u, 11u * 16u);
+    put64(file + 64u + 56u + 40u, 11u * 16u);
+    put_dynamic(file, 7u, 12u, 0x100u);  /* DT_INIT */
+    put_dynamic(file, 8u, 25u, 0x2a0u);  /* DT_INIT_ARRAY */
+    put_dynamic(file, 9u, 27u, 24u);     /* DT_INIT_ARRAYSZ */
+    put_dynamic(file, 10u, 0u, 0u);     /* DT_NULL */
+    put64(file + 0x2a0u, UINT64_C(0x100180));
+    put64(file + 0x2a8u, UINT64_MAX);   /* permitted end sentinel */
+    put64(file + 0x2b0u, UINT64_C(0x100200));
+}
+
 static uint64_t get64(const uint8_t *p) {
     return (uint64_t)p[0] | ((uint64_t)p[1] << 8) |
            ((uint64_t)p[2] << 16) | ((uint64_t)p[3] << 24) |
@@ -125,6 +140,75 @@ static void test_inspection_and_relative_load(void) {
     CHECK(get64(image + 0x300) == 0x100055,
           "R_AARCH64_RELATIVE is applied to BSS target");
     CHECK(image[0x3ff] == 0, "PT_LOAD memory tail is zero-filled");
+}
+
+static void test_init_function_metadata_and_collection(void) {
+    uint8_t file[FIXTURE_SIZE], image[0x400];
+    uint64_t functions[3] = {0u, 0u, 0u};
+    uint64_t too_small[2] = {UINT64_C(0xaaaaaaaaaaaaaaaa),
+                             UINT64_C(0xbbbbbbbbbbbbbbbb)};
+    ApexElfInfo info;
+    size_t count = 0u;
+
+    make_init_fixture(file);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_OK,
+          "DT_INIT and DT_INIT_ARRAY metadata are accepted");
+    CHECK(info.has_init && info.init_vaddr == 0x100u,
+          "DT_INIT address is retained");
+    CHECK(info.has_init_array && info.init_array_vaddr == 0x2a0u &&
+          info.init_array_size == 24u,
+          "DT_INIT_ARRAY address and size are retained");
+
+    CHECK(apex_elf_load_image(file, sizeof(file), UINT64_C(0x100000),
+          image, sizeof(image), &info) == APEX_ELF_OK,
+          "ELF with constructor metadata is staged");
+    CHECK(apex_elf_get_init_functions(&info, image, sizeof(image),
+          functions, 3u, &count) == APEX_ELF_OK,
+          "loaded constructor addresses are collected");
+    CHECK(count == 3u && functions[0] == UINT64_C(0x100100) &&
+          functions[1] == UINT64_C(0x100180) &&
+          functions[2] == UINT64_C(0x100200),
+          "DT_INIT precedes non-null relocated init-array entries");
+
+    count = 0u;
+    CHECK(apex_elf_get_init_functions(&info, image, sizeof(image),
+          too_small, 2u, &count) == APEX_ELF_ERR_BUFFER_TOO_SMALL,
+          "insufficient output capacity is reported");
+    CHECK(count == 3u && too_small[0] == UINT64_C(0xaaaaaaaaaaaaaaaa) &&
+          too_small[1] == UINT64_C(0xbbbbbbbbbbbbbbbb),
+          "capacity failure reports required count without partial writes");
+
+    put64(image + 0x2a0u, UINT64_C(0x100181));
+    count = 0u;
+    CHECK(apex_elf_get_init_functions(&info, image, sizeof(image),
+          functions, 3u, &count) == APEX_ELF_ERR_FORMAT,
+          "unaligned init-array function pointer is rejected");
+}
+
+static void test_rejects_malformed_init_metadata(void) {
+    uint8_t file[FIXTURE_SIZE];
+    ApexElfInfo info;
+
+    make_init_fixture(file);
+    put_dynamic(file, 9u, 27u, 10u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_FORMAT,
+          "init-array size must be a multiple of pointer width");
+
+    make_init_fixture(file);
+    put_dynamic(file, 9u, 0u, 0u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_FORMAT,
+          "DT_INIT_ARRAY without DT_INIT_ARRAYSZ is rejected");
+
+    make_init_fixture(file);
+    put_dynamic(file, 7u, 12u, 0x800u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
+          "DT_INIT must point into an executable PT_LOAD segment");
+
+    make_init_fixture(file);
+    put_dynamic(file, 8u, 25u, 0x3f8u);
+    put_dynamic(file, 9u, 27u, 16u);
+    CHECK(apex_elf_inspect(file, sizeof(file), &info) == APEX_ELF_ERR_RANGE,
+          "init-array range outside PT_LOAD memory is rejected");
 }
 
 static void test_rejects_bad_headers_and_ranges(void) {
@@ -327,6 +411,8 @@ static void test_invalid_symbol_indices(void) {
 }
 int main(void) {
     test_inspection_and_relative_load();
+    test_init_function_metadata_and_collection();
+    test_rejects_malformed_init_metadata();
     test_rejects_bad_headers_and_ranges();
     test_rejects_unsupported_relocations_without_writing();
     test_relocation_type_inventory();
