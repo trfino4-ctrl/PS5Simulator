@@ -143,6 +143,59 @@ static void test_variable_shifts_jit(void) {
           "variable shift JIT matches the reference interpreter");
 }
 
+static void test_csel_family_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[1]=11; state.x[2]=22;
+    state.x[4]=31; state.x[5]=40;
+    state.x[7]=UINT64_C(0x123456789abcdef0);
+    state.x[8]=UINT64_C(0x0f0f0f0f0f0f0f0f);
+    state.x[10]=8; state.x[11]=5;
+    state.nzcv=UINT32_C(0x80000000); /* N=1, Z=0, C=0, V=0 */
+    block.count=4;
+    block.ops[0]=make_op(A64_OP_CSEL,0,1,2,64,0,0,0,0x2300);
+    block.ops[0].condition=0; /* EQ is false. */
+    block.ops[1]=make_op(A64_OP_CSEL,3,4,5,32,0,1,0,0x2304);
+    block.ops[1].condition=1; /* NE is true. */
+    block.ops[2]=make_op(A64_OP_CSEL,6,7,8,64,0,2,0,0x2308);
+    block.ops[2].condition=4; /* MI is true. */
+    block.ops[3]=make_op(A64_OP_CSEL,9,10,11,32,0,3,0,0x230c);
+    block.ops[3].condition=10; /* GE is false. */
+
+    reference=state;
+    CHECK(a64_execute_block(&block,&reference,NULL)==A64_OK,
+          "CSEL family reference interpreter executes");
+    CHECK(compile_and_run(&block,&state,NULL,&result),
+          "CSEL family JIT compiles");
+    CHECK(result==A64_OK,"CSEL family JIT returns normally");
+    CHECK(state.x[0]==22 && state.x[3]==31 &&
+          state.x[6]==UINT64_C(0x123456789abcdef0) &&
+          state.x[9]==UINT64_C(0xfffffff8),
+          "CSEL/CSINC/CSINV/CSNEG JIT values are correct");
+    CHECK(state.x[0]==reference.x[0] && state.x[3]==reference.x[3] &&
+          state.x[6]==reference.x[6] && state.x[9]==reference.x[9],
+          "CSEL family JIT agrees with interpreter");
+
+    memset(&block,0,sizeof(block));
+    memset(&state,0,sizeof(state));
+    state.x[1]=11;state.x[2]=22;state.nzcv=UINT32_C(0x40000000);
+    block.count=1;
+    block.ops[0]=make_op(A64_OP_CSEL,0,1,2,64,0,0,0,0x2310);
+    block.ops[0].condition=0;
+    reference=state;
+    CHECK(a64_execute_block(&block,&reference,NULL)==A64_OK,
+          "CSEL true-path interpreter executes");
+    CHECK(compile_and_run(&block,&state,NULL,&result),
+          "CSEL true-path JIT compiles");
+    CHECK(state.x[0]==11 && state.x[0]==reference.x[0],
+          "CSEL JIT takes Xn when condition is true");
+}
+
 static void test_add_sub_register_operations(void) {
     A64Block block;
     A64CpuState state;
@@ -1008,6 +1061,7 @@ static void test_rejects_unsupported_and_invalid(void) {
 int main(void) {
     test_arithmetic_and_move_wide();
     test_add_sub_register_operations();
+    test_csel_family_jit();
     test_variable_shifts_jit();
     test_madd_msub_jit();
     test_logical_register_operations();

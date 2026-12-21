@@ -143,6 +143,22 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* CSEL/CSINC/CSINV/CSNEG: same base encoding; op and o2 select fallback transform. */
+ if ((insn & UINT32_C(0x3fe00000)) == UINT32_C(0x1a800000)) {
+  uint8_t invert=(uint8_t)((insn>>30)&1u);
+  uint8_t increment=(uint8_t)((insn>>10)&1u);
+  uint8_t condition=(uint8_t)((insn>>12)&15u);
+  if (condition==15) return A64_ERR_UNSUPPORTED;
+  op->opcode=A64_OP_CSEL;
+  op->width=(insn>>31)?64:32;
+  op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);
+  op->rm=(uint8_t)((insn>>16)&31u);
+  op->condition=condition;
+  op->shift_type=(uint8_t)((invert<<1)|increment);
+  return A64_OK;
+ }
+
  /* MADD/MSUB: Rd = Ra +/- (Rn * Rm), modulo the selected register width. */
  if ((insn & UINT32_C(0x7fe00000)) == UINT32_C(0x1b000000)) {
   op->opcode=((insn>>15)&1u)?A64_OP_MSUB:A64_OP_MADD;
@@ -592,6 +608,17 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     write_gpr(state,op->rd,op->width,0,result&mask);
     break;
    }
+   case A64_OP_CSEL: {
+    left=read_gpr(state,op->rn,op->width,0);
+    right=read_gpr(state,op->rm,op->width,0);
+    if (op->shift_type==1) right+=1u;
+    else if (op->shift_type==2) right=~right;
+    else if (op->shift_type==3) right=UINT64_C(0)-right;
+    else if (op->shift_type!=0) return A64_ERR_INTERNAL;
+    result=condition_holds(state->nzcv,op->condition)?left:right;
+    write_gpr(state,op->rd,op->width,0,result);
+    break;
+   }
    case A64_OP_MADD:
    case A64_OP_MSUB: {
     left=read_gpr(state,op->rn,op->width,0);
@@ -795,7 +822,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
   "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR","LDR_SIGNED",
-  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM","MADD","MSUB","LSLV","LSRV","ASRV","RORV"
+  "AND_IMM","ORR_IMM","EOR_IMM","ANDS_IMM","SBFM","BFM","UBFM","MADD","MSUB","LSLV","LSRV","ASRV","RORV","CSEL"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];

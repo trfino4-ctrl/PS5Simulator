@@ -75,6 +75,41 @@ static void test_variable_shifts(void){
  CHECK(cpu.x[9]==UINT64_C(0xc0000000),
        "RORV masks 32-bit shift count and rotates right");
 }
+static void test_csel_family(void){
+ const uint32_t code[]={
+  UINT32_C(0x9a820020), /* CSEL X0,X1,X2,EQ */
+  UINT32_C(0x1a851483), /* CSINC W3,W4,W5,NE */
+  UINT32_C(0xda8840e6), /* CSINV X6,X7,X8,MI */
+  UINT32_C(0x5a8ba549)  /* CSNEG W9,W10,W11,GE */
+ };
+ A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
+ cpu.x[1]=11;cpu.x[2]=22;
+ cpu.x[4]=31;cpu.x[5]=40;
+ cpu.x[7]=UINT64_C(0x123456789abcdef0);cpu.x[8]=UINT64_C(0x0f0f0f0f0f0f0f0f);
+ cpu.x[10]=8;cpu.x[11]=5;
+ cpu.nzcv=UINT32_C(0x80000000); /* N=1, Z=0, C=0, V=0 */
+ CHECK(translate_words(code,4,UINT64_C(0x2700),&block)==A64_OK,
+       "CSEL/CSINC/CSINV/CSNEG encodings translate");
+ CHECK(block.count==4 && block.ops[0].opcode==A64_OP_CSEL &&
+       block.ops[0].shift_type==0 && block.ops[1].shift_type==1 &&
+       block.ops[2].shift_type==2 && block.ops[3].shift_type==3,
+       "CSEL family variants decode from op/o2 bits");
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "CSEL family executes in the interpreter");
+ CHECK(cpu.x[0]==22,"CSEL takes Xm when EQ is false");
+ CHECK(cpu.x[3]==31,"CSINC takes Xn when NE is true");
+ CHECK(cpu.x[6]==UINT64_C(0x123456789abcdef0),
+       "CSINV takes Xn when MI is true");
+ CHECK(cpu.x[9]==UINT64_C(0xfffffff8),
+       "CSNEG negates Wm when GE is false");
+
+ memset(&cpu,0,sizeof(cpu));cpu.x[1]=11;cpu.x[2]=22;
+ cpu.nzcv=UINT32_C(0x40000000); /* Z=1 => EQ true */
+ CHECK(a64_execute_block(&block,&cpu,NULL)==A64_OK,
+       "CSEL family takes true predicates");
+ CHECK(cpu.x[0]==11,"CSEL takes Xn when EQ is true");
+ CHECK(cpu.x[3]==41,"CSINC uses Xm+1 when NE is false");
+}
 static void test_add_sub_register(void){
  const uint32_t code[]={UINT32_C(0x8b020020),UINT32_C(0xcb020023),
                         UINT32_C(0x0b0604a4)};
@@ -602,7 +637,7 @@ static void test_error_reporting(void){
        "truncated instruction rejected");
 }
 int main(void){
- test_add_sub_and_w_zero_extension();test_madd_msub();test_variable_shifts();test_add_sub_register();test_movz_movk();test_logical_ops();
+ test_add_sub_and_w_zero_extension();test_madd_msub();test_variable_shifts();test_csel_family();test_add_sub_register();test_movz_movk();test_logical_ops();
  test_load_store_bounds();test_branch_link_and_return();test_cbz_cbnz();
  test_tbz_tbnz();test_adds_and_conditional_branch();test_pc_relative_addresses_and_movn();
  test_ldp_stp_pairs();test_single_load_store_indexed();

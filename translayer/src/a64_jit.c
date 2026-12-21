@@ -269,6 +269,38 @@ static void emit_add_sub_reg(CodeWriter *w, const A64IROp *op) {
     if (set_flags) emit_store_nzcv_from_host_flags(w, subtract);
 }
 
+static void emit_csel(CodeWriter *w, const A64IROp *op) {
+    int width64 = op->width == 64;
+
+    if (op->condition > 14 || op->shift_type > 3) {
+        w->failed = 1;
+        return;
+    }
+
+    /* RCX starts as the false-case operand and receives its CS* transform. */
+    emit_guest_read(w, op->rm, op->width, 0, X_RCX);
+    if (op->shift_type == 1) {
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0x83); emit_u8(w, 0xc1); emit_u8(w, 0x01); /* inc rcx/ecx */
+    } else if (op->shift_type == 2) {
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0xf7); emit_u8(w, 0xd1); /* not rcx/ecx */
+    } else if (op->shift_type == 3) {
+        if (width64) emit_u8(w, 0x48);
+        emit_u8(w, 0xf7); emit_u8(w, 0xd9); /* neg rcx/ecx */
+    }
+
+    /* R10 carries the true-case operand across the NZCV predicate calculation. */
+    emit_guest_read(w, op->rn, op->width, 0, X_R10);
+    emit_mov_reg_mem(w, X_RAX, X_RDI, state_nzcv_offset(), 0);
+    emit_condition_boolean(w, op->condition);
+    emit_u8(w, 0x85); emit_u8(w, 0xc0); /* test eax,eax */
+    emit_u8(w, 0x4c); emit_u8(w, 0x0f); emit_u8(w, 0x44);
+    emit_u8(w, 0xd1); /* cmove r10,rcx: false selects transformed Xm */
+    emit_u8(w, 0x4c); emit_u8(w, 0x89); emit_u8(w, 0xd0); /* mov rax,r10 */
+    emit_guest_write_rax(w, op->rd, 0);
+}
+
 static void emit_variable_shift(CodeWriter *w, const A64IROp *op) {
     uint8_t modrm;
     emit_guest_read(w, op->rn, op->width, 0, X_RAX);
@@ -804,6 +836,13 @@ static A64JitStatus emit_block(const A64Block *block, CodeWriter *w) {
                     op->shift_type > 1 || op->shift_amount >= op->width)
                     return A64_JIT_ERR_UNSUPPORTED;
                 emit_add_sub_reg(w, op);
+                break;
+            case A64_OP_CSEL:
+                if ((op->width != 32 && op->width != 64) ||
+                    op->condition > 14 || op->shift_type > 3)
+                    return A64_JIT_ERR_UNSUPPORTED;
+                emit_csel(w, op);
+                if (w->failed) return A64_JIT_ERR_CAPACITY;
                 break;
             case A64_OP_LSLV:
             case A64_OP_LSRV:
