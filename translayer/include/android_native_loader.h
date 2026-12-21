@@ -61,8 +61,9 @@ typedef struct {
 
 /*
  * Build a complete local native-library map for one root .so in a staged
- * directory. Fails when a DT_NEEDED provider is absent; the first missing
- * SONAME is returned in the map for diagnostics. guest_base is a synthetic
+ * directory. The linker-aware variant also accepts already registered platform
+ * SONAME providers and virtual callout exports; the original function keeps
+ * strict local-only dependency validation. guest_base is a synthetic
  * guest virtual address, not a host pointer.
  *
  * The output map must be zero-initialized before first use. Call destroy on a
@@ -71,6 +72,10 @@ typedef struct {
 ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
     const char *staging_directory, const char *root_file_name,
     uint64_t guest_base, ApexAndroidNativeLoadMap *out_map);
+ApexAndroidNativeLoadStatus apex_android_native_load_map_create_with_linker(
+    const char *staging_directory, const char *root_file_name,
+    uint64_t guest_base, const ApexAndroidLinker *platform_linker,
+    ApexAndroidNativeLoadMap *out_map);
 void apex_android_native_load_map_destroy(ApexAndroidNativeLoadMap *map);
 /* Map each PT_LOAD segment with ELF-derived R/W/X permissions. Mapping is
  * transactional: on failure, every segment added by this call is removed. */
