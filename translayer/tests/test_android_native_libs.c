@@ -132,7 +132,8 @@ static void test_arm64_native_extraction(void) {
     uint8_t good_elf[128], other_elf[128], bad_elf[96];
     uint8_t archive_bytes[8192], extracted[128];
     static const uint8_t asset[] = "not a native library";
-    TestEntry entries[4];
+    static const uint8_t empty[] = {0u};
+    TestEntry entries[5];
     size_t archive_size;
     FILE *file;
     ApexZipArchive *zip = NULL;
@@ -159,26 +160,32 @@ static void test_arm64_native_extraction(void) {
     entries[3].name = "assets/data.txt";
     entries[3].data = asset;
     entries[3].size = sizeof(asset) - 1u;
+    entries[4].name = "META-INF/";
+    entries[4].data = empty;
+    entries[4].size = 0u;
 
-    archive_size = build_archive(archive_bytes, sizeof(archive_bytes), entries, 4u);
+    archive_size = build_archive(archive_bytes, sizeof(archive_bytes), entries, 5u);
     assert(archive_size != 0u);
     write_file("build/android_native_test.apk", archive_bytes, archive_size);
 
     assert(apex_zip_archive_open("build/android_native_test.apk", &zip) == APEX_ZIP_OK);
     assert(apex_zip_archive_entry_count(zip, &entry_count) == APEX_ZIP_OK);
-    assert(entry_count == 4u);
+    assert(entry_count == 5u);
     assert(apex_zip_archive_entry_info(zip, 0u, &entry_info) == APEX_ZIP_OK);
     assert(strcmp(entry_info.name, "lib/arm64-v8a/libgood.so") == 0);
     assert(entry_info.uncompressed_size == sizeof(good_elf));
     assert(entry_info.is_directory == 0u);
-    assert(apex_zip_archive_entry_info(zip, 4u, &entry_info) == APEX_ZIP_ERR_NOT_FOUND);
+    assert(apex_zip_archive_entry_info(zip, 4u, &entry_info) == APEX_ZIP_OK);
+    assert(strcmp(entry_info.name, "META-INF/") == 0);
+    assert(entry_info.is_directory == 1u);
+    assert(apex_zip_archive_entry_info(zip, 5u, &entry_info) == APEX_ZIP_ERR_NOT_FOUND);
     apex_zip_archive_close(zip);
 
     memset(&set, 0, sizeof(set));
     assert(apex_android_native_extract_apk(
         "build/android_native_test.apk", "build/native_extract", &set) ==
         APEX_NATIVE_OK);
-    assert(set.archive_entry_count == 4u);
+    assert(set.archive_entry_count == 5u);
     assert(set.native_candidate_count == 3u);
     assert(set.arm64_candidate_count == 2u);
     assert(set.other_abi_skipped_count == 1u);
