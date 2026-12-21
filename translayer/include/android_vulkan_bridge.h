@@ -68,11 +68,11 @@ typedef struct {
  * guest structures into host-owned storage and rejects non-null pNext chains
  * and custom allocation callbacks until those ABI paths are implemented.
  *
- * The current bootstrap surface is intentionally small:
- * vkGetInstanceProcAddr, vkEnumerateInstanceVersion,
- * vkEnumerateInstanceExtensionProperties, vkCreateInstance and
- * vkDestroyInstance, physical-device discovery, and device/queue bootstrap.
- * It is not yet a complete Vulkan 1.0 memory/command/draw API.
+ * The supported guest surface currently includes instance/device discovery,
+ * device memory, buffers/images, command pools/buffers, basic draw and dynamic
+ * state commands, queue submission, shader modules, descriptor-set layouts,
+ * and pipeline layouts. Unsupported pNext chains and custom allocation
+ * callbacks are rejected; this is not yet a complete Vulkan implementation.
  */
 typedef struct ApexAndroidVulkanBridge {
     ApexGuestCpuRunner *runner;
