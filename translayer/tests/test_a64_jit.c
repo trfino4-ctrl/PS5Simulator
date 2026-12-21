@@ -291,6 +291,33 @@ static void test_nzcv_and_conditional_branch_jit(void) {
     }
 }
 
+static void test_pc_relative_and_movn_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    int result = -99;
+
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    block.count = 3;
+    block.ops[0] = make_op(A64_OP_ADR, 0, 0, 0, 64,
+                           UINT64_C(0x12345028), 0, 0, 0x1200);
+    block.ops[1] = make_op(A64_OP_ADRP, 1, 0, 0, 64,
+                           UINT64_C(0x12348000), 0, 0, 0x1204);
+    block.ops[2] = make_op(A64_OP_MOVN, 2, 0, 0, 64, 0x1234, 0, 0, 0x1208);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, NULL) == A64_OK,
+          "ADR/ADRP/MOVN reference executes");
+    CHECK(compile_and_run(&block, &state, NULL, &result),
+          "ADR/ADRP/MOVN JIT compiles");
+    CHECK(result == A64_OK, "ADR/ADRP/MOVN JIT returns normally");
+    CHECK(state.x[0] == UINT64_C(0x12345028), "ADR JIT writes PC-relative address");
+    CHECK(state.x[1] == UINT64_C(0x12348000), "ADRP JIT writes page-relative address");
+    CHECK(state.x[2] == UINT64_C(0xffffffffffffedcb), "MOVN JIT produces inverted immediate");
+    CHECK(state.x[0] == reference.x[0] && state.x[1] == reference.x[1] &&
+          state.x[2] == reference.x[2], "ADR/ADRP/MOVN JIT matches interpreter");
+}
+
 static void test_rejects_unsupported_and_invalid(void) {
     A64Block block;
     A64CpuState state;
@@ -322,6 +349,7 @@ int main(void) {
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
+    test_pc_relative_and_movn_jit();
     test_rejects_unsupported_and_invalid();
 
     if (failures != 0) {
