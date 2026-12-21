@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.25
+VERSION     := 0.7.26
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 RUNTIME_MODULE_DIR ?= $(TOOLCHAIN)/bin/data/modules
