@@ -157,6 +157,12 @@ static void test_runtime_init_from_manifest_info(void) {
     assert(strcmp(runtime.manifest.main_activity,
                   "android.app.NativeActivity") == 0);
 
+    /* Reinitializing from the runtime-owned manifest must survive the reset. */
+    assert(apex_android_runtime_init_from_manifest_info(&runtime,
+           &runtime.manifest) == APEX_ANDROID_OK);
+    assert(strcmp(runtime.package_name, "com.apex.payback") == 0);
+    assert(runtime.min_sdk == 23u && runtime.target_sdk == 35u);
+
     /* Absent SDK declarations use Android's defaults. */
     memset(&manifest, 0, sizeof(manifest));
     strcpy(manifest.package_name, "com.apex.defaultsdk");
@@ -170,7 +176,7 @@ static void test_runtime_init_from_manifest_info(void) {
     assert(apex_android_runtime_init_from_manifest_info(&runtime, &manifest) ==
            APEX_ANDROID_ERR_METADATA);
     assert(runtime.state == APEX_ANDROID_STATE_UNINITIALIZED);
-    assert(runtime.package_name[0] == '\\0');
+    assert(runtime.package_name[0] == '\0');
 
     assert(apex_android_runtime_init_from_manifest_info(NULL, &manifest) ==
            APEX_ANDROID_ERR_ARGUMENT);
