@@ -39,6 +39,7 @@ typedef struct {
     A64JitBuffer buffer;
     A64JitAllocator allocator;
     size_t code_size;
+    A64Block fallback_block;
 } A64JitCode;
 
 /*
