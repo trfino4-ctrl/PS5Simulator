@@ -863,15 +863,7 @@ static const char *CONTROL_BUTTONS[15] = {
     "X", "CIRCLE", "SQUARE", "TRIANGLE", "L1", "R1", "L2", "R2",
     "L3", "R3", "DPAD UP", "DPAD DOWN", "DPAD LEFT", "DPAD RIGHT", "OPTIONS"
 };
-static const uint32_t CONTROL_BUTTON_MASKS[15] = {
-    ORBIS_PAD_BUTTON_CROSS, ORBIS_PAD_BUTTON_CIRCLE,
-    ORBIS_PAD_BUTTON_SQUARE, ORBIS_PAD_BUTTON_TRIANGLE,
-    ORBIS_PAD_BUTTON_L1, ORBIS_PAD_BUTTON_R1,
-    ORBIS_PAD_BUTTON_L2, ORBIS_PAD_BUTTON_R2,
-    ORBIS_PAD_BUTTON_L3, ORBIS_PAD_BUTTON_R3,
-    ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN,
-    ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_RIGHT, ORBIS_PAD_BUTTON_OPTIONS
-};
+
 static void save_control_assignments(AppState *app) {
     char path[MAX_PATH_LEN];
     FILE *f;
@@ -925,6 +917,8 @@ static void draw_settings(const AppState *app, int controller_connected) {
         draw_text("UP / DOWN: CHOOSE ACTION", 1224, 330, 1, C_MUTED);
         draw_text("LEFT / RIGHT: CHOOSE BUTTON", 1224, 370, 1, C_MUTED);
         draw_text("PRESS X: ASSIGN SELECTED BUTTON", 1224, 410, 1, C_ACCENT);
+        draw_text("NEW CHOICE:", 1224, 446, 1, C_MUTED);
+        draw_text(CONTROL_BUTTONS[app->settings_selected_button], 1380, 446, 1, C_ACCENT);
         draw_text("DUALSHOCK 4", 1370, 478, 2, C_WHITE);
         /* Simple controller silhouette with individually labelled face buttons. */
         fill_rect(1300, 550, 440, 190, C_PANEL2);
