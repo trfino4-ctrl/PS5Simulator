@@ -118,6 +118,80 @@ cleanup:
     return status;
 }
 
+
+ApexAndroidDexStatus apex_android_dex_image_open_class_apk(
+    const char *apk_path, const char *class_descriptor, uint64_t max_bytes,
+    ApexAndroidDexImage *out_image, char *out_entry_name,
+    size_t entry_name_capacity) {
+    ApexZipArchive *archive = NULL;
+    ApexAndroidDexImage selected;
+    ApexZipStatus zip_status;
+    uint32_t entry_count = 0u, i;
+    ApexAndroidDexStatus status = APEX_ANDROID_DEX_ERR_CLASS_NOT_FOUND;
+
+    if (out_image != NULL) memset(out_image, 0, sizeof(*out_image));
+    if (out_entry_name != NULL && entry_name_capacity != 0u)
+        out_entry_name[0] = '\0';
+    if (apk_path == NULL || apk_path[0] == '\0' ||
+        class_descriptor == NULL || class_descriptor[0] == '\0' ||
+        max_bytes == 0u || out_image == NULL ||
+        (out_entry_name != NULL && entry_name_capacity == 0u))
+        return APEX_ANDROID_DEX_ERR_ARGUMENT;
+
+    zip_status = apex_zip_archive_open(apk_path, &archive);
+    if (zip_status != APEX_ZIP_OK)
+        return map_zip_error(zip_status);
+    zip_status = apex_zip_archive_entry_count(archive, &entry_count);
+    if (zip_status != APEX_ZIP_OK) {
+        apex_zip_archive_close(archive);
+        return map_zip_error(zip_status);
+    }
+
+    memset(&selected, 0, sizeof(selected));
+    for (i = 0u; i < entry_count; ++i) {
+        ApexZipEntryInfo entry;
+        uint32_t class_idx = UINT32_MAX;
+        zip_status = apex_zip_archive_entry_info(archive, i, &entry);
+        if (zip_status != APEX_ZIP_OK) {
+            /* Unrelated APK entries may use ZIP features outside this reader. */
+            continue;
+        }
+        if (entry.is_directory || !is_classes_dex_entry(entry.name))
+            continue;
+
+        status = apex_android_dex_image_open_apk_entry(
+            apk_path, entry.name, max_bytes, &selected);
+        if (status != APEX_ANDROID_DEX_OK) {
+            apex_zip_archive_close(archive);
+            return status;
+        }
+        status = apex_android_dex_find_class_by_descriptor(
+            selected.data, selected.size, class_descriptor, &class_idx);
+        if (status == APEX_ANDROID_DEX_OK) {
+            size_t name_length = strlen(entry.name);
+            if (out_entry_name != NULL) {
+                if (name_length >= entry_name_capacity) {
+                    apex_android_dex_image_close(&selected);
+                    apex_zip_archive_close(archive);
+                    return APEX_ANDROID_DEX_ERR_LIMIT;
+                }
+                memcpy(out_entry_name, entry.name, name_length + 1u);
+            }
+            apex_zip_archive_close(archive);
+            *out_image = selected;
+            return APEX_ANDROID_DEX_OK;
+        }
+        apex_android_dex_image_close(&selected);
+        if (status != APEX_ANDROID_DEX_ERR_CLASS_NOT_FOUND) {
+            apex_zip_archive_close(archive);
+            return status;
+        }
+    }
+
+    apex_zip_archive_close(archive);
+    return status;
+}
+
 void apex_android_dex_image_close(ApexAndroidDexImage *image) {
     if (image == NULL) return;
     free(image->data);

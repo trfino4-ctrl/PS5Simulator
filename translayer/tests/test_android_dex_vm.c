@@ -370,10 +370,10 @@ static void test_dex_mutf8_malformed_data_fails_closed(void) {
 }
 
 
-static void write_test_dex_apk(const char *path, const uint8_t *dex,
-                               size_t dex_size) {
-    static const char name[] = "classes.dex";
-    const uint16_t name_length = (uint16_t)(sizeof(name) - 1u);
+static void write_test_dex_apk(const char *path, const char *entry_name,
+                               const uint8_t *dex, size_t dex_size) {
+    const size_t name_size = strlen(entry_name);
+    const uint16_t name_length = (uint16_t)name_size;
     const uint32_t crc = (uint32_t)crc32(0L, dex, (uInt)dex_size);
     const size_t local_size = 30u + name_length + dex_size;
     const size_t central_size = 46u + name_length;
@@ -392,7 +392,7 @@ static void write_test_dex_apk(const char *path, const uint8_t *dex,
     put32(zip + 22u, (uint32_t)dex_size);
     put16(zip + 26u, name_length);
     put16(zip + 28u, 0u);
-    memcpy(zip + 30u, name, name_length);
+    memcpy(zip + 30u, entry_name, name_length);
     memcpy(zip + 30u + name_length, dex, dex_size);
 
     central_offset = local_size;
@@ -411,7 +411,7 @@ static void write_test_dex_apk(const char *path, const uint8_t *dex,
     put16(zip + central_offset + 36u, 0u);
     put32(zip + central_offset + 38u, 0u);
     put32(zip + central_offset + 42u, 0u);
-    memcpy(zip + central_offset + 46u, name, name_length);
+    memcpy(zip + central_offset + 46u, entry_name, name_length);
 
     eocd_offset = central_offset + central_size;
     put32(zip + eocd_offset, UINT32_C(0x06054b50));
@@ -450,7 +450,7 @@ static void test_full_dex_validation_and_apk_image_load(void) {
     assert(apex_android_dex_inspect_buffer(
         corrupt, sizeof(corrupt), &info) == APEX_ANDROID_DEX_ERR_CHECKSUM);
 
-    write_test_dex_apk(path, dex, sizeof(dex));
+    write_test_dex_apk(path, "classes.dex", dex, sizeof(dex));
     memset(&image, 0, sizeof(image));
     assert(apex_android_dex_image_open_apk_entry(
         path, "classes.dex", sizeof(dex), &image) == APEX_ANDROID_DEX_OK);
@@ -484,6 +484,29 @@ static void test_dex_image_rejects_non_dex_entry(void) {
         APEX_ANDROID_DEX_ERR_ARGUMENT);
 }
 
+
+static void test_multidex_class_search_finds_secondary_dex(void) {
+    uint8_t dex[356];
+    ApexAndroidDexImage image;
+    ApexAndroidDexMethodInfo method;
+    char entry_name[64];
+    const char *path = "build/test_secondary_dex.apk";
+    build_method_dex(dex);
+    write_test_dex_apk(path, "classes2.dex", dex, sizeof(dex));
+    memset(&image, 0, sizeof(image));
+    entry_name[0] = '\0';
+    assert(apex_android_dex_image_open_class_apk(
+        path, "Lcom/example/Test;", sizeof(dex), &image,
+        entry_name, sizeof(entry_name)) == APEX_ANDROID_DEX_OK);
+    assert(strcmp(entry_name, "classes2.dex") == 0);
+    assert(apex_android_dex_image_find_method(
+        &image, "Lcom/example/Test;", "run", UINT32_MAX, &method) ==
+        APEX_ANDROID_DEX_OK);
+    assert(method.code_offset == 336u);
+    apex_android_dex_image_close(&image);
+    (void)remove(path);
+}
+
 int main(void) {
     test_const_arithmetic_return();
     test_move_formats_and_const16();
@@ -499,6 +522,7 @@ int main(void) {
     test_dex_class_and_method_name_lookup();
     test_dex_mutf8_malformed_data_fails_closed();
     test_full_dex_validation_and_apk_image_load();
+    test_multidex_class_search_finds_secondary_dex();
     test_dex_image_rejects_non_dex_entry();
     puts("DEX integer interpreter subset and safety bounds: PASS");
     return 0;

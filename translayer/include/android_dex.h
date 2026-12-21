@@ -87,6 +87,15 @@ ApexAndroidDexStatus apex_android_dex_image_open_apk_entry(
     const char *apk_path, const char *entry_name, uint64_t max_bytes,
     ApexAndroidDexImage *out_image);
 void apex_android_dex_image_close(ApexAndroidDexImage *image);
+
+/* Search classes*.dex in archive order for a class descriptor. On success,
+ * the returned image owns the matching DEX bytes and out_entry_name identifies
+ * the APK entry that contains the class. */
+ApexAndroidDexStatus apex_android_dex_image_open_class_apk(
+    const char *apk_path, const char *class_descriptor, uint64_t max_bytes,
+    ApexAndroidDexImage *out_image, char *out_entry_name,
+    size_t entry_name_capacity);
+
 ApexAndroidDexStatus apex_android_dex_image_find_method(
     const ApexAndroidDexImage *image, const char *class_descriptor,
     const char *method_name, uint32_t prototype_idx,
