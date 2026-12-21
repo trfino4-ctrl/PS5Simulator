@@ -72,6 +72,9 @@ typedef struct {
 
 ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,
     const ApexAndroidRuntimeConfig *config);
+/* Initialize directly from the validated metadata produced by package scan. */
+ApexAndroidStatus apex_android_runtime_init_from_manifest_info(
+    ApexAndroidRuntime *runtime, const ApexManifestInfo *manifest_info);
 ApexAndroidStatus apex_android_runtime_init_from_manifest(
     ApexAndroidRuntime *runtime, const uint8_t *manifest_data,
     size_t manifest_size);

@@ -129,8 +129,58 @@ static void test_failure_and_reset(void) {
            APEX_ANDROID_ERR_STATE);
 }
 
+static void test_runtime_init_from_manifest_info(void) {
+    ApexAndroidRuntime runtime;
+    ApexManifestInfo manifest;
+
+    memset(&manifest, 0, sizeof(manifest));
+    strcpy(manifest.package_name, "com.apex.payback");
+    manifest.version_code = 304u;
+    manifest.has_version_code = 1u;
+    manifest.min_sdk = 23u;
+    manifest.has_min_sdk = 1u;
+    manifest.target_sdk = 35u;
+    manifest.has_target_sdk = 1u;
+    manifest.has_application = 1u;
+    manifest.has_activity = 1u;
+    manifest.has_native_activity = 1u;
+    strcpy(manifest.main_activity, "android.app.NativeActivity");
+
+    assert(apex_android_runtime_init_from_manifest_info(&runtime, &manifest) ==
+           APEX_ANDROID_OK);
+    assert(runtime.state == APEX_ANDROID_STATE_CONFIGURED);
+    assert(strcmp(runtime.package_name, "com.apex.payback") == 0);
+    assert(runtime.min_sdk == 23u && runtime.target_sdk == 35u);
+    assert(runtime.manifest.version_code == 304u);
+    assert(runtime.manifest.has_version_code);
+    assert(runtime.manifest.has_native_activity);
+    assert(strcmp(runtime.manifest.main_activity,
+                  "android.app.NativeActivity") == 0);
+
+    /* Absent SDK declarations use Android's defaults. */
+    memset(&manifest, 0, sizeof(manifest));
+    strcpy(manifest.package_name, "com.apex.defaultsdk");
+    assert(apex_android_runtime_init_from_manifest_info(&runtime, &manifest) ==
+           APEX_ANDROID_OK);
+    assert(runtime.min_sdk == 1u && runtime.target_sdk == 1u);
+    assert(!runtime.manifest.has_min_sdk && !runtime.manifest.has_target_sdk);
+
+    /* Invalid metadata clears the old session and does not partially configure it. */
+    strcpy(manifest.package_name, "com..invalid");
+    assert(apex_android_runtime_init_from_manifest_info(&runtime, &manifest) ==
+           APEX_ANDROID_ERR_METADATA);
+    assert(runtime.state == APEX_ANDROID_STATE_UNINITIALIZED);
+    assert(runtime.package_name[0] == '\\0');
+
+    assert(apex_android_runtime_init_from_manifest_info(NULL, &manifest) ==
+           APEX_ANDROID_ERR_ARGUMENT);
+    assert(apex_android_runtime_init_from_manifest_info(&runtime, NULL) ==
+           APEX_ANDROID_ERR_ARGUMENT);
+}
+
 int main(void) {
     test_runtime_lifecycle_and_jni();
+    test_runtime_init_from_manifest_info();
     test_invalid_metadata_and_native_failure();
     test_failure_and_reset();
     puts("APEX Android runtime lifecycle tests: PASS");

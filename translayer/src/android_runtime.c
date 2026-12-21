@@ -77,12 +77,34 @@ ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,
 }
 
 
+ApexAndroidStatus apex_android_runtime_init_from_manifest_info(
+    ApexAndroidRuntime *runtime, const ApexManifestInfo *manifest_info) {
+    ApexManifestInfo manifest;
+    ApexAndroidRuntimeConfig config;
+    ApexAndroidStatus status;
+
+    if (runtime == NULL || manifest_info == NULL)
+        return APEX_ANDROID_ERR_ARGUMENT;
+
+    /* Copy first so the caller may safely pass &runtime->manifest. */
+    manifest = *manifest_info;
+    apex_android_runtime_reset(runtime);
+
+    config.package_name = manifest.package_name;
+    config.min_sdk = manifest.has_min_sdk ? manifest.min_sdk : 1u;
+    config.target_sdk = manifest.has_target_sdk ?
+                        manifest.target_sdk : config.min_sdk;
+
+    status = apex_android_runtime_init(runtime, &config);
+    if (status != APEX_ANDROID_OK) return status;
+    runtime->manifest = manifest;
+    return APEX_ANDROID_OK;
+}
+
 ApexAndroidStatus apex_android_runtime_init_from_manifest(
     ApexAndroidRuntime *runtime, const uint8_t *manifest_data,
     size_t manifest_size) {
     ApexManifestInfo manifest;
-    ApexAndroidRuntimeConfig config;
-    ApexAndroidStatus status;
     ApexManifestStatus manifest_status;
 
     if (runtime == NULL || manifest_data == NULL)
@@ -94,15 +116,7 @@ ApexAndroidStatus apex_android_runtime_init_from_manifest(
     if (manifest_status != APEX_MANIFEST_OK)
         return APEX_ANDROID_ERR_METADATA;
 
-    config.package_name = manifest.package_name;
-    config.min_sdk = manifest.has_min_sdk ? manifest.min_sdk : 1u;
-    config.target_sdk = manifest.has_target_sdk ?
-                        manifest.target_sdk : config.min_sdk;
-
-    status = apex_android_runtime_init(runtime, &config);
-    if (status != APEX_ANDROID_OK) return status;
-    runtime->manifest = manifest;
-    return APEX_ANDROID_OK;
+    return apex_android_runtime_init_from_manifest_info(runtime, &manifest);
 }
 
 ApexAndroidStatus apex_android_runtime_begin_native_load(
