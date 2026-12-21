@@ -11,6 +11,10 @@
 
 static int g_create_called;
 static int g_device_create_called;
+static int g_allocate_memory_called;
+static uint8_t g_vk_memory_bytes[1024];
+static const VkDeviceMemory TEST_DEVICE_MEMORY =
+    (VkDeviceMemory)(uintptr_t)UINT64_C(0x7777);
 static const VkPhysicalDevice TEST_PHYSICAL_DEVICE = (VkPhysicalDevice)(uintptr_t)UINT64_C(0x4444);
 static const VkDevice TEST_DEVICE = (VkDevice)(uintptr_t)UINT64_C(0x5555);
 static const VkQueue TEST_QUEUE = (VkQueue)(uintptr_t)UINT64_C(0x6666);
