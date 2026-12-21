@@ -75,7 +75,7 @@ jobs:
           LD=g++
           AR=ar
           PYTHON=python3
-          CFLAGS=-std=gnu11 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -D_GNU_SOURCE=1 -include strings.h
+          CFLAGS=-std=gnu11 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -D_GNU_SOURCE=1 -DBLAKE3_NO_SSE2=1 -DBLAKE3_NO_SSE41=1 -DBLAKE3_NO_AVX2=1 -DBLAKE3_NO_AVX512=1 -include strings.h
           CXXFLAGS=-std=c++17 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -include strings.h
           LDFLAGS=-lm -pthread -ldl
           EOF
@@ -94,6 +94,8 @@ jobs:
           python3 translayer/graphics/opengnm-psbc/src/amd/packets/parse_cp_pm4_table_data_json.py translayer/graphics/opengnm-psbc/src/amd/packets/cp_pm4_table_data_gfx12.json translayer/graphics/opengnm-psbc/src/amd/packets/pm4_it_opcodes_gfx12.h print_c > translayer/graphics/opengnm-psbc/src/amd/common/amd_cp_print_packet_gfx12.c
           python3 translayer/graphics/opengnm-psbc/src/amd/packets/parse_cp_pm4_table_data_json.py translayer/graphics/opengnm-psbc/src/amd/packets/cp_pm4_table_data_gfx12.json translayer/graphics/opengnm-psbc/src/amd/packets/pm4_it_opcodes_gfx12.h print_h > translayer/graphics/opengnm-psbc/src/amd/common/amd_cp_print_packet_gfx12.h
           python3 translayer/graphics/opengnm-psbc/src/amd/common/gfx10_format_table.py translayer/graphics/opengnm-psbc/src/util/format/u_format.yaml translayer/graphics/opengnm-psbc/src/amd/registers/gfx10-rsrc.json translayer/graphics/opengnm-psbc/src/amd/registers/gfx11-rsrc.json > translayer/graphics/opengnm-psbc/src/amd/common/gfx10_format_table.c
+          # Generate Mesa's sRGB lookup tables; the format packers reference this translation unit.
+          python3 translayer/graphics/opengnm-psbc/src/util/format_srgb.py > translayer/graphics/opengnm-psbc/src/util/format_srgb.c
           # The pinned PSBC Mesa snapshot stores device->compiler_info as a pointer.
           # Fix the six stale address-of call sites before compiling the shader compiler.
           python3 - <<'PY'
@@ -108,6 +110,10 @@ jobs:
           print(f"Fixed {count} radv compiler-info pointer call sites")
           PY
 
+          # Generate NIR/ACO/SPIR-V C and C++ sources in a separate Make invocation.
+          # The compiler Makefile discovers sources with wildcard at parse time, so
+          # generated translation units must exist before the actual build is parsed.
+          make -C translayer/graphics/opengnm-psbc generated
           make -C translayer/graphics/opengnm-psbc -j2
           test -x translayer/graphics/opengnm-psbc/opengnm-psbc
 
