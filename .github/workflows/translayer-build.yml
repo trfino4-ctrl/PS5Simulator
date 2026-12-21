@@ -137,6 +137,20 @@ jobs:
               print(f"{name}: {len(data)} bytes, GNM stage {stage}, header valid")
           PY
 
+      - name: Build pinned Vulkan 1.0 to GNM backend for PS4
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c '
+            make -C graphics/opengnm-psbc -f Makefile.orbis -j2
+            test -s graphics/opengnm-psbc/libpsbc.orbis.a
+            make -C graphics/vulkan-ps4 -f Makefile.orbis -j2 libvulkan_ps4.a
+            test -s graphics/vulkan-ps4/libvulkan_ps4.a
+            ar t graphics/vulkan-ps4/libvulkan_ps4.a > /tmp/vulkan-ps4-objects.txt
+            grep -q "vk_ps4_entry" /tmp/vulkan-ps4-objects.txt
+            echo "Pinned Vulkan-to-GNM static ICD compiled for the Orbis target."
+          '
+
       - name: Build Linux x86-64 packaging utilities
         shell: bash
         run: |
