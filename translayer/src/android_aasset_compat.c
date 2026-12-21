@@ -1,5 +1,7 @@
 #include "android_aasset_compat.h"
 
+#include <stdio.h>
+
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
