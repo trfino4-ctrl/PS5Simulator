@@ -183,8 +183,8 @@ jobs:
               "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "$pkg" | tee /tmp/translayer-pkg-entries.txt
               grep -q ICON0_PNG /tmp/translayer-pkg-entries.txt
               grep -q PARAM_SFO /tmp/translayer-pkg-entries.txt
-              grep -q 'assets/shaders/triangle.vert.sb' /tmp/translayer-pkg-entries.txt
-              grep -q 'assets/shaders/triangle.frag.sb' /tmp/translayer-pkg-entries.txt
+              grep -q "assets/shaders/triangle.vert.sb" /tmp/translayer-pkg-entries.txt
+              grep -q "assets/shaders/triangle.frag.sb" /tmp/translayer-pkg-entries.txt
             '
 
       - name: Upload PKG artifact
