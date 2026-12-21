@@ -199,12 +199,23 @@ jobs:
             bash -euo pipefail -c '
               pkg=IV0000-APTL00001_00-APEXTRANS0000000.pkg
               test -s "$pkg"
-              "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate --verbose "$pkg"
-              "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "$pkg" | tee /tmp/translayer-pkg-entries.txt
+              tool="$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core"
+              "$tool" pkg_validate --verbose "$pkg"
+
+              # pkg_listentries reports PKG metadata records, not files inside the
+              # game's inner PFS. Keep metadata checks here, then extract the PFS
+              # and verify the actual executable and shader asset paths.
+              "$tool" pkg_listentries "$pkg" | tee /tmp/translayer-pkg-entries.txt
               grep -q ICON0_PNG /tmp/translayer-pkg-entries.txt
               grep -q PARAM_SFO /tmp/translayer-pkg-entries.txt
-              grep -q "assets/shaders/triangle.vert.sb" /tmp/translayer-pkg-entries.txt
-              grep -q "assets/shaders/triangle.frag.sb" /tmp/translayer-pkg-entries.txt
+
+              extracted=/tmp/translayer-pkg-files
+              rm -rf "$extracted"
+              "$tool" pkg_extract --verbose "$pkg" "$extracted"
+              test -s "$extracted/eboot.bin"
+              test -s "$extracted/assets/shaders/triangle.vert.sb"
+              test -s "$extracted/assets/shaders/triangle.frag.sb"
+              echo "PKG filesystem verified: eboot.bin and both GNM shader binaries are present."
             '
 
       - name: Upload PKG artifact
