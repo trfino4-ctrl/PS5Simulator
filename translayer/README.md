@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.5.3 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.5.4 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.5.4
+
+- Per-game Android runtime session object with package name, min SDK and target SDK metadata.
+- Explicit native-library loading states and a guarded activity lifecycle state machine.
+- JNI native registration is accepted during the native-load phase and exact lookup remains available after successful load.
+- Invalid lifecycle transitions and failed native loads enter explicit error states; host tests cover normal resume/pause/stop/restart and failure paths.
+- This remains a runtime coordinator only. It does not execute DEX/ART bytecode, provide a complete JNIEnv, implement Bionic syscalls or launch NativeActivity callbacks.
 
 ## Included in milestone 0.5.3
 
@@ -131,7 +139,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.5.3**
+Package version: **0.5.4**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -147,6 +155,7 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.5.1 | Stored nested XAPK split inventory and ELF relocation type diagnostics | Added; APK execution still pending |
 | 0.5.2 | GNU-hash symbols, versioned imports, resolver callback and Android/standard RELR | Added; Android system libraries and runtime still pending |
 | 0.5.3 | JNI native-registration registry and descriptor validation | Registry foundation added; JNI invocation and VM remain pending |
+| 0.5.4 | Android runtime session and lifecycle coordinator integrated with JNI registry | Coordinator added; Android API execution and ART remain pending |
 | 0.6 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
@@ -170,6 +179,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_elf.c — bounded AArch64 ELF64 inspector, RELA/RELR stager and symbol resolver.
 - translayer/src/android_package.c — streaming APK/XAPK ZIP and nested split inventory.
 - translayer/src/android_jni.c — bounded JNI native-method registry.
+- translayer/src/android_runtime.c — per-game Android session and lifecycle coordinator.
+- translayer/include/android_runtime.h — runtime configuration, JNI integration and lifecycle API.
+- translayer/tests/test_android_runtime.c — runtime state-transition and JNI integration tests.
 - translayer/include/android_jni.h — JNI registration data structures and API.
 - translayer/tests/test_android_jni.c — JNI registry and descriptor validation tests.
 - translayer/include/a64_translate.h — guest state, IR and memory interface.

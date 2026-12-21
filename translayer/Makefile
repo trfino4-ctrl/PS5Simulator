@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.5.3
+VERSION     := 0.5.4
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -22,6 +22,7 @@ HOST_ELF_TEST       := $(INTDIR)/android_elf_tests
 HOST_CONTROL_TEST   := $(INTDIR)/apex_controls_tests
 HOST_PACKAGE_TEST   := $(INTDIR)/android_package_tests
 HOST_JNI_TEST       := $(INTDIR)/android_jni_tests
+HOST_RUNTIME_TEST   := $(INTDIR)/android_runtime_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -33,7 +34,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -54,13 +55,17 @@ $(HOST_PACKAGE_TEST): src/android_package.c tests/test_android_package.c include
 $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_jni.c tests/test_android_jni.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST)
+$(HOST_RUNTIME_TEST): src/android_runtime.c src/android_jni.c tests/test_android_runtime.c include/android_runtime.h include/android_jni.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_runtime.c src/android_jni.c tests/test_android_runtime.c -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
 	./$(HOST_CONTROL_TEST)
 	./$(HOST_PACKAGE_TEST)
 	./$(HOST_JNI_TEST)
+	./$(HOST_RUNTIME_TEST)
 
 eboot.bin: $(OBJS)
 	ld.lld $(OBJS) -o $(INTDIR)/app.elf $(LDFLAGS)
