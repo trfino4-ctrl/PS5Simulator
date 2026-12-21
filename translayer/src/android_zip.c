@@ -137,7 +137,7 @@ static int safe_listing_name(const uint8_t *raw, size_t length,
     }
     for (i = 0u; i < checked; ++i) {
         unsigned char ch = raw[i];
-        if (ch == '\\\\' || ch == ':' || ch == 0u || ch < 0x20u)
+        if (ch == '\\' || ch == ':' || ch == 0u || ch < 0x20u)
             return 0;
         if (ch == '/') {
             size_t part = i - component;
