@@ -24,8 +24,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y zlib1g-dev
+          if ! test -f /usr/include/zlib.h; then
+            sudo apt-get install -y zlib1g-dev
+          fi
           mkdir -p translayer/build/zlib-source
           curl --retry 3 --fail --location --silent --show-error https://github.com/OpenOrbis/oosdk_libraries/archive/2603c9d0c7fafe1d3999b56dcc4ee53fb64e42aa.tar.gz | tar -xz -C translayer/build/zlib-source --strip-components=1
           test -f translayer/build/zlib-source/zlib_partial/include/zlib.h
