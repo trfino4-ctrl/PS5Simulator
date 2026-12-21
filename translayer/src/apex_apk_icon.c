@@ -134,10 +134,13 @@ static int png_decode_64(const uint8_t *data, size_t size,
                 r=palette[index*3u]; g=palette[index*3u+1u]; b=palette[index*3u+2u];
                 if (index < alpha_count) a=alpha[index];
             }
+            /* Composite transparent launcher artwork over the APEX dark tile. */
+            r = (uint8_t)(((unsigned)r * a + 17u * (255u - a)) / 255u);
+            g = (uint8_t)(((unsigned)g * a + 27u * (255u - a)) / 255u);
+            b = (uint8_t)(((unsigned)b * a + 43u * (255u - a)) / 255u);
             out[y * APEX_APK_ICON_SIZE + x] =
                 0xff000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) |
                 (uint32_t)r;
-            (void)a; /* Current UI uses opaque tile backgrounds for alpha pixels. */
         }
     }
     ok = 1;
