@@ -52,7 +52,8 @@ static ApexAndroidDexVmStatus test_invoke_callback(
 static void test_invoke_static_and_range_dispatch(void) {
     /* const v0=4, v1=9; invoke-static {v0,v1}, method@3; move-result v2; return v2 */
     const uint16_t short_code[] = {
-        UINT16_C(0x4012), UINT16_C(0x9112),
+        UINT16_C(0x4012), /* const/4 v0, #4 */
+        UINT16_C(0x0113), UINT16_C(0x0009), /* const/16 v1, #9 */
         UINT16_C(0x2071), UINT16_C(0x0003), UINT16_C(0x0010),
         UINT16_C(0x020a), UINT16_C(0x020f)
     };
