@@ -129,6 +129,46 @@ int apex_android_linker_resolve(void *context, const ApexElfSymbol *imported,
     return 0;
 }
 
+ApexAndroidLinkerStatus apex_android_linker_check_dependencies(
+    const ApexAndroidLinker *linker, const ApexElfInfo *module,
+    char *missing_soname, size_t missing_capacity) {
+    uint32_t i, j;
+    if (missing_soname != NULL && missing_capacity != 0u)
+        missing_soname[0] = '\0';
+    if (linker == NULL || module == NULL)
+        return APEX_LINKER_ERR_ARGUMENT;
+    if (linker->count > APEX_ANDROID_LINKER_MAX_MODULES ||
+        module->needed_count > APEX_ELF_MAX_NEEDED)
+        return APEX_LINKER_ERR_MODULE;
+
+    for (i = 0; i < module->needed_count; ++i) {
+        const char *needed = module->needed[i];
+        size_t length = bounded_length(needed, APEX_ELF_NAME_CAPACITY);
+        int found = 0;
+        if (length == 0u || length >= APEX_ELF_NAME_CAPACITY)
+            return APEX_LINKER_ERR_MODULE;
+        for (j = 0; j < linker->count; ++j) {
+            const ApexAndroidLinkerModule *candidate = &linker->modules[j];
+            if (candidate->active &&
+                same_name(candidate->elf.soname, needed,
+                          APEX_ELF_NAME_CAPACITY)) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            if (missing_soname != NULL && missing_capacity != 0u) {
+                size_t copy = length;
+                if (copy >= missing_capacity) copy = missing_capacity - 1u;
+                memcpy(missing_soname, needed, copy);
+                missing_soname[copy] = '\0';
+            }
+            return APEX_LINKER_ERR_DEPENDENCY;
+        }
+    }
+    return APEX_LINKER_OK;
+}
+
 const char *apex_android_linker_status_string(ApexAndroidLinkerStatus status) {
     switch (status) {
         case APEX_LINKER_OK: return "ok";
@@ -136,6 +176,7 @@ const char *apex_android_linker_status_string(ApexAndroidLinkerStatus status) {
         case APEX_LINKER_ERR_LIMIT: return "module registry limit reached";
         case APEX_LINKER_ERR_DUPLICATE: return "duplicate module SONAME";
         case APEX_LINKER_ERR_MODULE: return "module is not a validated loaded AArch64 ELF";
+        case APEX_LINKER_ERR_DEPENDENCY: return "required DT_NEEDED module is not loaded";
         default: return "unknown linker error";
     }
 }
