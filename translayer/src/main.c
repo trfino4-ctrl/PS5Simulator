@@ -133,7 +133,6 @@ typedef struct ApexLncAppParam {
     uint64_t crash_report;
     int32_t launch_flags;
 } ApexLncAppParam;
-extern "C" int sceSysmoduleLoadModuleInternal(uint32_t id);
 /* The SDK declares this symbol with an empty legacy prototype. Use a
    separately named C-linkage alias so the real launch ABI can be called
    without conflicting with that header declaration. */
@@ -1097,7 +1096,6 @@ static void launch_orbisweb(AppState *app, int user_id) {
     if (app->browser_settings_result != 0 || user_id < 0) return;
 
     /* OrbisWeb's released PS4 package uses title ID WISP00001. */
-    (void)sceSysmoduleLoadModuleInternal(0x80000010u); /* SystemService */
     ApexLncAppParam parameters;
     memset(&parameters, 0, sizeof(parameters));
     parameters.size = sizeof(parameters);
