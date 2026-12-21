@@ -65,8 +65,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y glslc libvulkan-dev python3-mako
           mkdir -p translayer/graphics/SPIRV-Headers/include/spirv
-          ln -sfn "$GITHUB_WORKSPACE/translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml" \\
-            "$GITHUB_WORKSPACE/translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml"
+          ln -sfn "$GITHUB_WORKSPACE/translayer/graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml" "$GITHUB_WORKSPACE/translayer/graphics/SPIRV-Headers/include/spirv/spir-v.xml"
 
           cat > translayer/graphics/opengnm-psbc/config.mak <<'EOF'
           OPENGNM_INCLUDE=../opengnm/include
