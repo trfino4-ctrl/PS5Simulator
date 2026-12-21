@@ -9,9 +9,13 @@
 #define FIXTURE_ROOT "build/apex_asset_fixture"
 #define FIXTURE_SUBDIR FIXTURE_ROOT "/textures"
 #define FIXTURE_FILE FIXTURE_SUBDIR "/demo.bin"
+#define FIXTURE_LINK FIXTURE_ROOT "/escape.bin"
+#define FIXTURE_DIR_LINK FIXTURE_ROOT "/outside"
 
 static void create_fixture(void) {
     FILE *file;
+    (void)remove(FIXTURE_LINK);
+    (void)remove(FIXTURE_DIR_LINK);
     (void)remove(FIXTURE_FILE);
     (void)rmdir(FIXTURE_SUBDIR);
     (void)rmdir(FIXTURE_ROOT);
@@ -24,6 +28,8 @@ static void create_fixture(void) {
 }
 
 static void remove_fixture(void) {
+    (void)remove(FIXTURE_LINK);
+    (void)remove(FIXTURE_DIR_LINK);
     (void)remove(FIXTURE_FILE);
     (void)rmdir(FIXTURE_SUBDIR);
     (void)rmdir(FIXTURE_ROOT);
@@ -129,6 +135,25 @@ static void test_reject_paths_and_invalid_handles(void) {
     remove_fixture();
 }
 
+static void test_reject_symlink_escape(void) {
+    ApexAndroidAssetManager manager;
+    ApexAndroidAsset asset;
+
+    create_fixture();
+    assert(symlink("/etc/passwd", FIXTURE_LINK) == 0);
+    assert(symlink("/etc", FIXTURE_DIR_LINK) == 0);
+    assert(apex_android_asset_manager_init(&manager, FIXTURE_ROOT) ==
+           APEX_ASSET_OK);
+
+    assert(apex_android_asset_open(&manager, "escape.bin", &asset) ==
+           APEX_ASSET_ERR_IO);
+    assert(apex_android_asset_open(&manager, "outside/passwd", &asset) ==
+           APEX_ASSET_ERR_IO);
+
+    apex_android_asset_manager_reset(&manager);
+    remove_fixture();
+}
+
 static void test_manager_validation(void) {
     ApexAndroidAssetManager manager;
 
@@ -148,6 +173,7 @@ static void test_manager_validation(void) {
 int main(void) {
     test_open_read_seek_and_close();
     test_reject_paths_and_invalid_handles();
+    test_reject_symlink_escape();
     test_manager_validation();
     puts("APEX Android asset access tests: PASS");
     return 0;
