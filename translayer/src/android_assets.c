@@ -4,6 +4,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <limits.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static size_t bounded_length(const char *text, size_t capacity) {
     size_t length = 0u;
@@ -66,15 +68,56 @@ void apex_android_asset_manager_reset(ApexAndroidAssetManager *manager) {
     if (manager != NULL) memset(manager, 0, sizeof(*manager));
 }
 
+/*
+ * Walk each path component relative to an already-open directory descriptor.
+ * O_NOFOLLOW prevents a symlink from redirecting any component outside the
+ * configured asset root. The final descriptor is checked to be a regular file.
+ */
+static int open_asset_beneath_root(const char *root, const char *relative_path) {
+    char path_copy[APEX_ASSET_PATH_CAPACITY];
+    char *cursor;
+    int directory_fd;
+    size_t length = strlen(relative_path);
+
+    if (length >= sizeof(path_copy)) return -1;
+    memcpy(path_copy, relative_path, length + 1u);
+
+    directory_fd = open(root, O_RDONLY | O_DIRECTORY);
+    if (directory_fd < 0) return -1;
+
+    cursor = path_copy;
+    for (;;) {
+        char *slash = strchr(cursor, '/');
+        int next_fd;
+
+        if (slash != NULL) *slash = '\0';
+        if (slash != NULL) {
+            next_fd = openat(directory_fd, cursor,
+                             O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+            if (next_fd < 0) {
+                close(directory_fd);
+                return -1;
+            }
+            close(directory_fd);
+            directory_fd = next_fd;
+            cursor = slash + 1;
+            continue;
+        }
+
+        next_fd = openat(directory_fd, cursor,
+                         O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+        close(directory_fd);
+        if (next_fd < 0) return -1;
+        return next_fd;
+    }
+}
+
 ApexAndroidAssetStatus apex_android_asset_open(
     const ApexAndroidAssetManager *manager, const char *relative_path,
     ApexAndroidAsset *asset) {
-    char full_path[APEX_ASSET_ROOT_CAPACITY + APEX_ASSET_PATH_CAPACITY + 2u];
-    size_t root_length;
-    size_t path_length;
-    int written;
+    int descriptor;
+    struct stat info;
     FILE *file;
-    long file_length;
 
     if (asset != NULL) memset(asset, 0, sizeof(*asset));
     if (manager == NULL || relative_path == NULL || asset == NULL)
@@ -82,27 +125,22 @@ ApexAndroidAssetStatus apex_android_asset_open(
     if (!manager->initialized) return APEX_ASSET_ERR_ROOT;
     if (!is_valid_relative_path(relative_path)) return APEX_ASSET_ERR_PATH;
 
-    root_length = strlen(manager->root_directory);
-    path_length = strlen(relative_path);
-    if (root_length + 1u + path_length >= sizeof(full_path))
-        return APEX_ASSET_ERR_PATH;
+    descriptor = open_asset_beneath_root(manager->root_directory, relative_path);
+    if (descriptor < 0) return APEX_ASSET_ERR_IO;
+    if (fstat(descriptor, &info) != 0 || !S_ISREG(info.st_mode) ||
+        info.st_size < 0) {
+        close(descriptor);
+        return APEX_ASSET_ERR_IO;
+    }
 
-    written = snprintf(full_path, sizeof(full_path), "%s/%s",
-                       manager->root_directory, relative_path);
-    if (written < 0 || (size_t)written >= sizeof(full_path))
-        return APEX_ASSET_ERR_PATH;
-
-    file = fopen(full_path, "rb");
-    if (file == NULL) return APEX_ASSET_ERR_IO;
-    if (fseek(file, 0L, SEEK_END) != 0 ||
-        (file_length = ftell(file)) < 0L ||
-        fseek(file, 0L, SEEK_SET) != 0) {
-        fclose(file);
+    file = fdopen(descriptor, "rb");
+    if (file == NULL) {
+        close(descriptor);
         return APEX_ASSET_ERR_IO;
     }
 
     asset->stream = (void *)file;
-    asset->length = (uint64_t)file_length;
+    asset->length = (uint64_t)info.st_size;
     asset->open = 1u;
     return APEX_ASSET_OK;
 }
