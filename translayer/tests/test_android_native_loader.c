@@ -1,5 +1,6 @@
 #include "android_native_loader.h"
 #include "guest_memory.h"
+#include "guest_cpu.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -115,6 +116,10 @@ static void make_module(uint8_t file[FILE_SIZE], int root_module) {
     put64(file + SYMBOL_OFFSET + 56u, 0x7770u);
     put64(file + SYMBOL_OFFSET + 64u, 8u);
     memcpy(file + STRING_OFFSET, strings, sizeof(strings));
+
+    /* Tiny executable guest function used by the loader-to-CPU integration test. */
+    put32(file + 0x100u, UINT32_C(0xd2800540)); /* MOVZ X0, #42 */
+    put32(file + 0x104u, UINT32_C(0xd65f03c0)); /* RET X30 */
 
     /* Symbol 1 is an undefined versioned import in root, a provider export in dependency. */
     put16(file + SYMBOL_OFFSET + 30u, root_module ? 0u : 1u);
@@ -259,6 +264,52 @@ static void test_loaded_pt_load_segments_bind_to_a64_memory(void) {
     apex_android_native_load_map_destroy(&map);
 }
 
+
+static void test_loaded_native_image_executes_through_guest_cpu(void) {
+    ApexAndroidNativeLoadMap map;
+    ApexGuestAddressSpace address_space;
+    ApexGuestCpuRunner runner;
+    ApexGuestCpuStats stats;
+    A64CpuState initial;
+    const ApexAndroidLoadedNativeModule *root;
+    uint64_t function_address, stop_address;
+
+    clear_modules();
+    write_module("build/native_map/libroot.so", 1);
+    write_module("build/native_map/libprovider.so", 0);
+    memset(&map, 0, sizeof(map));
+    apex_guest_address_space_init(&address_space);
+
+    assert(apex_android_native_load_map_create(
+        "build/native_map", "libroot.so", UINT64_C(0x3000000000), &map) ==
+        APEX_NATIVE_LOAD_OK);
+    assert(apex_android_native_load_map_map_guest(&map, &address_space) ==
+           APEX_NATIVE_LOAD_OK);
+    root = &map.modules[map.root_module_index];
+    function_address = root->load_bias + UINT64_C(0x100);
+    stop_address = function_address + UINT64_C(0x108);
+
+    memset(&initial, 0, sizeof(initial));
+    initial.pc = function_address;
+    initial.x[30] = stop_address;
+    assert(apex_guest_cpu_runner_init(
+        &runner, &address_space, &initial, stop_address) == APEX_GUEST_CPU_OK);
+
+    assert(apex_guest_cpu_run(&runner, 16u, &stats) == APEX_GUEST_CPU_HALTED);
+    assert(runner.state.x[0] == 42u);
+    assert(runner.state.pc == stop_address);
+    assert(stats.instructions_executed == 2u);
+    assert(stats.blocks_executed == 1u);
+    assert(stats.jit_blocks_executed == 1u);
+
+    apex_guest_cpu_runner_destroy(&runner);
+    assert(apex_android_native_load_map_unmap_guest(&map, &address_space) ==
+           APEX_NATIVE_LOAD_OK);
+    assert(address_space.region_count == 0u);
+    apex_guest_address_space_reset(&address_space);
+    apex_android_native_load_map_destroy(&map);
+}
+
 static void test_virtual_platform_provider_satisfies_needed_and_relocation(void) {
     ApexAndroidNativeLoadMap map;
     ApexAndroidLinker platform_linker;
@@ -360,6 +411,7 @@ int main(void) {
 
     test_cross_module_symbol_relocations();
     test_loaded_pt_load_segments_bind_to_a64_memory();
+    test_loaded_native_image_executes_through_guest_cpu();
     clear_modules();
     test_virtual_platform_provider_satisfies_needed_and_relocation();
     test_missing_dependency_is_not_mapped();
