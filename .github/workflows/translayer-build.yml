@@ -225,8 +225,8 @@ jobs:
               test -n "$AR_BIN"
               echo "Using archiver: $AR_BIN"
 
-              # The pinned OpenOrbis SDK's sys/types.h does not expose
-              # u_short/u_int under this target's feature configuration.
+              # The pinned OpenOrbis SDK sys/types.h does not expose
+              # u_short/u_int under this target feature configuration.
               # Provide the exact BSD aliases before any <orbis/...> header.
               COMPAT_HEADER="$VULKAN_DIR/openorbis_bsd_types.h"
               printf "%s\\n" "#include <sys/types.h>" "typedef unsigned short u_short;" "typedef unsigned int u_int;" > "$COMPAT_HEADER"
