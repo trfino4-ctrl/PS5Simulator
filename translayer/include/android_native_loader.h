@@ -4,6 +4,7 @@
 #include "android_linker.h"
 #include "android_native_deps.h"
 #include "guest_memory.h"
+#include "guest_cpu.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -13,6 +14,8 @@ extern "C" {
 
 #define APEX_ANDROID_NATIVE_LOADER_MAX_IMAGE_BYTES APEX_ANDROID_NATIVE_MAX_LIBRARY_SIZE
 #define APEX_ANDROID_NATIVE_LOADER_MAX_TOTAL_IMAGE_BYTES APEX_ANDROID_NATIVE_MAX_TOTAL_SIZE
+#define APEX_ANDROID_NATIVE_CONSTRUCTOR_RETURN_PC UINT64_MAX
+#define APEX_ANDROID_NATIVE_MAX_CONSTRUCTORS 16384u
 
 typedef enum {
     APEX_NATIVE_LOAD_OK = 0,
@@ -23,7 +26,9 @@ typedef enum {
     APEX_NATIVE_LOAD_ERR_SYMBOL = -1304,
     APEX_NATIVE_LOAD_ERR_LIMIT = -1305,
     APEX_NATIVE_LOAD_ERR_MEMORY = -1306,
-    APEX_NATIVE_LOAD_ERR_LINKER = -1307
+    APEX_NATIVE_LOAD_ERR_LINKER = -1307,
+    APEX_NATIVE_LOAD_ERR_CONSTRUCTOR = -1308,
+    APEX_NATIVE_LOAD_ERR_CONSTRUCTOR_BUDGET = -1309
 } ApexAndroidNativeLoadStatus;
 
 typedef struct {
@@ -79,6 +84,14 @@ ApexAndroidNativeLoadStatus apex_android_native_load_map_create_with_linker(
     uint64_t guest_base, const ApexAndroidLinker *platform_linker,
     ApexAndroidNativeLoadMap *out_map);
 void apex_android_native_load_map_destroy(ApexAndroidNativeLoadMap *map);
+/* Run DT_INIT and DT_INIT_ARRAY in dependency-first module order. The caller
+ * maps the load map into runner->space, provides a writable aligned guest
+ * stack, and initializes runner with the constructor return sentinel below.
+ * Register required Bionic/JNI callouts first; unsupported calls fail closed. */
+ApexAndroidNativeLoadStatus apex_android_native_load_map_run_constructors(
+    const ApexAndroidNativeLoadMap *map, ApexGuestCpuRunner *runner,
+    uint64_t argc, uint64_t argv, uint64_t envp,
+    uint64_t instruction_budget_per_constructor, uint32_t *out_executed);
 /* Map each PT_LOAD segment with ELF-derived R/W/X permissions. Mapping is
  * transactional: on failure, every segment added by this call is removed. */
 ApexAndroidNativeLoadStatus apex_android_native_load_map_map_guest(

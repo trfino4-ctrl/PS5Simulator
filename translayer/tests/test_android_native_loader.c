@@ -48,7 +48,7 @@ static void make_module(uint8_t file[FILE_SIZE], int root_module) {
         "\0external_fn\0internal_data\0LIBC\0libprovider.so\0";
     uint8_t *program, *dynamic;
     unsigned i;
-    const uint64_t tags[18][2] = {
+    const uint64_t tags[19][2] = {
         {5u, STRING_OFFSET}, {10u, sizeof(strings)},
         {6u, SYMBOL_OFFSET}, {11u, 24u},
         {UINT64_C(0x6ffffef5), HASH_OFFSET},
@@ -59,7 +59,7 @@ static void make_module(uint8_t file[FILE_SIZE], int root_module) {
         {UINT64_C(0x6ffffffd), 1u},
         {7u, RELA_OFFSET}, {8u, 48u}, {9u, 24u},
         {23u, JMP_OFFSET}, {2u, 24u}, {20u, 7u},
-        {14u, root_module ? 13u : 32u}, {0u, 0u}
+        {14u, root_module ? 13u : 32u}, {12u, 0x120u}, {0u, 0u}
     };
 
     memset(file, 0, FILE_SIZE);
@@ -83,21 +83,21 @@ static void make_module(uint8_t file[FILE_SIZE], int root_module) {
     put32(program, 2u); put32(program + 4u, 6u);
     put64(program + 8u, DYNAMIC_OFFSET);
     put64(program + 16u, DYNAMIC_OFFSET);
-    put64(program + 32u, root_module ? 304u : 288u);
-    put64(program + 40u, root_module ? 304u : 288u);
+    put64(program + 32u, root_module ? 320u : 304u);
+    put64(program + 40u, root_module ? 320u : 304u);
     put64(program + 48u, 8u);
 
     dynamic = file + DYNAMIC_OFFSET;
-    for (i = 0u; i < 18u; ++i) {
+    for (i = 0u; i < 19u; ++i) {
         put64(dynamic + i * 16u, tags[i][0]);
         put64(dynamic + i * 16u + 8u, tags[i][1]);
     }
     if (root_module) {
         /* Add DT_NEEDED(libprovider.so), followed by the real DT_NULL. */
-        put64(dynamic + 17u * 16u, 1u);
-        put64(dynamic + 17u * 16u + 8u, 32u);
-        put64(dynamic + 18u * 16u, 0u);
-        put64(dynamic + 18u * 16u + 8u, 0u);
+        put64(dynamic + 18u * 16u, 1u);
+        put64(dynamic + 18u * 16u + 8u, 32u);
+        put64(dynamic + 19u * 16u, 0u);
+        put64(dynamic + 19u * 16u + 8u, 0u);
     }
 
     put32(file + HASH_OFFSET, 1u);
@@ -120,6 +120,10 @@ static void make_module(uint8_t file[FILE_SIZE], int root_module) {
     /* Tiny executable guest function used by the loader-to-CPU integration test. */
     put32(file + 0x100u, UINT32_C(0xd2800540)); /* MOVZ X0, #42 */
     put32(file + 0x104u, UINT32_C(0xd65f03c0)); /* RET X30 */
+    /* Constructors set X19 differently so dependency-first order is observable. */
+    put32(file + 0x120u, root_module ? UINT32_C(0xd2800053) :
+                                      UINT32_C(0xd2800033)); /* MOVZ X19, #2/#1 */
+    put32(file + 0x124u, UINT32_C(0xd65f03c0)); /* RET X30 */
 
     /* Symbol 1 is an undefined versioned import in root, a provider export in dependency. */
     put16(file + SYMBOL_OFFSET + 30u, root_module ? 0u : 1u);
@@ -310,6 +314,48 @@ static void test_loaded_native_image_executes_through_guest_cpu(void) {
     apex_android_native_load_map_destroy(&map);
 }
 
+static void test_native_constructors_execute_dependency_first(void) {
+    ApexAndroidNativeLoadMap map;
+    ApexGuestAddressSpace address_space;
+    ApexGuestCpuRunner runner;
+    A64CpuState initial;
+    uint8_t stack[4096];
+    const uint64_t stack_base = UINT64_C(0x5000000000);
+    uint32_t executed = 0u;
+
+    clear_modules();
+    write_module("build/native_map/libroot.so", 1);
+    write_module("build/native_map/libprovider.so", 0);
+    memset(&map, 0, sizeof(map));
+    apex_guest_address_space_init(&address_space);
+    assert(apex_android_native_load_map_create(
+        "build/native_map", "libroot.so", UINT64_C(0x4000000000), &map) ==
+        APEX_NATIVE_LOAD_OK);
+    assert(apex_android_native_load_map_map_guest(&map, &address_space) ==
+           APEX_NATIVE_LOAD_OK);
+    assert(apex_guest_address_space_map(&address_space, stack_base,
+        sizeof(stack), stack, APEX_GUEST_MEM_READ | APEX_GUEST_MEM_WRITE) ==
+        APEX_GUEST_MEMORY_OK);
+
+    memset(&initial, 0, sizeof(initial));
+    initial.sp = stack_base + sizeof(stack);
+    assert(apex_guest_cpu_runner_init(&runner, &address_space, &initial,
+        APEX_ANDROID_NATIVE_CONSTRUCTOR_RETURN_PC) == APEX_GUEST_CPU_OK);
+    assert(apex_android_native_load_map_run_constructors(&map, &runner,
+        1u, 0u, 0u, 16u, &executed) == APEX_NATIVE_LOAD_OK);
+    assert(executed == 2u);
+    /* Provider writes 1 first; root writes 2 afterwards. */
+    assert(runner.state.x[19] == 2u);
+    assert(runner.state.pc == APEX_ANDROID_NATIVE_CONSTRUCTOR_RETURN_PC);
+
+    apex_guest_cpu_runner_destroy(&runner);
+    assert(apex_guest_address_space_unmap(&address_space, stack_base,
+        sizeof(stack)) == APEX_GUEST_MEMORY_OK);
+    assert(apex_android_native_load_map_unmap_guest(&map, &address_space) ==
+           APEX_NATIVE_LOAD_OK);
+    apex_android_native_load_map_destroy(&map);
+}
+
 static void test_virtual_platform_provider_satisfies_needed_and_relocation(void) {
     ApexAndroidNativeLoadMap map;
     ApexAndroidLinker platform_linker;
@@ -412,6 +458,7 @@ int main(void) {
     test_cross_module_symbol_relocations();
     test_loaded_pt_load_segments_bind_to_a64_memory();
     test_loaded_native_image_executes_through_guest_cpu();
+    test_native_constructors_execute_dependency_first();
     clear_modules();
     test_virtual_platform_provider_satisfies_needed_and_relocation();
     test_missing_dependency_is_not_mapped();

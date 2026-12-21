@@ -480,6 +480,83 @@ const ApexAndroidLoadedNativeModule *apex_android_native_load_map_find(
     return NULL;
 }
 
+ApexAndroidNativeLoadStatus apex_android_native_load_map_run_constructors(
+    const ApexAndroidNativeLoadMap *map, ApexGuestCpuRunner *runner,
+    uint64_t argc, uint64_t argv, uint64_t envp,
+    uint64_t instruction_budget_per_constructor, uint32_t *out_executed) {
+    uint32_t module_index;
+    ApexGuestAddressSpace *space;
+
+    if (out_executed != NULL) *out_executed = 0u;
+    if (map == NULL || runner == NULL || out_executed == NULL ||
+        map->module_count == 0u ||
+        map->module_count > APEX_ANDROID_DEPS_MAX_MODULES ||
+        !runner->initialized || runner->space == NULL ||
+        instruction_budget_per_constructor == 0u ||
+        runner->stop_pc != APEX_ANDROID_NATIVE_CONSTRUCTOR_RETURN_PC)
+        return APEX_NATIVE_LOAD_ERR_ARGUMENT;
+
+    space = runner->space;
+    if (runner->state.sp < 16u || (runner->state.sp & 15u) != 0u ||
+        apex_guest_address_space_check(space, runner->state.sp - 1u, 1u,
+            APEX_GUEST_MEM_WRITE) != APEX_GUEST_MEMORY_OK)
+        return APEX_NATIVE_LOAD_ERR_MEMORY;
+
+    /* Module array order is dependency-first, as produced by the planner. */
+    for (module_index = 0u; module_index < map->module_count; ++module_index) {
+        const ApexAndroidLoadedNativeModule *module = &map->modules[module_index];
+        uint64_t *functions = NULL;
+        size_t function_count = 0u, i;
+        ApexElfStatus elf_status;
+
+        if (module->image_bytes == NULL || !module->elf.loaded)
+            return APEX_NATIVE_LOAD_ERR_ELF;
+        elf_status = apex_elf_get_init_functions(&module->elf,
+            module->image_bytes, module->image_size, NULL, 0u, &function_count);
+        if (elf_status != APEX_ELF_OK &&
+            elf_status != APEX_ELF_ERR_BUFFER_TOO_SMALL)
+            return APEX_NATIVE_LOAD_ERR_ELF;
+        if (function_count == 0u) continue;
+        if (function_count > APEX_ANDROID_NATIVE_MAX_CONSTRUCTORS ||
+            function_count > SIZE_MAX / sizeof(*functions))
+            return APEX_NATIVE_LOAD_ERR_LIMIT;
+        functions = (uint64_t *)malloc(function_count * sizeof(*functions));
+        if (functions == NULL) return APEX_NATIVE_LOAD_ERR_MEMORY;
+        elf_status = apex_elf_get_init_functions(&module->elf,
+            module->image_bytes, module->image_size, functions,
+            function_count, &function_count);
+        if (elf_status != APEX_ELF_OK) {
+            free(functions);
+            return APEX_NATIVE_LOAD_ERR_ELF;
+        }
+        for (i = 0u; i < function_count; ++i) {
+            ApexGuestCpuStatus cpu_status;
+            if ((functions[i] & 3u) != 0u ||
+                apex_guest_address_space_check(space, functions[i], 4u,
+                    APEX_GUEST_MEM_EXEC) != APEX_GUEST_MEMORY_OK) {
+                free(functions);
+                return APEX_NATIVE_LOAD_ERR_MEMORY;
+            }
+            runner->state.pc = functions[i];
+            runner->state.x[0] = argc;
+            runner->state.x[1] = argv;
+            runner->state.x[2] = envp;
+            runner->state.x[30] = APEX_ANDROID_NATIVE_CONSTRUCTOR_RETURN_PC;
+            cpu_status = apex_guest_cpu_run(runner,
+                instruction_budget_per_constructor, NULL);
+            if (cpu_status != APEX_GUEST_CPU_HALTED) {
+                free(functions);
+                return cpu_status == APEX_GUEST_CPU_BUDGET_EXHAUSTED ?
+                    APEX_NATIVE_LOAD_ERR_CONSTRUCTOR_BUDGET :
+                    APEX_NATIVE_LOAD_ERR_CONSTRUCTOR;
+            }
+            ++(*out_executed);
+        }
+        free(functions);
+    }
+    return APEX_NATIVE_LOAD_OK;
+}
+
 const char *apex_android_native_load_status_string(
     ApexAndroidNativeLoadStatus status) {
     switch (status) {
@@ -492,6 +569,8 @@ const char *apex_android_native_load_status_string(
         case APEX_NATIVE_LOAD_ERR_LIMIT: return "native load-map resource limit exceeded";
         case APEX_NATIVE_LOAD_ERR_MEMORY: return "native load-map allocation failed";
         case APEX_NATIVE_LOAD_ERR_LINKER: return "native module registration failed";
+        case APEX_NATIVE_LOAD_ERR_CONSTRUCTOR: return "native constructor execution failed";
+        case APEX_NATIVE_LOAD_ERR_CONSTRUCTOR_BUDGET: return "native constructor instruction budget exhausted";
         default: return "unknown native load-map error";
     }
 }

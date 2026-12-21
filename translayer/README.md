@@ -17,6 +17,12 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 
 A game should only be marked compatible after a reproducible test on real hardware.
 
+## Included in milestone 0.7.15
+
+- Added bounded execution of `+"`DT_INIT`"+` and `+"`DT_INIT_ARRAY`"+` functions through the existing guest CPU dispatcher.
+- Constructors run in dependency-first module order with AArch64 argument registers, an explicit return sentinel, executable-address checks and a per-constructor instruction budget.
+- The caller must supply a mapped writable guest stack and register required Bionic/JNI callouts. Unsupported guest calls fail explicitly; this does not provide complete Android startup.
+
 ## Included in milestone 0.7.14
 
 - The AArch64 ELF inspector now validates `DT_INIT`, `DT_INIT_ARRAY` and `DT_INIT_ARRAYSZ` metadata, including executable-segment, range and pointer-width checks.
@@ -313,7 +319,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.7.14**
+Package version: **0.7.15**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -353,7 +359,8 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 | 0.7.9 | Virtual SONAME providers and version-aware native symbol resolution to registered guest callout addresses; virtual providers satisfy DT_NEEDED checks | Added as linker infrastructure |
 | 0.7.10 | Multi-module ELF load-map, supported cross-module relocations, PT_LOAD guest mapping and bounded guest CPU dispatcher | Added for supported AArch64 subset |
 | 0.7.11 | End-to-end staged ELF → guest memory → AArch64 CPU/JIT execution test | Added; Android application bootstrap remains pending |
-| 0.7.14 | Validate DT_INIT/DT_INIT_ARRAY metadata and collect constructor guest addresses | Added; constructor execution remains pending |
+| 0.7.14 | Validate DT_INIT/DT_INIT_ARRAY metadata and collect constructor guest addresses | Added |
+| 0.7.15 | Execute native constructors through bounded guest CPU in dependency-first order | Added; Bionic/JNI and Android startup remain pending |
 | 0.7 | Graphics capability probe and constrained GLES/Vulkan path | Planned |
 | 0.7 | Audio, storage, lifecycle and per-game profiles | Planned |
 | 0.8 | Game-by-game compatibility tests and performance profiling | Planned |
