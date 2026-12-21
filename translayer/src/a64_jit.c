@@ -322,9 +322,9 @@ static void emit_bitfield(CodeWriter *w, const A64IROp *op) {
             emit_u8(w, 0xc1); emit_u8(w, 0xc8);
             emit_u8(w, op->shift_amount);
         }
-        emit_movabs_rcx(w, op->immediate2);
+        emit_movabs_rcx(w, op->immediate & op->immediate2);
         if (width64) emit_u8(w, 0x48);
-        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* bot & tmask */
+        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* bot & wmask & tmask */
     } else if (op->opcode == A64_OP_SBFM) {
         /* RDX keeps the unrotated source for the arithmetic sign fill. */
         emit_guest_read(w, op->rn, op->width, 0, X_RDX);
@@ -335,9 +335,9 @@ static void emit_bitfield(CodeWriter *w, const A64IROp *op) {
             emit_u8(w, 0xc1); emit_u8(w, 0xc8);
             emit_u8(w, op->shift_amount); /* ror bot */
         }
-        emit_movabs_rcx(w, op->immediate2);
+        emit_movabs_rcx(w, op->immediate & op->immediate2);
         if (width64) emit_u8(w, 0x48);
-        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* bot & tmask */
+        emit_u8(w, 0x21); emit_u8(w, 0xc8); /* bot & wmask & tmask */
         if (width64) emit_u8(w, 0x48);
         emit_u8(w, 0xc1); emit_u8(w, 0xfa);
         emit_u8(w, op->condition); /* asr source,imms */
