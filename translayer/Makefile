@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.3
+VERSION     := 0.7.4
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -41,6 +41,7 @@ HOST_ZIP_TEST := $(INTDIR)/android_zip_tests
 HOST_LINKER_TEST := $(INTDIR)/android_linker_tests
 HOST_NATIVE_LIB_TEST := $(INTDIR)/android_native_libs_tests
 HOST_NATIVE_DEPS_TEST := $(INTDIR)/android_native_deps_tests
+HOST_NATIVE_LOADER_TEST := $(INTDIR)/android_native_loader_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -52,7 +53,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -115,7 +116,10 @@ $(HOST_NATIVE_LIB_TEST): src/android_native_libs.c src/android_zip.c tests/test_
 $(HOST_NATIVE_DEPS_TEST): src/android_native_deps.c src/android_elf.c tests/test_android_native_deps.c include/android_native_deps.h include/android_elf.h include/android_native_libs.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_native_deps.c src/android_elf.c tests/test_android_native_deps.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST)
+$(HOST_NATIVE_LOADER_TEST): src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c tests/test_android_native_loader.c include/android_native_loader.h include/android_native_deps.h include/android_linker.h include/android_elf.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_native_loader.c src/android_native_deps.c src/android_linker.c src/android_elf.c tests/test_android_native_loader.c -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST) $(HOST_NATIVE_LOADER_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
@@ -136,6 +140,7 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_LINKER_TEST)
 	./$(HOST_NATIVE_LIB_TEST)
 	./$(HOST_NATIVE_DEPS_TEST)
+	./$(HOST_NATIVE_LOADER_TEST)
 
 $(ZLIB_PS4_DIR):
 	mkdir -p $@
