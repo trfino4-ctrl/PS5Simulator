@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.12 foundation. The project now links a pinned OpenGNM Orbis backend and includes a PS4-only GNM command-submission smoke test. The test allocates Garlic direct memory, builds a bounded draw command buffer, submits it to the GNM driver and checks an end-of-pipe marker. It validates GPU command submission only: it does not render pixels or translate Android Vulkan/OpenGL ES calls. Android application startup, complete Bionic/JNI ABI coverage, graphics API translation, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.13 graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
 
 ## Architecture
 
@@ -16,6 +16,15 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.13
+
+- Added a pinned OpenGNM-PSBC host submodule and CI steps to generate Mesa/GLSL support headers, compile GLSL to SPIR-V, then compile PS4-base GFX7 vertex and pixel shader binaries.
+- Added a real GNM draw path: two render-target views are created over the app's two linear VideoOut buffers; shader metadata and code are loaded from `/app0/assets/shaders`; the GPU command buffer selects the active target, applies viewport/scissor state, binds VS/PS and issues a three-vertex triangle-list draw.
+- The GPU completion marker is checked before the caller submits that same framebuffer to VideoOut. GNM renderer memory is released at application shutdown and on partial initialization failure.
+- The GPU Lab can initialize the renderer and overlays the triangle into its right-hand panel while retaining the existing UI.
+- PKG generation includes both shader binaries; CI validates that both entries exist in the final package.
+- Build success proves that the shader binaries, renderer and PKG compile together. It does not prove that the triangle has been visually verified on a physical PS4, and it does not mean Android Vulkan/OpenGL ES calls are translated. The next verification is a hardware test on the target firmware, followed by Android graphics API mapping.
 
 ## Included in milestone 0.7.12
 
