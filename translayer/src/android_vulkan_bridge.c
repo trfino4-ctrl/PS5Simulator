@@ -10,7 +10,19 @@ enum {
     APEX_VK_CALLOUT_ENUMERATE_INSTANCE_VERSION = 1,
     APEX_VK_CALLOUT_ENUMERATE_INSTANCE_EXTENSIONS = 2,
     APEX_VK_CALLOUT_CREATE_INSTANCE = 3,
-    APEX_VK_CALLOUT_DESTROY_INSTANCE = 4
+    APEX_VK_CALLOUT_DESTROY_INSTANCE = 4,
+    APEX_VK_CALLOUT_ENUMERATE_PHYSICAL_DEVICES = 5,
+    APEX_VK_CALLOUT_GET_PHYSICAL_DEVICE_PROPERTIES = 6,
+    APEX_VK_CALLOUT_GET_PHYSICAL_DEVICE_FEATURES = 7,
+    APEX_VK_CALLOUT_GET_QUEUE_FAMILY_PROPERTIES = 8,
+    APEX_VK_CALLOUT_GET_PHYSICAL_DEVICE_MEMORY_PROPERTIES = 9,
+    APEX_VK_CALLOUT_ENUMERATE_DEVICE_EXTENSIONS = 10,
+    APEX_VK_CALLOUT_CREATE_DEVICE = 11,
+    APEX_VK_CALLOUT_DESTROY_DEVICE = 12,
+    APEX_VK_CALLOUT_GET_DEVICE_QUEUE = 13,
+    APEX_VK_CALLOUT_DEVICE_WAIT_IDLE = 14,
+    APEX_VK_CALLOUT_QUEUE_WAIT_IDLE = 15,
+    APEX_VK_CALLOUT_GET_DEVICE_PROC_ADDR = 16
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -18,7 +30,19 @@ static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
     "vkEnumerateInstanceVersion",
     "vkEnumerateInstanceExtensionProperties",
     "vkCreateInstance",
-    "vkDestroyInstance"
+    "vkDestroyInstance",
+    "vkEnumeratePhysicalDevices",
+    "vkGetPhysicalDeviceProperties",
+    "vkGetPhysicalDeviceFeatures",
+    "vkGetPhysicalDeviceQueueFamilyProperties",
+    "vkGetPhysicalDeviceMemoryProperties",
+    "vkEnumerateDeviceExtensionProperties",
+    "vkCreateDevice",
+    "vkDestroyDevice",
+    "vkGetDeviceQueue",
+    "vkDeviceWaitIdle",
+    "vkQueueWaitIdle",
+    "vkGetDeviceProcAddr"
 };
 
 static int read_guest_bytes(
@@ -187,6 +211,7 @@ ApexAndroidVulkanStatus apex_android_vulkan_bridge_init(
     bridge->runner = runner;
     bridge->linker = linker;
     bridge->host_get_instance_proc_addr = host_get_instance_proc_addr;
+    bridge->instance = VK_NULL_HANDLE;
     bridge->guest_address_base = guest_address_base;
 
     {
@@ -365,6 +390,7 @@ static ApexGuestCpuCalloutAction callout_create_instance(
     }
     if (!write_guest_bytes(space, state->x[2], &instance, sizeof(instance)))
         return APEX_GUEST_CPU_CALLOUT_ERROR;
+    if (result == VK_SUCCESS) bridge->instance = instance;
     state->x[0] = (uint64_t)(int64_t)result;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
@@ -379,6 +405,7 @@ static ApexGuestCpuCalloutAction callout_destroy_instance(
         bridge, instance, "vkDestroyInstance");
     if (function == NULL) return APEX_GUEST_CPU_CALLOUT_ERROR;
     function(instance, NULL);
+    if (bridge->instance == instance) bridge->instance = VK_NULL_HANDLE;
     state->x[0] = 0u;
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
