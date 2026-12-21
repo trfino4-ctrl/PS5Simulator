@@ -181,6 +181,11 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --user root --workdir /workspace --volume "$GITHUB_WORKSPACE/translayer:/workspace" openorbisofficial/toolchain:latest bash -euo pipefail -c '
+            # The vendored Mesa snapshot generates VTN IDs from this XML path.
+            # Recreate it inside the container: a host-absolute symlink is not
+            # resolvable from the OpenOrbis container mount namespace.
+            mkdir -p graphics/SPIRV-Headers/include/spirv
+            cp graphics/opengnm-psbc/src/compiler/spirv/spir-v.xml graphics/SPIRV-Headers/include/spirv/spir-v.xml
             make -C graphics/opengnm-psbc -f Makefile.orbis -j2
             test -s graphics/opengnm-psbc/libpsbc.orbis.a
             make -C graphics/vulkan-ps4 -f Makefile.orbis -j2
