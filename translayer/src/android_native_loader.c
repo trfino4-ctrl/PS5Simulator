@@ -113,9 +113,61 @@ void apex_android_native_load_map_destroy(ApexAndroidNativeLoadMap *map) {
     memset(map, 0, sizeof(*map));
 }
 
-ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
+static int dependency_plan_contains_soname(
+    const ApexAndroidDependencyPlan *plan, const char *soname) {
+    uint32_t i;
+    if (plan == NULL || soname == NULL) return 0;
+    for (i = 0u; i < plan->discovered_count; ++i) {
+        if (strcmp(plan->nodes[i].elf.soname, soname) == 0) return 1;
+    }
+    return 0;
+}
+
+static ApexAndroidNativeLoadStatus copy_platform_exports(
+    ApexAndroidNativeLoadMap *out_map,
+    const ApexAndroidLinker *platform_linker,
+    const ApexAndroidDependencyPlan *plan) {
+    uint32_t i;
+    if (platform_linker == NULL) return APEX_NATIVE_LOAD_OK;
+    if (platform_linker->count > APEX_ANDROID_LINKER_MAX_MODULES ||
+        platform_linker->callout_count > APEX_ANDROID_LINKER_MAX_CALLOUTS)
+        return APEX_NATIVE_LOAD_ERR_LINKER;
+
+    /* Keep local APK modules earlier in lookup order than platform providers. */
+    for (i = 0u; i < platform_linker->count; ++i) {
+        const ApexAndroidLinkerModule *external = &platform_linker->modules[i];
+        ApexAndroidLinkerStatus linker_status;
+        if (!external->active ||
+            dependency_plan_contains_soname(plan, external->elf.soname))
+            continue;
+        linker_status = apex_android_linker_add_loaded(
+            &out_map->linker, external->file, external->file_size,
+            &external->elf);
+        if (linker_status != APEX_LINKER_OK)
+            return linker_status == APEX_LINKER_ERR_LIMIT ?
+                APEX_NATIVE_LOAD_ERR_LIMIT : APEX_NATIVE_LOAD_ERR_LINKER;
+    }
+
+    for (i = 0u; i < platform_linker->callout_count; ++i) {
+        const ApexAndroidLinkerCallout *callout =
+            &platform_linker->callouts[i];
+        ApexAndroidLinkerStatus linker_status;
+        if (!callout->active) continue;
+        linker_status = apex_android_linker_add_callout(
+            &out_map->linker, callout->provider_soname,
+            callout->symbol_name, callout->version_name,
+            callout->guest_address);
+        if (linker_status != APEX_LINKER_OK)
+            return linker_status == APEX_LINKER_ERR_CALLOUT_LIMIT ?
+                APEX_NATIVE_LOAD_ERR_LIMIT : APEX_NATIVE_LOAD_ERR_LINKER;
+    }
+    return APEX_NATIVE_LOAD_OK;
+}
+
+ApexAndroidNativeLoadStatus apex_android_native_load_map_create_with_linker(
     const char *staging_directory, const char *root_file_name,
-    uint64_t guest_base, ApexAndroidNativeLoadMap *out_map) {
+    uint64_t guest_base, const ApexAndroidLinker *platform_linker,
+    ApexAndroidNativeLoadMap *out_map) {
     ApexAndroidDependencyPlan *plan;
     ApexAndroidDependencyStatus dependency_status;
     ApexAndroidNativeLoadStatus status = APEX_NATIVE_LOAD_ERR_ELF;
@@ -131,8 +183,8 @@ ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
 
     plan = (ApexAndroidDependencyPlan *)calloc(1u, sizeof(*plan));
     if (plan == NULL) return APEX_NATIVE_LOAD_ERR_MEMORY;
-    dependency_status = apex_android_native_build_dependency_plan(
-        staging_directory, root_file_name, plan);
+    dependency_status = apex_android_native_build_dependency_plan_with_linker(
+        staging_directory, root_file_name, platform_linker, plan);
     if (dependency_status == APEX_DEPS_ERR_MISSING) {
         out_map->dependency_cycle_count = plan->cycle_count;
         memcpy(out_map->first_missing_from_soname,
@@ -249,8 +301,8 @@ ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
     }
 
     /*
-     * Phase 2: publish every module in the shared symbol scope before asking
-     * the ELF loader to apply any cross-module symbol relocations.
+     * Phase 2: publish every local module, then registered platform modules
+     * and virtual callout exports in the same symbol scope before relocations.
      */
     for (i = 0u; i < out_map->module_count; ++i) {
         ApexAndroidLoadedNativeModule *module = &out_map->modules[i];
@@ -268,6 +320,9 @@ ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
         }
         module->elf = loaded_info;
     }
+
+    status = copy_platform_exports(out_map, platform_linker, plan);
+    if (status != APEX_NATIVE_LOAD_OK) goto failed;
 
     /*
      * Phase 3: stage each PT_LOAD image and resolve supported symbol relocations
@@ -298,6 +353,13 @@ failed:
     free(plan);
     apex_android_native_load_map_destroy(out_map);
     return status;
+}
+
+ApexAndroidNativeLoadStatus apex_android_native_load_map_create(
+    const char *staging_directory, const char *root_file_name,
+    uint64_t guest_base, ApexAndroidNativeLoadMap *out_map) {
+    return apex_android_native_load_map_create_with_linker(
+        staging_directory, root_file_name, guest_base, NULL, out_map);
 }
 
 static ApexAndroidNativeLoadStatus guest_memory_status_to_loader(
