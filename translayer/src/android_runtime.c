@@ -221,6 +221,27 @@ ApexAndroidStatus apex_android_runtime_dispatch(
     return APEX_ANDROID_OK;
 }
 
+ApexAndroidStatus apex_android_runtime_set_gamepad(
+    ApexAndroidRuntime *runtime, ApexControlContext context,
+    const ApexPadState *pad, int connected) {
+    ApexPadState neutral;
+    if (runtime == NULL) return APEX_ANDROID_ERR_ARGUMENT;
+    if (runtime->state == APEX_ANDROID_STATE_UNINITIALIZED ||
+        runtime->state == APEX_ANDROID_STATE_DESTROYED ||
+        runtime->state == APEX_ANDROID_STATE_FAILED)
+        return APEX_ANDROID_ERR_STATE;
+    if (context < 0 || context >= APEX_CONTEXT_COUNT)
+        return APEX_ANDROID_ERR_ARGUMENT;
+    memset(&neutral, 0, sizeof(neutral));
+    runtime->gamepad_context = context;
+    runtime->gamepad_connected = connected ? 1u : 0u;
+    if (!connected) pad = &neutral;
+    if (pad == NULL || apex_control_map(apex_gta5_control_profile(), context,
+                                        pad, &runtime->gamepad_input) != 0)
+        return APEX_ANDROID_ERR_ARGUMENT;
+    return APEX_ANDROID_OK;
+}
+
 ApexAndroidStatus apex_android_runtime_fail(ApexAndroidRuntime *runtime,
     int32_t failure_code) {
     if (runtime == NULL) return APEX_ANDROID_ERR_ARGUMENT;
