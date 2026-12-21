@@ -39,6 +39,20 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* ADD/SUB shifted-register forms, S=0, LSL/LSR only. */
+ if ((insn & UINT32_C(0x1f200000)) == UINT32_C(0x0b000000)) {
+  uint8_t sf=(uint8_t)(insn>>31), subtract=(uint8_t)((insn>>30)&1u);
+  uint8_t flags=(uint8_t)((insn>>29)&1u), shift=(uint8_t)((insn>>22)&3u);
+  uint8_t amount=(uint8_t)((insn>>10)&63u);
+  if (flags || ((insn>>21)&1u) || shift>1 || (!sf && amount>=32))
+   return A64_ERR_UNSUPPORTED;
+  op->opcode=subtract?A64_OP_SUB_REG:A64_OP_ADD_REG;
+  op->width=sf?64:32;op->rd=(uint8_t)(insn&31u);
+  op->rn=(uint8_t)((insn>>5)&31u);op->rm=(uint8_t)((insn>>16)&31u);
+  op->shift_type=shift;op->shift_amount=amount;
+  return A64_OK;
+ }
+
  /* MOVZ and MOVK. MOVN is intentionally not approximated. */
  key=insn & UINT32_C(0x7f800000);
  if (key==UINT32_C(0x52800000) || key==UINT32_C(0x72800000)) {
@@ -157,6 +171,13 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
    case A64_OP_SUB_IMM:
     left=read_gpr(state,op->rn,op->width,1);
     write_gpr(state,op->rd,op->width,1,left-op->immediate); break;
+   case A64_OP_ADD_REG:
+   case A64_OP_SUB_REG:
+    left=read_gpr(state,op->rn,op->width,0);
+    right=read_gpr(state,op->rm,op->width,0);
+    right=op->shift_type==0?(right<<op->shift_amount):(right>>op->shift_amount);
+    result=op->opcode==A64_OP_ADD_REG?left+right:left-right;
+    write_gpr(state,op->rd,op->width,0,result); break;
    case A64_OP_AND:
    case A64_OP_ORR:
    case A64_OP_EOR:
@@ -192,8 +213,8 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
 unsigned a64_engine_supported_instruction_count(void) { return A64_SUPPORTED_OP_COUNT; }
 const char *a64_ir_opcode_name(A64IROpcode opcode) {
  static const char *names[A64_SUPPORTED_OP_COUNT]={
-  "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","AND","ORR",
-  "EOR","LDR","STR","B","BL","RET"
+  "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
+  "AND","ORR","EOR","LDR","STR","B","BL","RET"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
