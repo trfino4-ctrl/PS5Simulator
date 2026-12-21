@@ -206,7 +206,8 @@ static void draw_text(const char *s, int x, int y, int scale, Color c) {
     if (!s) return;
     int origin_x = x;
     for (const char *p = s; *p; ++p) {
-        if (*p == '\n') { y += 11 * scale; x = origin_x; continue; }
+        if (*p == '
+') { y += 11 * scale; x = origin_x; continue; }
         draw_glyph(*p, x, y, scale, c);
         x += 7 * scale;
     }
@@ -798,7 +799,8 @@ static void draw_settings(int controller_connected) {
 
     draw_card(1120, 248, 736, 600, C_PANEL, C_PURPLE);
     draw_text("STORAGE LOCATIONS", 1158, 286, 2, C_WHITE);
-    draw_text("/DATA/APKS", 1158, 366, 2, C_ACCENT);\n    draw_text("/DATA/TRANSLAYER/IMPORTS (LEGACY)", 1158, 410, 1, C_MUTED);
+    draw_text("/DATA/APKS", 1158, 366, 2, C_ACCENT);
+    draw_text("/DATA/TRANSLAYER/IMPORTS (LEGACY)", 1158, 410, 1, C_MUTED);
     draw_text("/MNT/USB0", 1158, 466, 2, C_ACCENT);
     draw_text("/MNT/USB1", 1158, 524, 2, C_ACCENT);
     draw_text("COPY APK / XAPK FILES INTO /DATA/APKS.", 1158, 608, 2, C_MUTED);
@@ -1016,14 +1018,18 @@ int main(void) {
 
     int graphics_rc = init_graphics();
     if (graphics_rc != 0) {
-        printf("APEX TransLayer: video init failed (%d)\n", graphics_rc);
+        printf("APEX TransLayer: video init failed (%d)
+", graphics_rc);
         shutdown_graphics();
         if (pad_handle >= 0) scePadClose(pad_handle);
         if (user_service_ready) sceUserServiceTerminate();
         return 1;
     }
 
-    /* Create and index /data/apks immediately when the emulator starts. */\n    scan_packages(&app);\n\n    uint32_t previous_buttons = 0;
+    /* Create and index /data/apks immediately when the emulator starts. */
+    scan_packages(&app);
+
+    uint32_t previous_buttons = 0;
     int64_t frame_id = 1;
     int running = 1;
 
@@ -1039,7 +1045,11 @@ int main(void) {
         if (pad_handle >= 0 && scePadReadState(pad_handle, &pad) >= 0)
             connected = (pad.connected != 0);
 
-        /* Re-index periodically so phone/FTP file transfers appear automatically. */\n        if (frame_id > 1 && (frame_id % 180) == 0)\n            scan_packages(&app);\n\n        uint32_t buttons = connected ? pad.buttons : 0;
+        /* Re-index periodically so phone/FTP file transfers appear automatically. */
+        if (frame_id > 1 && (frame_id % 180) == 0)
+            scan_packages(&app);
+
+        uint32_t buttons = connected ? pad.buttons : 0;
         uint32_t pressed = buttons & ~previous_buttons;
         previous_buttons = buttons;
 
@@ -1087,7 +1097,8 @@ int main(void) {
             if (app.gpu_test_ok) app.gpu_command_bytes = command_bytes;
         }
         if (flip_screen(frame_id) != 0) {
-            printf("APEX TransLayer: flip failed\n");
+            printf("APEX TransLayer: flip failed
+");
             running = 0;
         }
         frame_id++;
