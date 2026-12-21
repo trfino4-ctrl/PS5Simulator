@@ -6,6 +6,7 @@
 #include "android_properties.h"
 #include "android_log.h"
 #include "android_assets.h"
+#include "apex_controls.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -68,6 +69,10 @@ typedef struct {
     ApexAndroidPropertyStore properties;
     ApexAndroidLogger logger;
     ApexAndroidAssetManager assets;
+    /* Per-package DualShock 4 input mapped through the shared GTA-style profile. */
+    ApexGameInput gamepad_input;
+    ApexControlContext gamepad_context;
+    uint8_t gamepad_connected;
 } ApexAndroidRuntime;
 
 ApexAndroidStatus apex_android_runtime_init(ApexAndroidRuntime *runtime,
@@ -91,6 +96,10 @@ ApexAndroidStatus apex_android_runtime_lookup_native(
     uint64_t *out_guest_address);
 ApexAndroidStatus apex_android_runtime_dispatch(
     ApexAndroidRuntime *runtime, ApexAndroidLifecycleEvent event);
+/* Store the mapped DS4 state in the selected package runtime. */
+ApexAndroidStatus apex_android_runtime_set_gamepad(
+    ApexAndroidRuntime *runtime, ApexControlContext context,
+    const ApexPadState *pad, int connected);
 ApexAndroidStatus apex_android_runtime_fail(ApexAndroidRuntime *runtime,
     int32_t failure_code);
 void apex_android_runtime_reset(ApexAndroidRuntime *runtime);
