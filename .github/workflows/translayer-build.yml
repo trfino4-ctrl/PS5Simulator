@@ -286,6 +286,18 @@ jobs:
           (cd /tmp/create-gp4-src/cmd/create-gp4 && go build -o /tmp/create-gp4 .)
           chmod 0755 /tmp/create-gp4
 
+      - name: Stage anti-aliased APEX UI font
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p translayer/assets/fonts
+          font_base="https://raw.githubusercontent.com/OpenOrbis/OpenOrbis-PS4-Toolchain/0a1aaf9dd4a92695538bdeb09fb056d06dd11725/samples/font/assets/fonts"
+          curl --retry 3 --fail --location --silent --show-error "$font_base/Gontserrat-Regular.ttf" -o translayer/assets/fonts/Gontserrat-Regular.ttf
+          curl --retry 3 --fail --location --silent --show-error "$font_base/OFL.txt" -o translayer/assets/fonts/OFL.txt
+          test "$(git hash-object translayer/assets/fonts/Gontserrat-Regular.ttf)" = "a8b06dc5f5832808256218240ba16c55ea5157ee"
+          test "$(git hash-object translayer/assets/fonts/OFL.txt)" = "59828f6c9be9959c5902ff8010556be389b7e9b9"
+          echo "Pinned Gontserrat font and SIL Open Font License staged."
+
       - name: Compile Orbis executable and create PKG
         shell: bash
         run: |
@@ -360,7 +372,9 @@ jobs:
               test -s "$extracted/uroot/sce_sys/about/right.sprx"
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
-              echo "PKG filesystem verified: eboot.bin, OpenOrbis runtime modules and both GNM shader binaries are present."
+              test -s "$extracted/uroot/assets/fonts/Gontserrat-Regular.ttf"
+              test -s "$extracted/uroot/assets/fonts/OFL.txt"
+              echo "PKG filesystem verified: EBOOT, runtime modules, GNM shaders and the anti-aliased UI font are present."
             '
 
       - name: Upload PKG artifact
