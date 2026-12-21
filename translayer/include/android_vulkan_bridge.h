@@ -15,7 +15,7 @@ extern "C" {
 
 #define APEX_ANDROID_VULKAN_MAX_NAME 256u
 #define APEX_ANDROID_VULKAN_MAX_NAME_LIST 64u
-#define APEX_ANDROID_VULKAN_CALLOUT_COUNT 5u
+#define APEX_ANDROID_VULKAN_CALLOUT_COUNT 17u
 #define APEX_ANDROID_VULKAN_CALLOUT_STRIDE UINT64_C(0x10)
 
 typedef enum {
@@ -44,12 +44,14 @@ typedef struct {
  * The current bootstrap surface is intentionally small:
  * vkGetInstanceProcAddr, vkEnumerateInstanceVersion,
  * vkEnumerateInstanceExtensionProperties, vkCreateInstance and
- * vkDestroyInstance. It is not yet a complete Vulkan 1.0 device/command API.
+ * vkDestroyInstance, physical-device discovery, and device/queue bootstrap.
+ * It is not yet a complete Vulkan 1.0 memory/command/draw API.
  */
 typedef struct ApexAndroidVulkanBridge {
     ApexGuestCpuRunner *runner;
     ApexAndroidLinker *linker;
     PFN_vkGetInstanceProcAddr host_get_instance_proc_addr;
+    VkInstance instance;
     uint64_t guest_address_base;
     uint64_t guest_addresses[APEX_ANDROID_VULKAN_CALLOUT_COUNT];
     ApexAndroidVulkanCalloutContext contexts[APEX_ANDROID_VULKAN_CALLOUT_COUNT];
