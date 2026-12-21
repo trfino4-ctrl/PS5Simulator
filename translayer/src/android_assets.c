@@ -118,7 +118,9 @@ ApexAndroidAssetStatus apex_android_asset_read(ApexAndroidAsset *asset,
         return APEX_ASSET_ERR_ARGUMENT;
     if (!asset->open || asset->descriptor < 0) return APEX_ASSET_ERR_NOT_OPEN;
     if (capacity == 0u) return APEX_ASSET_OK;
-    if (capacity > (size_t)SSIZE_MAX) capacity = (size_t)SSIZE_MAX;
+    /* size_t and ssize_t have matching widths on the PS4 and POSIX hosts. */
+    if (capacity > (size_t)(SIZE_MAX >> 1u))
+        capacity = (size_t)(SIZE_MAX >> 1u);
     do { count = read(asset->descriptor, buffer, capacity); }
     while (count < 0 && errno == EINTR);
     if (count < 0) return APEX_ASSET_ERR_IO;
