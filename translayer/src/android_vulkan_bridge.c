@@ -28,7 +28,15 @@ enum {
     APEX_VK_CALLOUT_MAP_MEMORY = 19,
     APEX_VK_CALLOUT_UNMAP_MEMORY = 20,
     APEX_VK_CALLOUT_FLUSH_MAPPED_MEMORY_RANGES = 21,
-    APEX_VK_CALLOUT_INVALIDATE_MAPPED_MEMORY_RANGES = 22
+    APEX_VK_CALLOUT_INVALIDATE_MAPPED_MEMORY_RANGES = 22,
+    APEX_VK_CALLOUT_CREATE_BUFFER = 23,
+    APEX_VK_CALLOUT_DESTROY_BUFFER = 24,
+    APEX_VK_CALLOUT_GET_BUFFER_MEMORY_REQUIREMENTS = 25,
+    APEX_VK_CALLOUT_BIND_BUFFER_MEMORY = 26,
+    APEX_VK_CALLOUT_CREATE_IMAGE = 27,
+    APEX_VK_CALLOUT_DESTROY_IMAGE = 28,
+    APEX_VK_CALLOUT_GET_IMAGE_MEMORY_REQUIREMENTS = 29,
+    APEX_VK_CALLOUT_BIND_IMAGE_MEMORY = 30
 };
 
 static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
@@ -54,7 +62,9 @@ static const char *const g_callout_names[APEX_ANDROID_VULKAN_CALLOUT_COUNT] = {
     "vkMapMemory",
     "vkUnmapMemory",
     "vkFlushMappedMemoryRanges",
-    "vkInvalidateMappedMemoryRanges"
+    "vkInvalidateMappedMemoryRanges",
+    "vkCreateBuffer", "vkDestroyBuffer", "vkGetBufferMemoryRequirements", "vkBindBufferMemory",
+    "vkCreateImage", "vkDestroyImage", "vkGetImageMemoryRequirements", "vkBindImageMemory"
 };
 
 static int read_guest_bytes(
@@ -1256,6 +1266,159 @@ static ApexGuestCpuCalloutAction callout_mapped_memory_ranges(
     return APEX_GUEST_CPU_CALLOUT_RETURN;
 }
 
+
+static ApexGuestCpuCalloutAction callout_create_buffer(
+    ApexAndroidVulkanBridge *b, A64CpuState *st, ApexGuestAddressSpace *sp) {
+    VkBufferCreateInfo gi, hi; uint32_t qf[64]; VkBuffer host=VK_NULL_HANDLE;
+    VkResult r; uint64_t dv=0, guest=0;
+    PFN_vkCreateBuffer fn=(PFN_vkCreateBuffer)resolve_host_function(b,b->instance,"vkCreateBuffer");
+    if(!fn||!st->x[1]||st->x[2]||!st->x[3]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !read_guest_bytes(sp,st->x[1],&gi,sizeof(gi))||
+       gi.sType!=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO||gi.pNext||
+       gi.queueFamilyIndexCount>64u||(gi.queueFamilyIndexCount&&!gi.pQueueFamilyIndices))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    hi=gi; hi.pNext=NULL;
+    if(gi.queueFamilyIndexCount){
+        if(!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pQueueFamilyIndices,qf,
+              (size_t)gi.queueFamilyIndexCount*sizeof(qf[0]))) return APEX_GUEST_CPU_CALLOUT_ERROR;
+        hi.pQueueFamilyIndices=qf;
+    } else hi.pQueueFamilyIndices=NULL;
+    r=fn((VkDevice)(uintptr_t)dv,&hi,NULL,&host);
+    if(r==VK_SUCCESS&&!find_or_add_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,
+        (uint64_t)(uintptr_t)host,st->x[0],&guest)){
+        PFN_vkDestroyBuffer d=(PFN_vkDestroyBuffer)resolve_host_function(b,b->instance,"vkDestroyBuffer");
+        if(d)d((VkDevice)(uintptr_t)dv,host,NULL);
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if(!write_guest_bytes(sp,st->x[3],&guest,sizeof(guest))){
+        if(r==VK_SUCCESS){PFN_vkDestroyBuffer d=(PFN_vkDestroyBuffer)resolve_host_function(b,b->instance,"vkDestroyBuffer");
+            if(d)d((VkDevice)(uintptr_t)dv,host,NULL);
+            remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,guest);}
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0]=(uint64_t)(int64_t)r; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+static ApexGuestCpuCalloutAction callout_destroy_buffer(
+    ApexAndroidVulkanBridge *b,A64CpuState *st) {
+    uint64_t dv=0,bv=0; ApexAndroidVulkanHandle *e;
+    PFN_vkDestroyBuffer fn=(PFN_vkDestroyBuffer)resolve_host_function(b,b->instance,"vkDestroyBuffer");
+    if(!fn||st->x[2]||!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,st->x[1],&bv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    e=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,st->x[1]);
+    if(!e||e->owner_guest_handle!=st->x[0])return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv,(VkBuffer)(uintptr_t)bv,NULL);
+    remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,st->x[1]);
+    st->x[0]=0; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+static ApexGuestCpuCalloutAction callout_get_buffer_memory_requirements(
+    ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
+    uint64_t dv=0,bv=0; VkMemoryRequirements req; ApexAndroidVulkanHandle *e;
+    PFN_vkGetBufferMemoryRequirements fn=(PFN_vkGetBufferMemoryRequirements)
+        resolve_host_function(b,b->instance,"vkGetBufferMemoryRequirements");
+    if(!fn||!st->x[2]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,st->x[1],&bv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    e=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,st->x[1]);
+    if(!e||e->owner_guest_handle!=st->x[0])return APEX_GUEST_CPU_CALLOUT_ERROR;
+    memset(&req,0,sizeof(req)); fn((VkDevice)(uintptr_t)dv,(VkBuffer)(uintptr_t)bv,&req);
+    return write_guest_bytes(sp,st->x[2],&req,sizeof(req))?
+        APEX_GUEST_CPU_CALLOUT_RETURN:APEX_GUEST_CPU_CALLOUT_ERROR;
+}
+static ApexGuestCpuCalloutAction callout_bind_buffer_memory(
+    ApexAndroidVulkanBridge *b,A64CpuState *st) {
+    uint64_t dv=0,bv=0,mv=0; ApexAndroidVulkanHandle *be,*me; VkResult r;
+    PFN_vkBindBufferMemory fn=(PFN_vkBindBufferMemory)resolve_host_function(b,b->instance,"vkBindBufferMemory");
+    if(!fn||!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,st->x[1],&bv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,st->x[2],&mv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    be=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_BUFFER,st->x[1]);
+    me=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,st->x[2]);
+    if(!be||!me||be->owner_guest_handle!=st->x[0]||me->owner_guest_handle!=st->x[0])
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    r=fn((VkDevice)(uintptr_t)dv,(VkBuffer)(uintptr_t)bv,
+         (VkDeviceMemory)(uintptr_t)mv,(VkDeviceSize)st->x[3]);
+    st->x[0]=(uint64_t)(int64_t)r; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+static ApexGuestCpuCalloutAction callout_create_image(
+    ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
+    VkImageCreateInfo gi,hi; uint32_t qf[64]; VkImage host=VK_NULL_HANDLE;
+    VkResult r; uint64_t dv=0,guest=0;
+    PFN_vkCreateImage fn=(PFN_vkCreateImage)resolve_host_function(b,b->instance,"vkCreateImage");
+    if(!fn||!st->x[1]||st->x[2]||!st->x[3]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !read_guest_bytes(sp,st->x[1],&gi,sizeof(gi))||
+       gi.sType!=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO||gi.pNext||
+       gi.queueFamilyIndexCount>64u||(gi.queueFamilyIndexCount&&!gi.pQueueFamilyIndices))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    hi=gi; hi.pNext=NULL;
+    if(gi.queueFamilyIndexCount){
+        if(!read_guest_bytes(sp,(uint64_t)(uintptr_t)gi.pQueueFamilyIndices,qf,
+             (size_t)gi.queueFamilyIndexCount*sizeof(qf[0])))return APEX_GUEST_CPU_CALLOUT_ERROR;
+        hi.pQueueFamilyIndices=qf;
+    }else hi.pQueueFamilyIndices=NULL;
+    r=fn((VkDevice)(uintptr_t)dv,&hi,NULL,&host);
+    if(r==VK_SUCCESS&&!find_or_add_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,
+       (uint64_t)(uintptr_t)host,st->x[0],&guest)){
+        PFN_vkDestroyImage d=(PFN_vkDestroyImage)resolve_host_function(b,b->instance,"vkDestroyImage");
+        if(d)d((VkDevice)(uintptr_t)dv,host,NULL); return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    if(!write_guest_bytes(sp,st->x[3],&guest,sizeof(guest))){
+        if(r==VK_SUCCESS){PFN_vkDestroyImage d=(PFN_vkDestroyImage)resolve_host_function(b,b->instance,"vkDestroyImage");
+            if(d)d((VkDevice)(uintptr_t)dv,host,NULL);
+            remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,guest);}
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    }
+    st->x[0]=(uint64_t)(int64_t)r; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+static ApexGuestCpuCalloutAction callout_destroy_image(
+    ApexAndroidVulkanBridge *b,A64CpuState *st) {
+    uint64_t dv=0,iv=0; ApexAndroidVulkanHandle *e;
+    PFN_vkDestroyImage fn=(PFN_vkDestroyImage)resolve_host_function(b,b->instance,"vkDestroyImage");
+    if(!fn||st->x[2]||!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,st->x[1],&iv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    e=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,st->x[1]);
+    if(!e||e->owner_guest_handle!=st->x[0])return APEX_GUEST_CPU_CALLOUT_ERROR;
+    fn((VkDevice)(uintptr_t)dv,(VkImage)(uintptr_t)iv,NULL);
+    remove_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,st->x[1]);
+    st->x[0]=0; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+static ApexGuestCpuCalloutAction callout_get_image_memory_requirements(
+    ApexAndroidVulkanBridge *b,A64CpuState *st,ApexGuestAddressSpace *sp) {
+    uint64_t dv=0,iv=0; VkMemoryRequirements req; ApexAndroidVulkanHandle *e;
+    PFN_vkGetImageMemoryRequirements fn=(PFN_vkGetImageMemoryRequirements)
+        resolve_host_function(b,b->instance,"vkGetImageMemoryRequirements");
+    if(!fn||!st->x[2]||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,st->x[1],&iv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    e=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,st->x[1]);
+    if(!e||e->owner_guest_handle!=st->x[0])return APEX_GUEST_CPU_CALLOUT_ERROR;
+    memset(&req,0,sizeof(req)); fn((VkDevice)(uintptr_t)dv,(VkImage)(uintptr_t)iv,&req);
+    return write_guest_bytes(sp,st->x[2],&req,sizeof(req))?
+        APEX_GUEST_CPU_CALLOUT_RETURN:APEX_GUEST_CPU_CALLOUT_ERROR;
+}
+static ApexGuestCpuCalloutAction callout_bind_image_memory(
+    ApexAndroidVulkanBridge *b,A64CpuState *st) {
+    uint64_t dv=0,iv=0,mv=0; ApexAndroidVulkanHandle *ie,*me; VkResult r;
+    PFN_vkBindImageMemory fn=(PFN_vkBindImageMemory)resolve_host_function(b,b->instance,"vkBindImageMemory");
+    if(!fn||!host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE,st->x[0],&dv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,st->x[1],&iv)||
+       !host_handle_for_guest(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,st->x[2],&mv))
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    ie=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_IMAGE,st->x[1]);
+    me=find_guest_handle(b,APEX_ANDROID_VULKAN_HANDLE_DEVICE_MEMORY,st->x[2]);
+    if(!ie||!me||ie->owner_guest_handle!=st->x[0]||me->owner_guest_handle!=st->x[0])
+        return APEX_GUEST_CPU_CALLOUT_ERROR;
+    r=fn((VkDevice)(uintptr_t)dv,(VkImage)(uintptr_t)iv,
+         (VkDeviceMemory)(uintptr_t)mv,(VkDeviceSize)st->x[3]);
+    st->x[0]=(uint64_t)(int64_t)r; return APEX_GUEST_CPU_CALLOUT_RETURN;
+}
+
 static ApexGuestCpuCalloutAction vulkan_guest_callout(
     A64CpuState *state, ApexGuestAddressSpace *space, void *context) {
     ApexAndroidVulkanCalloutContext *callout =
@@ -1312,6 +1475,14 @@ static ApexGuestCpuCalloutAction vulkan_guest_callout(
             return callout_mapped_memory_ranges(bridge, state, space, 0);
         case APEX_VK_CALLOUT_INVALIDATE_MAPPED_MEMORY_RANGES:
             return callout_mapped_memory_ranges(bridge, state, space, 1);
+        case APEX_VK_CALLOUT_CREATE_BUFFER: return callout_create_buffer(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_BUFFER: return callout_destroy_buffer(bridge,state);
+        case APEX_VK_CALLOUT_GET_BUFFER_MEMORY_REQUIREMENTS: return callout_get_buffer_memory_requirements(bridge,state,space);
+        case APEX_VK_CALLOUT_BIND_BUFFER_MEMORY: return callout_bind_buffer_memory(bridge,state);
+        case APEX_VK_CALLOUT_CREATE_IMAGE: return callout_create_image(bridge,state,space);
+        case APEX_VK_CALLOUT_DESTROY_IMAGE: return callout_destroy_image(bridge,state);
+        case APEX_VK_CALLOUT_GET_IMAGE_MEMORY_REQUIREMENTS: return callout_get_image_memory_requirements(bridge,state,space);
+        case APEX_VK_CALLOUT_BIND_IMAGE_MEMORY: return callout_bind_image_memory(bridge,state);
         default:
             return APEX_GUEST_CPU_CALLOUT_ERROR;
     }

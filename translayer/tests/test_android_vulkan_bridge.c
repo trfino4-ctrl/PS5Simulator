@@ -11,6 +11,10 @@
 
 static int g_create_called;
 static int g_device_create_called;
+static int g_create_buffer_called;
+static int g_create_image_called;
+static const VkBuffer TEST_BUFFER = (VkBuffer)(uintptr_t)UINT64_C(0x8888);
+static const VkImage TEST_IMAGE = (VkImage)(uintptr_t)UINT64_C(0x9999);
 static int g_allocate_memory_called;
 static uint8_t g_vk_memory_bytes[1024];
 static const VkDeviceMemory TEST_DEVICE_MEMORY =
@@ -156,6 +160,30 @@ static VkResult VKAPI_CALL fake_invalidate_mapped_memory_ranges(
     return VK_SUCCESS;
 }
 
+
+static VkResult VKAPI_CALL fake_create_buffer(VkDevice d,const VkBufferCreateInfo *i,
+ const VkAllocationCallbacks *a,VkBuffer *b){
+ assert(d==TEST_DEVICE&&a==NULL&&i&&i->sType==VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
+ assert(i->size==4096u&&i->usage==VK_BUFFER_USAGE_VERTEX_BUFFER_BIT&&i->queueFamilyIndexCount==0u);
+ ++g_create_buffer_called;*b=TEST_BUFFER;return VK_SUCCESS;}
+static void VKAPI_CALL fake_destroy_buffer(VkDevice d,VkBuffer b,const VkAllocationCallbacks *a){
+ assert(d==TEST_DEVICE&&b==TEST_BUFFER&&a==NULL);}
+static void VKAPI_CALL fake_get_buffer_memory_requirements(VkDevice d,VkBuffer b,VkMemoryRequirements *r){
+ assert(d==TEST_DEVICE&&b==TEST_BUFFER);r->size=4096u;r->alignment=256u;r->memoryTypeBits=1u;}
+static VkResult VKAPI_CALL fake_bind_buffer_memory(VkDevice d,VkBuffer b,VkDeviceMemory m,VkDeviceSize o){
+ assert(d==TEST_DEVICE&&b==TEST_BUFFER&&m==TEST_DEVICE_MEMORY&&o==256u);return VK_SUCCESS;}
+static VkResult VKAPI_CALL fake_create_image(VkDevice d,const VkImageCreateInfo *i,
+ const VkAllocationCallbacks *a,VkImage *out){
+ assert(d==TEST_DEVICE&&a==NULL&&i&&i->sType==VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+ assert(i->imageType==VK_IMAGE_TYPE_2D&&i->extent.width==64u&&i->extent.height==64u&&i->queueFamilyIndexCount==0u);
+ ++g_create_image_called;*out=TEST_IMAGE;return VK_SUCCESS;}
+static void VKAPI_CALL fake_destroy_image(VkDevice d,VkImage i,const VkAllocationCallbacks *a){
+ assert(d==TEST_DEVICE&&i==TEST_IMAGE&&a==NULL);}
+static void VKAPI_CALL fake_get_image_memory_requirements(VkDevice d,VkImage i,VkMemoryRequirements *r){
+ assert(d==TEST_DEVICE&&i==TEST_IMAGE);r->size=16384u;r->alignment=4096u;r->memoryTypeBits=1u;}
+static VkResult VKAPI_CALL fake_bind_image_memory(VkDevice d,VkImage i,VkDeviceMemory m,VkDeviceSize o){
+ assert(d==TEST_DEVICE&&i==TEST_IMAGE&&m==TEST_DEVICE_MEMORY&&o==0u);return VK_SUCCESS;}
+
 static void run_callout6(
     ApexGuestCpuRunner *runner, uint64_t address, uint64_t x0,
     uint64_t x1, uint64_t x2, uint64_t x3, uint64_t x4, uint64_t x5) {
@@ -221,6 +249,14 @@ static PFN_vkVoidFunction VKAPI_CALL fake_get_instance_proc_addr(
         return (PFN_vkVoidFunction)fake_flush_mapped_memory_ranges;
     if (strcmp(name, "vkInvalidateMappedMemoryRanges") == 0)
         return (PFN_vkVoidFunction)fake_invalidate_mapped_memory_ranges;
+    if (strcmp(name, "vkCreateBuffer") == 0) return (PFN_vkVoidFunction)fake_create_buffer;
+    if (strcmp(name, "vkDestroyBuffer") == 0) return (PFN_vkVoidFunction)fake_destroy_buffer;
+    if (strcmp(name, "vkGetBufferMemoryRequirements") == 0) return (PFN_vkVoidFunction)fake_get_buffer_memory_requirements;
+    if (strcmp(name, "vkBindBufferMemory") == 0) return (PFN_vkVoidFunction)fake_bind_buffer_memory;
+    if (strcmp(name, "vkCreateImage") == 0) return (PFN_vkVoidFunction)fake_create_image;
+    if (strcmp(name, "vkDestroyImage") == 0) return (PFN_vkVoidFunction)fake_destroy_image;
+    if (strcmp(name, "vkGetImageMemoryRequirements") == 0) return (PFN_vkVoidFunction)fake_get_image_memory_requirements;
+    if (strcmp(name, "vkBindImageMemory") == 0) return (PFN_vkVoidFunction)fake_bind_image_memory;
     return NULL;
 }
 
@@ -273,6 +309,16 @@ int main(void) {
     VkDeviceCreateInfo device_info;
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
+    const uint64_t buffer_info_address = TEST_GUEST_BASE + 0xC00u;
+    const uint64_t buffer_output_address = TEST_GUEST_BASE + 0xC40u;
+    const uint64_t buffer_requirements_address = TEST_GUEST_BASE + 0xC60u;
+    const uint64_t image_info_address = TEST_GUEST_BASE + 0xD00u;
+    const uint64_t image_output_address = TEST_GUEST_BASE + 0xD80u;
+    const uint64_t image_requirements_address = TEST_GUEST_BASE + 0xDA0u;
+    VkBufferCreateInfo buffer_info; VkBuffer buffer=VK_NULL_HANDLE;
+    VkMemoryRequirements buffer_requirements;
+    VkImageCreateInfo image_info; VkImage image=VK_NULL_HANDLE;
+    VkMemoryRequirements image_requirements;
     const uint64_t memory_info_address = TEST_GUEST_BASE + 0xB00u;
     const uint64_t memory_output_address = TEST_GUEST_BASE + 0xB20u;
     const uint64_t map_output_address = TEST_GUEST_BASE + 0xB40u;
@@ -439,9 +485,46 @@ int main(void) {
         &space, memory_output_address, &memory, sizeof(memory)) ==
         APEX_GUEST_MEMORY_OK);
     assert((uint64_t)(uintptr_t)memory !=
-           (uint64_t)(uintptr_t)TEST_DEVICE_MEMORY);
+           (uint64_t)(uintptr_t)TEST_DEVICE_MEMORY);(&runner, bridge.guest_addresses[19],
+    memset(&buffer_info,0,sizeof(buffer_info));
+    buffer_info.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size=4096u; buffer_info.usage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    buffer_info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
+    assert(apex_guest_address_space_write(&space,buffer_info_address,&buffer_info,sizeof(buffer_info))==APEX_GUEST_MEMORY_OK);
+    g_create_buffer_called=0;
+    run_callout4(&runner,bridge.guest_addresses[23],(uint64_t)(uintptr_t)device,buffer_info_address,0u,buffer_output_address);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS&&g_create_buffer_called==1);
+    assert(apex_guest_address_space_read(&space,buffer_output_address,&buffer,sizeof(buffer))==APEX_GUEST_MEMORY_OK);
+    assert((uint64_t)(uintptr_t)buffer!=(uint64_t)(uintptr_t)TEST_BUFFER);
+    run_callout4(&runner,bridge.guest_addresses[25],(uint64_t)(uintptr_t)device,(uint64_t)(uintptr_t)buffer,buffer_requirements_address,0u);
+    assert(apex_guest_address_space_read(&space,buffer_requirements_address,&buffer_requirements,sizeof(buffer_requirements))==APEX_GUEST_MEMORY_OK);
+    assert(buffer_requirements.size==4096u&&buffer_requirements.alignment==256u);
+    run_callout4(&runner,bridge.guest_addresses[26],(uint64_t)(uintptr_t)device,(uint64_t)(uintptr_t)buffer,(uint64_t)(uintptr_t)memory,256u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
+    run_callout4(&runner,bridge.guest_addresses[24],(uint64_t)(uintptr_t)device,(uint64_t)(uintptr_t)buffer,0u,0u);
 
-    run_callout6(&runner, bridge.guest_addresses[19],
+    memset(&image_info,0,sizeof(image_info));
+    image_info.sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO; image_info.imageType=VK_IMAGE_TYPE_2D;
+    image_info.format=VK_FORMAT_R8G8B8A8_UNORM; image_info.extent.width=64u;
+    image_info.extent.height=64u; image_info.extent.depth=1u; image_info.mipLevels=1u;
+    image_info.arrayLayers=1u; image_info.samples=VK_SAMPLE_COUNT_1_BIT;
+    image_info.tiling=VK_IMAGE_TILING_OPTIMAL; image_info.usage=VK_IMAGE_USAGE_SAMPLED_BIT;
+    image_info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
+    assert(apex_guest_address_space_write(&space,image_info_address,&image_info,sizeof(image_info))==APEX_GUEST_MEMORY_OK);
+    g_create_image_called=0;
+    run_callout4(&runner,bridge.guest_addresses[27],(uint64_t)(uintptr_t)device,image_info_address,0u,image_output_address);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS&&g_create_image_called==1);
+    assert(apex_guest_address_space_read(&space,image_output_address,&image,sizeof(image))==APEX_GUEST_MEMORY_OK);
+    assert((uint64_t)(uintptr_t)image!=(uint64_t)(uintptr_t)TEST_IMAGE);
+    run_callout4(&runner,bridge.guest_addresses[29],(uint64_t)(uintptr_t)device,(uint64_t)(uintptr_t)image,image_requirements_address,0u);
+    assert(apex_guest_address_space_read(&space,image_requirements_address,&image_requirements,sizeof(image_requirements))==APEX_GUEST_MEMORY_OK);
+    assert(image_requirements.size==16384u&&image_requirements.alignment==4096u);
+    run_callout4(&runner,bridge.guest_addresses[30],(uint64_t)(uintptr_t)device,(uint64_t)(uintptr_t)image,(uint64_t)(uintptr_t)memory,0u);
+    assert((VkResult)(int64_t)runner.state.x[0]==VK_SUCCESS);
+    run_callout4(&runner,bridge.guest_addresses[28],(uint64_t)(uintptr_t)device,(uint64_t)(uintptr_t)image,0u,0u);
+
+
+    run_callout6
         (uint64_t)(uintptr_t)device, (uint64_t)(uintptr_t)memory,
         16u, 32u, 0u, map_output_address);
     assert((VkResult)(int64_t)runner.state.x[0] == VK_SUCCESS);
