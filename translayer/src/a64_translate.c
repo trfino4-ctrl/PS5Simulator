@@ -190,6 +190,25 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* Integer LDR literal: signed imm19 scaled by four.
+  * opc=00 loads W, opc=01 loads X, opc=10 loads/sign-extends a word.
+  * SIMD literal and PRFM literal are intentionally rejected.
+  */
+ if ((insn & UINT32_C(0x3b000000)) == UINT32_C(0x18000000)) {
+  uint8_t opc=(uint8_t)(insn>>30), vector=(uint8_t)((insn>>26)&1u);
+  uint8_t rt=(uint8_t)(insn&31u);
+  uint32_t imm19=(insn>>5)&UINT32_C(0x7ffff);
+  int64_t signed_imm=(imm19&UINT32_C(0x40000))
+      ? (int64_t)imm19-INT64_C(0x80000) : (int64_t)imm19;
+  if (vector || opc==3) return A64_ERR_UNSUPPORTED;
+  op->opcode=A64_OP_LDR_LITERAL;
+  op->rd=rt;
+  op->width=opc==1?8:4;
+  op->shift_type=opc==2?1:0;
+  op->immediate=pc+(uint64_t)(signed_imm*4);
+  return A64_OK;
+ }
+
  /* B and BL use a signed PC-relative imm26 scaled by four. */
  if ((insn & UINT32_C(0x7c000000))==UINT32_C(0x14000000)) {
   uint32_t imm26=insn & UINT32_C(0x03ffffff);
@@ -222,6 +241,15 @@ static A64Status decode_instruction(uint32_t insn, uint64_t pc, A64IROp *op) {
   return A64_OK;
  }
 
+ /* BR/BLR use an X register as the indirect branch target. */
+ if ((insn & UINT32_C(0xfffffc1f)) == UINT32_C(0xd61f0000) ||
+     (insn & UINT32_C(0xfffffc1f)) == UINT32_C(0xd63f0000)) {
+  op->opcode=(insn & UINT32_C(0x00200000))?A64_OP_BLR:A64_OP_BR;
+  op->rn=(uint8_t)((insn>>5)&31u);
+  op->width=64;
+  return A64_OK;
+ }
+
  if ((insn & UINT32_C(0xfffffc1f))==UINT32_C(0xd65f0000)) {
   op->opcode=A64_OP_RET; op->rn=(uint8_t)((insn>>5)&31u); op->width=64;
   return A64_OK;
@@ -247,7 +275,8 @@ A64Status a64_translate_block(const uint8_t *code, size_t code_size,
   out->ops[out->count++]=op; offset+=4; out->next_pc=guest_pc+offset;
   if (op.opcode==A64_OP_B || op.opcode==A64_OP_BL || op.opcode==A64_OP_RET ||
       op.opcode==A64_OP_CBZ || op.opcode==A64_OP_CBNZ ||
-      op.opcode==A64_OP_B_COND) {
+      op.opcode==A64_OP_B_COND || op.opcode==A64_OP_BR ||
+      op.opcode==A64_OP_BLR) {
    out->terminal=1; break;
   }
  }
@@ -347,6 +376,20 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     result=op->opcode==A64_OP_AND?(left&right):
            (op->opcode==A64_OP_ORR?(left|right):(left^right));
     write_gpr(state,op->rd,op->width,0,result); break;
+   case A64_OP_LDR_LITERAL: {
+    size_t off;
+    if ((op->width!=4 && op->width!=8) ||
+        (op->shift_type!=0 && !(op->width==4 && op->shift_type==1)))
+     return A64_ERR_INTERNAL;
+    if (!memory_range(memory,op->immediate,op->width,&off))
+     return A64_ERR_MEMORY;
+    result=read_memory_le(memory->data+off,op->width);
+    if (op->shift_type==1)
+     result=(uint64_t)(int64_t)(int32_t)(uint32_t)result;
+    write_gpr(state,op->rd,
+              (op->width==8 || op->shift_type==1)?64:32,0,result);
+    break;
+   }
    case A64_OP_LDR:
    case A64_OP_STR: {
     size_t off;
@@ -428,6 +471,11 @@ int a64_execute_block(const A64Block *block, A64CpuState *state, A64Memory *memo
     return 1;
    case A64_OP_B: state->pc=op->immediate; return 1;
    case A64_OP_BL: state->x[30]=op->pc+4; state->pc=op->immediate; return 1;
+   case A64_OP_BR: state->pc=read_gpr(state,op->rn,64,0); return 1;
+   case A64_OP_BLR:
+    state->x[30]=op->pc+4;
+    state->pc=read_gpr(state,op->rn,64,0);
+    return 1;
    case A64_OP_RET: state->pc=read_gpr(state,op->rn,64,0); return 1;
    default: return A64_ERR_INTERNAL;
   }
@@ -440,7 +488,7 @@ const char *a64_ir_opcode_name(A64IROpcode opcode) {
   "NOP","MOVZ","MOVK","ADD_IMM","SUB_IMM","ADD_REG","SUB_REG",
   "AND","ORR","EOR","LDR","STR","CBZ","CBNZ","B","BL","RET",
   "ADDS_IMM","SUBS_IMM","ADDS_REG","SUBS_REG","B_COND",
-  "ADR","ADRP","MOVN","LDP","STP"
+  "ADR","ADRP","MOVN","LDP","STP","LDR_LITERAL","BR","BLR"
  };
  if ((unsigned)opcode>=A64_SUPPORTED_OP_COUNT) return "INVALID";
  return names[(unsigned)opcode];
