@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define APEX_GUEST_MEMORY_MAX_REGIONS 32u
+#define APEX_GUEST_MEMORY_MAX_REGIONS 1024u
 
 enum {
     APEX_GUEST_MEM_READ  = 1u,
