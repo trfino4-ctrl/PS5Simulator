@@ -204,8 +204,6 @@ ApexGuestCpuStatus apex_guest_cpu_run(
 
         if (runner->stop_pc != 0u && runner->state.pc == runner->stop_pc)
             return APEX_GUEST_CPU_HALTED;
-        if (runner->state.pc == current_pc)
-            return APEX_GUEST_CPU_ERR_INTERNAL;
     }
 
     return APEX_GUEST_CPU_BUDGET_EXHAUSTED;
