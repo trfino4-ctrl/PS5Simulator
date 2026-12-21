@@ -24,7 +24,8 @@ static int is_valid_relative_path(const char *path) {
 
     for (i = 0u; i <= length; ++i) {
         char c = path[i];
-        if (c == '\\' || c == ':' || (unsigned char)c < 0x20u) return 0;
+        if (c == '\\' || c == ':' ||
+            (c != '\0' && (unsigned char)c < 0x20u)) return 0;
         if (c == '/' || c == '\0') {
             size_t segment_length = i - segment_start;
             if (segment_length == 0u) return 0;

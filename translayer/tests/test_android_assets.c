@@ -102,6 +102,11 @@ static void test_reject_paths_and_invalid_handles(void) {
            APEX_ASSET_ERR_PATH);
     assert(apex_android_asset_open(&manager, "textures\\demo.bin", &asset) ==
            APEX_ASSET_ERR_PATH);
+    {
+        const char control_path[] = "textures/\nfile.bin";
+        assert(apex_android_asset_open(&manager, control_path, &asset) ==
+               APEX_ASSET_ERR_PATH);
+    }
     assert(apex_android_asset_open(&manager, "", &asset) ==
            APEX_ASSET_ERR_PATH);
     assert(apex_android_asset_open(&manager, "missing.bin", &asset) ==
