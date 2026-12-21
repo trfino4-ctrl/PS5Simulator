@@ -184,6 +184,98 @@ static void test_memory_load_store_and_bounds(void) {
     CHECK(result == A64_ERR_MEMORY, "out-of-range JIT load returns memory error");
 }
 
+static void put_test_le(uint8_t *p, uint64_t value, uint8_t width) {
+    uint8_t i;
+    for (i = 0; i < width; ++i) p[i] = (uint8_t)(value >> (i * 8u));
+}
+static uint64_t get_test_le(const uint8_t *p, uint8_t width) {
+    uint64_t value = 0;
+    uint8_t i;
+    for (i = 0; i < width; ++i) value |= (uint64_t)p[i] << (i * 8u);
+    return value;
+}
+
+static void test_ldp_stp_pair_jit(void) {
+    A64Block block;
+    A64CpuState state;
+    A64CpuState reference;
+    uint8_t bytes[64];
+    A64Memory memory;
+    int result = -99;
+
+    memset(bytes, 0, sizeof(bytes));
+    memory.data = bytes;
+    memory.guest_base = UINT64_C(0x4000);
+    memory.size = sizeof(bytes);
+
+    /* LDP X0,X1,[X2,#16] */
+    put_test_le(bytes + 16, UINT64_C(0x1122334455667788), 8);
+    put_test_le(bytes + 24, UINT64_C(0x8877665544332211), 8);
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[2] = UINT64_C(0x4000);
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDP, 0, 2, 1, 8, 16, 0, 0, 0x5000);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "LDP offset interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "LDP offset JIT compiles");
+    CHECK(result == A64_OK && state.x[0] == reference.x[0] &&
+          state.x[1] == reference.x[1], "LDP offset JIT matches interpreter");
+
+    /* STP X3,X4,[X5,#-16]! */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[3] = UINT64_C(0xaabbccddeeff0011);
+    state.x[4] = UINT64_C(0x1020304050607080);
+    state.x[5] = UINT64_C(0x4020);
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_STP, 3, 5, 4, 8, (uint64_t)(int64_t)-16,
+                           1, 0, 0x5100);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "STP pre-index interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "STP pre-index JIT compiles");
+    CHECK(result == A64_OK && state.x[5] == UINT64_C(0x4010) &&
+          state.x[5] == reference.x[5], "STP pre-index writes back and matches interpreter");
+    CHECK(get_test_le(bytes + 16, 8) == UINT64_C(0xaabbccddeeff0011) &&
+          get_test_le(bytes + 24, 8) == UINT64_C(0x1020304050607080),
+          "STP pre-index stores both values");
+
+    /* LDP W6,W7,[X8],#8 */
+    memset(bytes, 0, sizeof(bytes));
+    put_test_le(bytes, UINT32_C(0x12345678), 4);
+    put_test_le(bytes + 4, UINT32_C(0xabcdef01), 4);
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[8] = UINT64_C(0x4000);
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDP, 6, 8, 7, 4, 8, 2, 0, 0x5200);
+    reference = state;
+    CHECK(a64_execute_block(&block, &reference, &memory) == A64_OK,
+          "LDP post-index interpreter executes");
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "LDP post-index JIT compiles");
+    CHECK(result == A64_OK && state.x[6] == UINT64_C(0x12345678) &&
+          state.x[7] == UINT64_C(0xabcdef01) && state.x[8] == UINT64_C(0x4008),
+          "LDP post-index W loads and writes back base");
+    CHECK(state.x[6] == reference.x[6] && state.x[7] == reference.x[7] &&
+          state.x[8] == reference.x[8], "LDP post-index JIT matches interpreter");
+
+    /* Pair range is checked in full; failure must not write back the base. */
+    memset(&block, 0, sizeof(block));
+    memset(&state, 0, sizeof(state));
+    state.x[2] = UINT64_C(0x4038);
+    block.count = 1;
+    block.ops[0] = make_op(A64_OP_LDP, 0, 2, 1, 8, 0, 1, 0, 0x5300);
+    CHECK(compile_and_run(&block, &state, &memory, &result),
+          "out-of-range LDP pair JIT compiles");
+    CHECK(result == A64_ERR_MEMORY && state.x[2] == UINT64_C(0x4038),
+          "out-of-range LDP pair fails before writeback");
+}
+
 static void test_control_flow(void) {
     A64Block block;
     A64CpuState state;
@@ -346,6 +438,7 @@ int main(void) {
     test_logical_register_operations();
     test_shifted_logical_and_zero_register();
     test_memory_load_store_and_bounds();
+    test_ldp_stp_pair_jit();
     test_control_flow();
     test_cbz_cbnz_jit();
     test_nzcv_and_conditional_branch_jit();
