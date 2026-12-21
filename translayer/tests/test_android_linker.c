@@ -28,10 +28,6 @@ static void put32(uint8_t *p, uint32_t v) {
 static void put64(uint8_t *p, uint64_t v) {
     put32(p,(uint32_t)v); put32(p+4,(uint32_t)(v>>32));
 }
-static void dynamic(uint8_t *f,unsigned i,uint64_t tag,uint64_t value) {
-    put64(f+DYNAMIC_OFFSET+i*16u,tag);
-    put64(f+DYNAMIC_OFFSET+i*16u+8u,value);
-}
 static void make_module(uint8_t f[FILE_SIZE]) {
     static const char strings[]="\0external_fn\0internal_data\0LIBC\0libc.so\0";
     uint8_t *ph,*dyn; unsigned i;
