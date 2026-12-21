@@ -75,7 +75,7 @@ jobs:
           LD=g++
           AR=ar
           PYTHON=python3
-          CFLAGS=-std=gnu11 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -include strings.h
+          CFLAGS=-std=gnu11 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -D_GNU_SOURCE=1 -include strings.h
           CXXFLAGS=-std=c++17 -Wall -O2 -g0 -fPIC $(SHARED_FLAGS) -Wno-unused-function -Wno-unused-variable -Dalloca=__builtin_alloca -include strings.h
           LDFLAGS=-lm -pthread -ldl
           EOF
