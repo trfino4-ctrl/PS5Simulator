@@ -292,6 +292,8 @@ static void emit_logical(CodeWriter *w, const A64IROp *op) {
     emit_guest_write_rax(w, op->rd, 0);
 }
 
+static void emit_add_signed_offset(CodeWriter *w, uint64_t encoded_offset);
+
 static void emit_memory_access(CodeWriter *w, const A64IROp *op) {
     /* RAX = effective address; RDX preserves checked pre/post writeback. */
     int post_index = op->shift_type == 2;
