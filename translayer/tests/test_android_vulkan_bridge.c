@@ -1065,9 +1065,11 @@ int main(void) {
         memset(&color_ref, 0, sizeof(color_ref));
         color_ref.attachment = 0u;
         color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        input_ref = color_ref; input_ref.attachment = 1u;
+        input_ref = color_ref; input_ref.attachment = 1u; input_ref.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         resolve_ref = color_ref; resolve_ref.attachment = 2u;
-        depth_ref = color_ref; depth_ref.attachment = 3u;
+        depth_ref = color_ref; depth_ref.attachment = 3u; depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        attachments[3].format = VK_FORMAT_D32_SFLOAT;
+        attachments[3].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         memset(&subpass, 0, sizeof(subpass));
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpass.inputAttachmentCount = 1u;
