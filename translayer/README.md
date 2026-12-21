@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.5.11 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
+> Current status: milestone 0.6.1 foundation. The GTA V-style DualShock 4 profile engine and host tests are added; Android app execution and the full dynamic linker are still not implemented. This release adds a bounded ELF64 AArch64 inspector and an in-memory PT_LOAD stager with R_AARCH64_RELATIVE RELA support. It still does **not** run complete Android games.
 
 ## Architecture
 
@@ -16,6 +16,13 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.6.1
+
+- Namespaced Bionic system-property compatibility wrappers over the per-session property store.
+- Supports `__system_property_get`-style lookup, `find`, `read`, read-callback and serial access semantics.
+- Tests cover missing properties, value lengths, property updates/serial changes, callbacks and invalid arguments.
+- This module does not export the actual Bionic symbol names from a guest ELF and does not provide ARM64-to-host ABI trampolines or concurrent property waiting.
 
 ## Included in milestone 0.6.0
 
@@ -196,7 +203,7 @@ The GitHub Actions workflow is .github/workflows/translayer-build.yml.
 
 Pushes to translayer-foundation run the host decoder/interpreter/JIT/ELF tests, compile the OpenOrbis homebrew, create the PKG and validate package entries. The PKG is uploaded as the APEX-TransLayer-PS4-PKG workflow artifact.
 
-Package version: **0.5.10**
+Package version: **0.6.1**
 
 Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 
@@ -252,6 +259,9 @@ Content ID: **IV0000-APTL00001_00-APEXTRANS0000000.pkg**
 - translayer/src/android_aasset_compat.c — namespaced NDK AAsset behavior facade.
 - translayer/include/android_aasset_compat.h — asset access modes and read/seek/buffer interface.
 - translayer/tests/test_android_aasset_compat.c — NDK-style AAsset compatibility tests.
+- translayer/src/bionic_properties_compat.c — namespaced Bionic property API wrappers.
+- translayer/include/bionic_properties_compat.h — Bionic property compatibility declarations.
+- translayer/tests/test_bionic_properties_compat.c — system-property API behavior tests.
 - translayer/src/android_manifest.c — bounded compiled Android XML manifest parser.
 - translayer/include/android_manifest.h — manifest metadata structures and parser API.
 - translayer/tests/test_android_manifest.c — AXML metadata, malformed-input and runtime integration tests.

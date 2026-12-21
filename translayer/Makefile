@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.6.0
+VERSION     := 0.6.1
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -28,6 +28,7 @@ HOST_PROPERTIES_TEST := $(INTDIR)/android_properties_tests
 HOST_LOG_TEST        := $(INTDIR)/android_log_tests
 HOST_ASSETS_TEST     := $(INTDIR)/android_assets_tests
 HOST_AASSET_TEST     := $(INTDIR)/android_aasset_compat_tests
+HOST_PROPERTY_COMPAT_TEST := $(INTDIR)/bionic_properties_compat_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
@@ -39,7 +40,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -78,7 +79,10 @@ $(HOST_ASSETS_TEST): src/android_assets.c tests/test_android_assets.c include/an
 $(HOST_AASSET_TEST): src/android_aasset_compat.c src/android_assets.c tests/test_android_aasset_compat.c include/android_aasset_compat.h include/android_assets.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_aasset_compat.c src/android_assets.c tests/test_android_aasset_compat.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST)
+$(HOST_PROPERTY_COMPAT_TEST): src/bionic_properties_compat.c src/android_properties.c tests/test_bionic_properties_compat.c include/bionic_properties_compat.h include/android_properties.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/bionic_properties_compat.c src/android_properties.c tests/test_bionic_properties_compat.c -o $@
+
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_PROPERTY_COMPAT_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
@@ -91,6 +95,7 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_LOG_TEST)
 	./$(HOST_ASSETS_TEST)
 	./$(HOST_AASSET_TEST)
+	./$(HOST_PROPERTY_COMPAT_TEST)
 
 eboot.bin: $(OBJS)
 	ld.lld $(OBJS) -o $(INTDIR)/app.elf $(LDFLAGS)
