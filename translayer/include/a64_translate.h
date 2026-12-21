@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 #define A64_MAX_BLOCK_OPS 64
-#define A64_SUPPORTED_OP_COUNT 15
+#define A64_SUPPORTED_OP_COUNT 17
 typedef enum {
  A64_OK=0, A64_ERR_ARGUMENT=-1, A64_ERR_SHORT_INSTRUCTION=-2,
  A64_ERR_UNSUPPORTED=-3, A64_ERR_BLOCK_FULL=-4, A64_ERR_MEMORY=-5,
@@ -16,7 +16,7 @@ typedef enum {
  A64_OP_NOP=0, A64_OP_MOVZ, A64_OP_MOVK, A64_OP_ADD_IMM, A64_OP_SUB_IMM,
  A64_OP_ADD_REG, A64_OP_SUB_REG,
  A64_OP_AND, A64_OP_ORR, A64_OP_EOR, A64_OP_LDR, A64_OP_STR,
- A64_OP_B, A64_OP_BL, A64_OP_RET
+ A64_OP_CBZ, A64_OP_CBNZ, A64_OP_B, A64_OP_BL, A64_OP_RET
 } A64IROpcode;
 typedef struct { uint64_t x[31]; uint64_t sp; uint64_t pc; uint32_t nzcv; } A64CpuState;
 typedef struct { uint8_t *data; uint64_t guest_base; size_t size; } A64Memory;
