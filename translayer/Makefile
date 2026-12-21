@@ -34,7 +34,7 @@ PS4_KIT_OBJECTS :=
 PS4_KIT_LINK_FLAGS :=
 ifeq ($(PS4_KIT_MESA),1)
 PS4_KIT_OBJECTS += $(PS4_KIT_WSI_OBJECT)
-PS4_KIT_LINK_FLAGS += -L$(PS4_SYSROOT)/lib -lc++ -lc++abi -lunwind -lz -lSceSystemService --whole-archive $(PS4_KIT_MESA_ARCHIVES) --no-whole-archive
+PS4_KIT_LINK_FLAGS += -L$(PS4_SYSROOT)/lib --whole-archive $(PS4_KIT_MESA_ARCHIVES) --no-whole-archive -lc++ -lc++abi -lunwind -lz -lSceSystemService
 endif
 
 HOST_CC     ?= cc
