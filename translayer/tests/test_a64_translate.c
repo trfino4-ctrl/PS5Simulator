@@ -87,14 +87,14 @@ static void test_cbz_cbnz(void){
  CHECK(cpu.pc==0x8ffc,"CBNZ sign-extends backward branch");
 }
 static void test_tbz_tbnz(void){
- const uint32_t tbz[]={UINT32_C(0xb6280040)}; /* TBZ X0,#5, PC+8 */
+ const uint32_t tbz[]={UINT32_C(0x36280040)}; /* TBZ W0,#5, PC+8 */
  const uint32_t tbnz[]={UINT32_C(0xb747ffe1)}; /* TBNZ X1,#40, PC-4 */
  A64Block block;A64CpuState cpu;memset(&cpu,0,sizeof(cpu));
  CHECK(translate_words(tbz,1,0xa000,&block)==A64_OK,"TBZ X,#5 translates");
  CHECK(block.terminal==1 && block.ops[0].opcode==A64_OP_CBZ,
        "TBZ is represented as a terminal zero-bit branch");
  CHECK(block.ops[0].shift_type==1 && block.ops[0].shift_amount==5 &&
-       block.ops[0].width==64,"TBZ bit index and X width decode correctly");
+       block.ops[0].width==32,"TBZ bit index and W width decode correctly");
  CHECK(a64_execute_block(&block,&cpu,NULL)==1,"TBZ executes");
  CHECK(cpu.pc==0xa008,"TBZ takes the branch when selected bit is zero");
  memset(&cpu,0,sizeof(cpu));cpu.x[0]=UINT64_C(1)<<5;
