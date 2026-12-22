@@ -51,11 +51,11 @@ def identify(signals, registry):
             vendor, device_range = pci_range.split(":", 1)
             if "-" in device_range:
                 first, last = (int(x, 16) for x in device_range.split("-", 1))
-                pattern = re.compile(r"\\b" + re.escape(vendor.lower()) + r":([0-9a-f]{4})\\b")
+                pattern = re.compile(r"\b" + re.escape(vendor.lower()) + r":([0-9a-f]{4})\\b")
                 if any(first <= int(m.group(1), 16) <= last for m in pattern.finditer(pci_text)):
                     hits.append(key)
                     break
-            elif re.search(r"\\b" + re.escape(vendor.lower()) + r":" + re.escape(device_range.lower()) + r"\\b", pci_text):
+            elif re.search(r"\b" + re.escape(vendor.lower()) + r":" + re.escape(device_range.lower()) + r"\b", pci_text):
                 hits.append(key)
                 break
     return sorted(set(hits))
