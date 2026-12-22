@@ -963,7 +963,13 @@ static void draw_library(const AppState *app) {
     }
 
     draw_card(1310, 932, 546, 46, C_PANEL2, C_ACCENT);
-    draw_text("D-PAD MOVE   X BOOT GAME", 1330, 950, 1, C_WHITE);
+    if (app->boot_attempted) {
+        draw_text_limited(apex_android_boot_status_string(app->boot_session.status),
+                          1330, 950, 1,
+                          app->boot_session.status < 0 ? C_RED : C_YELLOW, 65);
+    } else {
+        draw_text("D-PAD MOVE   X BOOT GAME", 1330, 950, 1, C_WHITE);
+    }
 }
 
 static void draw_analyzer(const AppState *app) {
@@ -1491,6 +1497,10 @@ static void update_fps_counter(AppState *app) {
 static void change_page(AppState *app, int delta) {
     app->page = (app->page + delta + PAGE_COUNT) % PAGE_COUNT;
     if (app->page != 1 && app->page != 2) app->scroll = 0;
+    if (app->page == 0 && app->selected_package >= 6) {
+        app->selected_package = 0;
+        refresh_selected_runtime(app);
+    }
 }
 
 static int should_repeat_button(uint32_t pressed, uint32_t buttons,
