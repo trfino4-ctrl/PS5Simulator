@@ -102,7 +102,7 @@ static void test_invoke_static_and_range_dispatch(void) {
     uint32_t registers[3] = {0u, 4u, 9u};
     ApexAndroidDexVmConfig config;
     ApexAndroidDexVmResult result;
-    InvokeFixture fixture = {3u, 2u, {4u, 9u, 0u, 0u, 0u}, 13u, 0u};
+    InvokeFixture fixture = {3u, 2u, {4u, 9u, 0u, 0u, 0u}, 13u, 0u, 0u, 0u};
 
     memset(&config, 0, sizeof(config));
     config.code_units = short_code;
