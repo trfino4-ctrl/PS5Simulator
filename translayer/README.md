@@ -2,7 +2,7 @@
 
 **A modular Android game compatibility project for jailbroken PlayStation 4.**
 
-> Current status: milestone 0.7.22 with APK-backed DEX image loading, full in-memory DEX map/checksum validation, class/method resolution and a bounded integer interpreter, plus APK boot preflight, PT_TLS alignment-skew preservation, TLS template materialization, AArch64 TPIDR_EL0 guest-register support and graphics bring-up. The project now includes a GNM triangle renderer that creates render-target views over the two linear VideoOut framebuffers, loads PS4-base vertex/pixel shader binaries and submits a three-vertex draw with an end-of-pipe completion marker. CI builds the PS4 shader compiler, compiles both GLSL shaders to GFX7 binaries and includes them in the PKG. This is a fixed test renderer, not yet an Android Vulkan/OpenGL ES translation layer; real-PS4 visual verification is still required. Android application startup, complete Bionic/JNI ABI coverage, audio integration and full game compatibility remain incomplete.
+> Current status: milestone 0.7.27 adds a bounded DEX object-operation bridge: move-object, new-instance/new-array, array length and element access, plus instance-field get/set routed through an explicitly bound ART heap. ART session initialization validates the DEX image, and object creation rejects abstract/interface types. These are tested interpreter/heap primitives, not a complete Android ART implementation. The APK boot path still deliberately reports `BLOCKED_ART`, and XAPK split installation still reports `BLOCKED_SPLITS`; Android framework bootstrap, complete verifier/class loading and initialization, exception handling, static fields, full DEX opcode coverage, JNI transitions, Bionic ABI services, Android Activity startup, Android graphics translation, audio and game compatibility remain incomplete. The PS4 GNM triangle renderer and PKG build are separate graphics/package milestones; real-PS4 rendering and Red Ball 4 execution still require hardware validation.
 
 ## Architecture
 
@@ -16,6 +16,14 @@ An APK is not a PS4 executable. Android games may contain ARM64 machine code, ex
 6. **Runtime and launcher** — load, isolate, configure and report compatibility per game.
 
 A game should only be marked compatible after a reproducible test on real hardware.
+
+## Included in milestone 0.7.27 — DEX object operations and ART heap bridge
+
+- Added bounded `move-object`, `new-instance`, `new-array`, `array-length`, `aget`/`aput` and instance `iget`/`iput` opcode handling. Operations use an explicit callback rather than interpreting guest handles as host pointers.
+- Added a caller-owned ART heap binding for object and array allocation, narrow/wide array access, instance-field storage and array-length reads.
+- ART sessions now validate and retain DEX header metadata before execution. `new-instance` only accepts a declared concrete class and rejects abstract classes and interfaces.
+- Host regression tests cover callback dispatch, array and instance-field access, a complete ART-to-heap `new-instance` call, and rejection of abstract/interface allocation.
+- The heap must be bound explicitly by the caller; APK boot does not yet create/bind it or launch application code. Static fields, field-layout/inheritance semantics, class initialization execution, verifier, exceptions/try-catch, complete DEX instructions, framework classes, JNI/Bionic transitions and Activity lifecycle integration remain unfinished. The APK boot path therefore continues to report `BLOCKED_ART` rather than claiming a launch.
 
 ## Included in milestone 0.7.25 — APEX visual shell and APK artwork
 
