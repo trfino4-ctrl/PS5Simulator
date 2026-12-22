@@ -535,7 +535,7 @@ static void build_wide_argument_dex(uint8_t dex[382]) {
     put32(dex+72u,1u); put32(dex+76u,132u);
     put32(dex+88u,1u); put32(dex+92u,144u);
     put32(dex+96u,1u); put32(dex+100u,152u);
-    put32(dex+104u,184u); put32(dex+108u,184u);
+    put32(dex+104u,198u); put32(dex+108u,184u);
     put32(dex+112u,336u); put32(dex+116u,356u); put32(dex+120u,361u);
     put32(dex+124u,0u); put32(dex+128u,2u);
     put32(dex+132u,2u); put32(dex+136u,0u); put32(dex+140u,328u);
