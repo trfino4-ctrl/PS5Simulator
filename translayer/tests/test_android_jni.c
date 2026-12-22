@@ -145,11 +145,42 @@ static void test_capacity_and_reset(void) {
     assert(apex_jni_status_string(APEX_JNI_OK) != NULL);
 }
 
+static void test_unregister_natives_by_class(void) {
+    ApexJniRegistry registry;
+    ApexJniNativeMethod methods[2];
+    uint64_t address = UINT64_C(0xFFFF);
+
+    apex_jni_registry_reset(&registry);
+    methods[0].name = "nativeA";
+    methods[0].signature = "()V";
+    methods[0].function_address = UINT64_C(0x1000);
+    methods[1].name = "nativeB";
+    methods[1].signature = "(I)I";
+    methods[1].function_address = UINT64_C(0x2000);
+    assert(apex_jni_register_natives(&registry, "com/apex/One",
+                                     methods, 2u) == APEX_JNI_OK);
+    assert(apex_jni_register_natives(&registry, "com/apex/Two",
+                                     methods, 1u) == APEX_JNI_OK);
+    assert(apex_jni_unregister_natives(&registry, "com/apex/One") == APEX_JNI_OK);
+    assert(registry.count == 1u);
+    assert(apex_jni_lookup_native(&registry, "com/apex/One", "nativeA",
+                                  "()V", &address) == APEX_JNI_ERR_NOT_FOUND);
+    assert(address == 0u);
+    assert(apex_jni_lookup_native(&registry, "com/apex/Two", "nativeA",
+                                  "()V", &address) == APEX_JNI_OK);
+    assert(address == UINT64_C(0x1000));
+    assert(apex_jni_unregister_natives(&registry, "com/apex/One") == APEX_JNI_OK);
+    assert(apex_jni_unregister_natives(&registry, "invalid//class") ==
+           APEX_JNI_ERR_NAME);
+    assert(registry.count == 1u);
+}
+
 int main(void) {
     test_register_and_lookup();
     test_replacement_and_atomic_failure();
     test_invalid_inputs_and_batch_atomicity();
     test_capacity_and_reset();
+    test_unregister_natives_by_class();
     puts("APEX Android JNI native registry tests: PASS");
     return 0;
 }
