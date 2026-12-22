@@ -1,0 +1,22 @@
+name: APEX PS4 Multiboot contract
+
+on:
+  push:
+    branches:
+      - apex-ps4-multiboot-integration
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate platform and boot metadata
+        run: python3 translayer/linux/boot/validate-multiboot-config.py
+      - name: Compile validator
+        run: python3 -m py_compile translayer/linux/boot/validate-multiboot-config.py

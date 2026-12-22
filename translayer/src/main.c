@@ -7,6 +7,8 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <errno.h>
+#include <time.h>
 
 /* The bundled OpenOrbis headers use BSD aliases hidden by this SDK sysroot. */
 typedef unsigned short u_short;
@@ -16,6 +18,29 @@ typedef unsigned int u_int;
 #include <orbis/VideoOut.h>
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
+
+/*
+ * Some bundled OpenOrbis toolchain images ship Net.h with incomplete
+ * zero-argument declarations. Rename those header declarations while it is
+ * included, then provide the verified PS4 ABI prototypes below.
+ */
+#define sceNetInit apex_sdk_legacy_sceNetInit
+#define sceNetPoolCreate apex_sdk_legacy_sceNetPoolCreate
+#define sceNetPoolDestroy apex_sdk_legacy_sceNetPoolDestroy
+#include <orbis/Net.h>
+#undef sceNetInit
+#undef sceNetPoolCreate
+#undef sceNetPoolDestroy
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+int sceNetInit(void);
+int sceNetPoolCreate(const char *name, int size, int flags);
+void sceNetPoolDestroy(int pool_id);
+#ifdef __cplusplus
+}
+#endif
 
 /* Older OpenOrbis SDK headers omit these VideoOut enum names. */
 #ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
@@ -48,7 +73,7 @@ typedef unsigned int u_int;
 #define MAX_PATH_LEN 384
 #define MAX_NAME_LEN 112
 #define MAX_VISIBLE 8
-#define PAGE_COUNT 6
+#define PAGE_COUNT 7
 
 typedef struct { uint8_t r, g, b; } Color;
 typedef struct {
@@ -95,6 +120,11 @@ typedef struct {
     ApexAndroidBootSession boot_session;
     uint8_t boot_attempted;
     int runtime_configured;
+    int linux_boot_status;
+    int linux_boot_attempted;
+    int linux_boot_auto_checked;
+    char linux_firmware[32];
+    char linux_boot_message[112];
 } AppState;
 
 static const Color C_BG       = {  8,  12,  20};
@@ -510,6 +540,247 @@ static void scan_packages(AppState *app) {
              "%d APK / XAPK FILES INDEXED", app->package_count);
 }
 
+typedef struct {
+    uint8_t sin_len;
+    uint8_t sin_family;
+    uint16_t sin_port;
+    uint32_t sin_addr;
+    uint8_t sin_zero[8];
+} ApexNetSockaddrIn;
+
+static int ensure_directory(const char *path) {
+    struct stat st;
+    if (mkdir(path, 0777) == 0) return 0;
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return 0;
+    return -1;
+}
+
+static int copy_multiboot_asset(const char *relative, const char *destination) {
+    char source[512], temporary[512], backup[512];
+    FILE *input = NULL, *output = NULL;
+    struct stat source_stat, destination_stat;
+    unsigned char buffer[32768];
+    size_t count;
+    uint64_t copied = 0;
+    int backup_created = 0;
+
+    if (snprintf(source, sizeof(source), "/app0/assets/multiboot/%s", relative) >= (int)sizeof(source) ||
+        snprintf(temporary, sizeof(temporary), "%s.apex-new", destination) >= (int)sizeof(temporary))
+        return -1;
+    if (stat(source, &source_stat) != 0 || !S_ISREG(source_stat.st_mode) || source_stat.st_size <= 0)
+        return -2;
+
+    input = fopen(source, "rb");
+    if (!input) return -3;
+    output = fopen(temporary, "wb");
+    if (!output) { fclose(input); return -4; }
+
+    while ((count = fread(buffer, 1, sizeof(buffer), input)) > 0) {
+        if (fwrite(buffer, 1, count, output) != count) {
+            fclose(input); fclose(output); unlink(temporary); return -5;
+        }
+        copied += count;
+    }
+    if (ferror(input) || fflush(output) != 0 || copied != (uint64_t)source_stat.st_size) {
+        fclose(input); fclose(output); unlink(temporary); return -6;
+    }
+    if (fclose(input) != 0) { fclose(output); unlink(temporary); return -7; }
+    if (fclose(output) != 0) { unlink(temporary); return -8; }
+
+    if (stat(destination, &destination_stat) == 0) {
+        time_t now = time(NULL);
+        int found = 0;
+        for (int suffix = 0; suffix < 100; ++suffix) {
+            if (snprintf(backup, sizeof(backup), "%s.apex-backup-%ld-%d",
+                         destination, (long)now, suffix) >= (int)sizeof(backup))
+                break;
+            if (stat(backup, &destination_stat) != 0) {
+                if (rename(destination, backup) != 0) {
+                    unlink(temporary);
+                    return -9;
+                }
+                backup_created = 1;
+                found = 1;
+                break;
+            }
+        }
+        if (!found) { unlink(temporary); return -10; }
+    }
+
+    if (rename(temporary, destination) != 0) {
+        if (backup_created) (void)rename(backup, destination);
+        unlink(temporary);
+        return -11;
+    }
+    return 0;
+}
+
+static int detect_multiboot_payload(char *firmware, size_t firmware_size,
+                                    const char **payload_relative,
+                                    const char **payload_destination) {
+    /*
+     * Keep the firmware structure local: older OpenOrbis SDK snapshots omit
+     * the OrbisKernelSwVersion typedef although the kernel export exists.
+     * Its documented ABI is 0x28 bytes: size, 0x1c-byte version string, value.
+     */
+    struct ApexKernelSwVersion {
+        size_t Size;
+        char VersionString[0x1C];
+        uint32_t Version;
+    } version;
+    int major = 0, minor = 0, patch = 0;
+    memset(&version, 0, sizeof(version));
+    version.Size = sizeof(version);
+    if (((int (*)(void *))sceKernelGetSystemSwVersion)(&version) < 0) return -1;
+    snprintf(firmware, firmware_size, "%s", version.VersionString);
+    if (sscanf(version.VersionString, " %d.%d.%d", &major, &minor, &patch) < 2)
+        return -2;
+
+    if (major == 14 && (minor == 20 || minor == 2)) {
+        *payload_relative = "data/payloads/linux-2048mb-14.02.bin";
+        *payload_destination = "/data/payloads/linux-2048mb-14.02.bin";
+        return 0;
+    }
+    if (major < 5 || major > 14 || (major == 5 && minor < 50) ||
+        (major == 14 && minor != 0))
+        return -3;
+
+    *payload_relative = "data/payloads/linux-2048mb.bin";
+    *payload_destination = "/data/payloads/linux-2048mb.bin";
+    return 0;
+}
+
+static int stage_multiboot_files(const char *payload_relative,
+                                 const char *payload_destination) {
+    static const struct { const char *relative; const char *destination; } files[] = {
+        {"data/linux/boot/bzImage", "/data/linux/boot/bzImage"},
+        {"data/linux/boot/initramfs.cpio.gz", "/data/linux/boot/initramfs.cpio.gz"},
+        {"data/linux/boot/bootargs.txt", "/data/linux/boot/bootargs.txt"},
+        {"user/home/ps4-mesa.tar.xz", "/user/home/ps4-mesa.tar.xz"}
+    };
+    if (ensure_directory("/data/linux") != 0 ||
+        ensure_directory("/data/linux/boot") != 0 ||
+        ensure_directory("/data/payloads") != 0 ||
+        ensure_directory("/user/home") != 0)
+        return -1;
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i) {
+        int result = copy_multiboot_asset(files[i].relative, files[i].destination);
+        if (result != 0) return -10 - (int)i * 20 + result;
+    }
+    return copy_multiboot_asset(payload_relative, payload_destination);
+}
+
+static int send_payload_to_goldhen(const char *payload_path) {
+    int init_result = sceNetInit();
+    int pool = -1;
+    OrbisNetId socket_id = -1;
+    FILE *payload = NULL;
+    unsigned char buffer[16384];
+    int result = -1;
+
+    if (init_result < 0 && (uint32_t)init_result != 0x80410110u)
+        return -1;
+    pool = sceNetPoolCreate("apex_multiboot", 1024 * 1024, 0);
+    if (pool < 0) return -2;
+
+    payload = fopen(payload_path, "rb");
+    if (!payload) { result = -3; goto cleanup; }
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        ApexNetSockaddrIn address;
+        socket_id = sceNetSocket("apex_multiboot", ORBIS_NET_AF_INET,
+                                 ORBIS_NET_SOCK_STREAM, 0);
+        if (socket_id < 0) {
+            result = -4;
+            sceKernelUsleep(250000);
+            continue;
+        }
+        memset(&address, 0, sizeof(address));
+        address.sin_len = sizeof(address);
+        address.sin_family = ORBIS_NET_AF_INET;
+        address.sin_port = sceNetHtons(9090);
+        address.sin_addr = sceNetHtonl(0x7f000001u);
+        if (sceNetConnect(socket_id, (const OrbisNetSockaddr *)&address,
+                          sizeof(address)) == 0) {
+            result = 0;
+            break;
+        }
+        sceNetSocketClose(socket_id);
+        socket_id = -1;
+        result = -5;
+        sceKernelUsleep(250000);
+    }
+    if (result != 0) goto cleanup;
+
+    for (;;) {
+        size_t count = fread(buffer, 1, sizeof(buffer), payload);
+        size_t offset = 0;
+        if (count == 0) {
+            if (ferror(payload)) result = -6;
+            else result = 0;
+            break;
+        }
+        while (offset < count) {
+            int sent = sceNetSend(socket_id, buffer + offset, count - offset, 0);
+            if (sent <= 0) { result = -7; goto cleanup; }
+            offset += (size_t)sent;
+        }
+    }
+
+cleanup:
+    if (payload) fclose(payload);
+    if (socket_id >= 0) sceNetSocketClose(socket_id);
+    if (pool >= 0) sceNetPoolDestroy(pool);
+    return result;
+}
+
+static void run_linux_boot(AppState *app) {
+    const char *payload_relative = NULL;
+    const char *payload_destination = NULL;
+    int result;
+    if (!app || app->linux_boot_attempted) return;
+    app->linux_boot_auto_checked = 1;
+    app->linux_boot_attempted = 1;
+    app->linux_boot_status = 1;
+    snprintf(app->linux_boot_message, sizeof(app->linux_boot_message),
+             "CHECKING FIRMWARE AND PREPARING BOOT FILES");
+
+    result = detect_multiboot_payload(app->linux_firmware,
+                                      sizeof(app->linux_firmware),
+                                      &payload_relative, &payload_destination);
+    if (result != 0) {
+        app->linux_boot_status = -1;
+        app->linux_boot_attempted = 0;
+        snprintf(app->linux_boot_message, sizeof(app->linux_boot_message),
+                 "UNSUPPORTED OR UNKNOWN FIRMWARE (%d)", result);
+        return;
+    }
+
+    result = stage_multiboot_files(payload_relative, payload_destination);
+    if (result != 0) {
+        app->linux_boot_status = -1;
+        app->linux_boot_attempted = 0;
+        snprintf(app->linux_boot_message, sizeof(app->linux_boot_message),
+                 "BOOT FILE STAGING FAILED (%d) - BACKUPS PRESERVED", result);
+        return;
+    }
+
+    snprintf(app->linux_boot_message, sizeof(app->linux_boot_message),
+             "FILES VERIFIED - CONNECTING TO GOLDHEN BINLOADER");
+    result = send_payload_to_goldhen(payload_destination);
+    if (result != 0) {
+        app->linux_boot_status = -1;
+        app->linux_boot_attempted = 0;
+        snprintf(app->linux_boot_message, sizeof(app->linux_boot_message),
+                 "GOLDHEN BINLOADER NOT READY OR SEND FAILED (%d)", result);
+        return;
+    }
+
+    app->linux_boot_status = 2;
+    snprintf(app->linux_boot_message, sizeof(app->linux_boot_message),
+             "PAYLOAD SENT - PS4 SHOULD NOW SWITCH TO LINUX");
+}
+
 static uint64_t format_size_mb(uint64_t bytes) { return bytes / (1024u * 1024u); }
 
 static void draw_header(int controller_connected) {
@@ -529,7 +800,7 @@ static void draw_header(int controller_connected) {
 }
 
 static void draw_sidebar(const AppState *app) {
-    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB"};
+    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB", "LINUX BOOT"};
     fill_rect(36, 142, 286, 884, C_PANEL);
     fill_rect(36, 142, 3, 884, C_ACCENT);
     draw_text("WORKSPACE", 64, 174, 2, C_MUTED);
@@ -940,6 +1211,52 @@ static void draw_gpu_lab(const AppState *app) {
               410, 950, 1, C_MUTED);
 }
 
+
+static void draw_linux_boot(const AppState *app) {
+    draw_text("PS4 LINUX BOOT", 376, 154, 3, C_WHITE);
+    draw_text("AUTOMATIC MULTIBOOT SETUP AND GOLDHEN PAYLOAD HANDOFF", 378, 200, 2, C_MUTED);
+
+    draw_card(376, 248, 1480, 170, C_PANEL, C_ACCENT);
+    draw_text("APEX MULTIBOOT BOOTSTRAP", 414, 282, 2, C_ACCENT);
+    draw_text("FIRMWARE", 414, 342, 2, C_MUTED);
+    draw_text_limited(app->linux_firmware[0] ? app->linux_firmware : "AUTO DETECT",
+                      590, 342, 2, C_WHITE, 24);
+    draw_text("PAYLOAD", 1000, 342, 2, C_MUTED);
+    draw_text(app->linux_firmware[0] &&
+              (strstr(app->linux_firmware, "14.020") || strstr(app->linux_firmware, "14.02")) ?
+              "14.02 SPECIAL" : "STANDARD", 1170, 342, 2, C_GREEN);
+
+    draw_card(376, 452, 700, 390, C_PANEL, C_PURPLE);
+    draw_text("BOOT FILES", 410, 486, 2, C_WHITE);
+    draw_text("KERNEL + INITRAMFS", 410, 554, 2, C_GREEN);
+    draw_text("BOOT ARGUMENTS", 410, 604, 2, C_GREEN);
+    draw_text("PS4 MESA GPU PACKAGE", 410, 654, 2, C_GREEN);
+    draw_text("FIRMWARE-MATCHED PAYLOAD", 410, 704, 2, C_GREEN);
+    draw_text("EXISTING FILES ARE BACKED UP", 410, 778, 1, C_MUTED);
+
+    draw_card(1100, 452, 756, 390, C_PANEL, C_ACCENT);
+    draw_text("BOOT STATUS", 1134, 486, 2, C_WHITE);
+    if (app->linux_boot_status == 2) {
+        draw_text("PAYLOAD SENT", 1134, 554, 3, C_GREEN);
+    } else if (app->linux_boot_status < 0) {
+        draw_text("BOOT HANDOFF FAILED", 1134, 554, 2, C_RED);
+    } else if (app->linux_boot_status == 1) {
+        draw_text("PREPARING LINUX", 1134, 554, 2, C_YELLOW);
+    } else {
+        draw_text("READY", 1134, 554, 3, C_ACCENT);
+    }
+    draw_text_limited(app->linux_boot_message[0] ? app->linux_boot_message :
+                      "AUTO START IN 3 SECONDS - PRESS CIRCLE TO CANCEL",
+                      1134, 632, 1, app->linux_boot_status < 0 ? C_RED : C_WHITE, 100);
+    draw_text("GOLDHEN BINLOADER TCP PORT 9090", 1134, 710, 1, C_MUTED);
+    draw_text("FIRST BOOT OPENS THE MULTIBOOT INSTALLER MENU", 1134, 752, 1, C_MUTED);
+    draw_text("X: RETRY / START NOW     O: CANCEL", 1134, 798, 1, C_ACCENT);
+
+    draw_card(376, 874, 1480, 108, C_PANEL, C_YELLOW);
+    draw_text("AFTER LINUX INSTALLATION, ENABLE THE APEX UI SERVICE IN THE LINUX DESKTOP.", 410, 912, 1, C_WHITE);
+    draw_text("THE FIRST MULTIBOOT RUN MUST INSTALL OR SELECT A LINUX ROOT FILESYSTEM.", 410, 950, 1, C_MUTED);
+}
+
 static void render(const AppState *app, int controller_connected) {
     clear_screen(C_BG);
     draw_header(controller_connected);
@@ -949,7 +1266,8 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 2) draw_analyzer(app);
     else if (app->page == 3) draw_settings(controller_connected);
     else if (app->page == 4) draw_cpu_lab(app);
-    else draw_gpu_lab(app);
+    else if (app->page == 5) draw_gpu_lab(app);
+    else draw_linux_boot(app);
     draw_footer();
 }
 
@@ -979,8 +1297,9 @@ static void move_selection(AppState *app, int delta) {
 int main(void) {
     AppState app;
     memset(&app, 0, sizeof(app));
-    app.page = 0;
+    app.page = 6;
     snprintf(app.scan_message, sizeof(app.scan_message), "PRESS TRIANGLE TO INDEX APK / XAPK FILES");
+    snprintf(app.linux_boot_message, sizeof(app.linux_boot_message), "AUTO START IN 3 SECONDS - PRESS CIRCLE TO CANCEL");
 
     int user_id = -1;
     int user_service_ready = 0;
@@ -1040,7 +1359,11 @@ int main(void) {
             move_selection(&app, 1);
         if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) || (pressed & ORBIS_PAD_BUTTON_OPTIONS))
             scan_packages(&app);
-        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+            if (app.page == 6 && !app.linux_boot_auto_checked)
+                app.linux_boot_auto_checked = 1;
+            app.page = 0;
+        }
         if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2 &&
             app.package_count > 0 &&
             app.selected_package >= 0 &&
@@ -1056,7 +1379,11 @@ int main(void) {
             else if (app.page == 2) app.page = 1;
             else if (app.page == 4) run_jit_self_test(&app);
             else if (app.page == 5) run_gnm_gpu_smoke(&app);
+            else if (app.page == 6) run_linux_boot(&app);
         }
+
+        if (app.page == 6 && !app.linux_boot_auto_checked && frame_id >= 180)
+            run_linux_boot(&app);
 
         render(&app, connected);
         if (app.page == 5 && app.gpu_test_done && app.gpu_test_ok) {

@@ -16,9 +16,10 @@ ZLIB_PS4_OBJECT := $(ZLIB_PS4_DIR)/zlib_combined.o
 CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 ART_BACKEND_MODULES := $(wildcard sce_module/*.prx)
+MULTIBOOT_FILES := assets/multiboot/apex-multiboot-manifest.json assets/multiboot/UPSTREAM-NOTICES.txt assets/multiboot/UPSTREAM-LICENSE-GPL-2.0 assets/multiboot/data/linux/boot/bzImage assets/multiboot/data/linux/boot/initramfs.cpio.gz assets/multiboot/data/linux/boot/bootargs.txt assets/multiboot/data/payloads/linux-2048mb.bin assets/multiboot/data/payloads/linux-2048mb-14.02.bin assets/multiboot/user/home/ps4-mesa.tar.xz
 
 CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 -DAPEX_TARGET_ORBIS=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
-LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
+LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -lSceNet -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
 HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude
@@ -189,8 +190,8 @@ sce_sys/icon0.png: package-assets/icon0.png
 	mkdir -p sce_sys
 	cp $< $@
 
-pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES)
-	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES)"
+pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES) $(MULTIBOOT_FILES)
+	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES) $(MULTIBOOT_FILES)"
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BINDIR)/PkgTool.Core pkg_build $< .
