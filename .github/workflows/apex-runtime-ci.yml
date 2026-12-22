@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Initialize Vulkan headers
+        run: git submodule update --init translayer/graphics/Vulkan-Headers
       - name: Install host dependencies
         run: |
           sudo apt-get update
