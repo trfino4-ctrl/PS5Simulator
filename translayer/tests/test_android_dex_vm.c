@@ -20,6 +20,7 @@ static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
     config.instruction_budget = budget;
     config.invoke_callback = NULL;
     config.invoke_user_data = NULL;
+    config.shared_budget_remaining = NULL;
     return apex_android_dex_vm_execute(&config, result);
 }
 
