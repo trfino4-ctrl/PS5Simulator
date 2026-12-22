@@ -60,6 +60,86 @@ ApexAndroidArtStatus apex_android_art_session_init(
     return APEX_ANDROID_ART_OK;
 }
 
+static uint32_t art_read_u32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static int art_read_uleb128(const uint8_t *data, size_t size,
+                            size_t *offset, uint32_t *out_value) {
+    uint32_t value = 0u;
+    unsigned shift = 0u, count;
+    for (count = 0u; count < 5u; ++count) {
+        uint8_t byte;
+        if (*offset >= size) return 0;
+        byte = data[(*offset)++];
+        if (shift == 28u && (byte & 0x70u) != 0u) return 0;
+        value |= (uint32_t)(byte & 0x7fu) << shift;
+        if ((byte & 0x80u) == 0u) {
+            *out_value = value;
+            return 1;
+        }
+        shift += 7u;
+    }
+    return 0;
+}
+
+/* Count prototype parameter words and mark each J/D argument as wide. */
+static int art_get_parameter_widths(const ApexAndroidDexImage *image,
+    const ApexAndroidDexMethodInfo *method, uint8_t *widths,
+    uint32_t capacity, uint32_t *out_count, uint32_t *out_words) {
+    const uint8_t *d = image->data;
+    uint32_t proto_count, type_count, string_count, proto_off, type_off;
+    uint32_t params_off, size, i, count, words = 0u;
+    size_t cursor;
+    if (image->size < APEX_ANDROID_DEX_HEADER_SIZE ||
+        method->proto_idx >= art_read_u32(d + 72u)) return 0;
+    proto_count = art_read_u32(d + 72u);
+    type_count = art_read_u32(d + 64u);
+    string_count = art_read_u32(d + 56u);
+    proto_off = art_read_u32(d + 76u);
+    type_off = art_read_u32(d + 68u);
+    if (proto_off > image->size ||
+        (uint64_t)proto_count * 12u > image->size - proto_off) return 0;
+    params_off = art_read_u32(d + proto_off + (size_t)method->proto_idx * 12u + 8u);
+    count = 0u;
+    if (params_off != 0u) {
+        if (params_off > image->size || image->size - params_off < 4u) return 0;
+        size = art_read_u32(d + params_off);
+        if (size > capacity) return 0;
+        cursor = (size_t)params_off + 4u;
+        if ((uint64_t)size * 2u > image->size - cursor) return 0;
+        for (i = 0u; i < size; ++i) {
+            uint32_t type_idx, string_idx, string_data_off;
+            size_t str_cursor;
+            if (count >= capacity) return 0;
+            type_idx = (uint32_t)d[cursor] | ((uint32_t)d[cursor+1u] << 8);
+            cursor += 2u;
+            if (type_idx >= type_count ||
+                (uint64_t)type_off + (uint64_t)type_idx * 4u + 4u > image->size)
+                return 0;
+            string_idx = art_read_u32(d + type_off + (size_t)type_idx * 4u);
+            if (string_idx >= string_count ||
+                (uint64_t)art_read_u32(d + 56u + 4u) +
+                    (uint64_t)string_idx * 4u + 4u > image->size) return 0;
+            string_data_off = art_read_u32(d + art_read_u32(d + 60u) +
+                                           (size_t)string_idx * 4u);
+            if (string_data_off >= image->size) return 0;
+            str_cursor = string_data_off;
+            { uint32_t utf16_len;
+              if (!art_read_uleb128(d, image->size, &str_cursor, &utf16_len) ||
+                  str_cursor >= image->size) return 0;
+            }
+            widths[count] = (d[str_cursor] == 'J' || d[str_cursor] == 'D') ? 2u : 1u;
+            words += widths[count];
+            ++count;
+        }
+    }
+    *out_count = count;
+    *out_words = words;
+    return 1;
+}
+
 static ApexAndroidArtStatus art_execute_internal(
     ApexAndroidArtSession *session, uint32_t method_idx,
     const uint32_t *arguments, uint32_t argument_count,
@@ -73,7 +153,9 @@ static ApexAndroidArtStatus art_execute_internal(
     uint32_t *registers = NULL;
     uint64_t *wide_registers = NULL;
     uint16_t *code_units = NULL;
-    uint32_t i;
+    uint32_t i, parameter_count = 0u, parameter_words = 0u;
+    uint8_t parameter_widths[APEX_ANDROID_DEX_VM_MAX_REGISTERS];
+    uint32_t argument_cursor = 0u, register_cursor;
     ApexAndroidArtStatus result = APEX_ANDROID_ART_ERR_VM;
 
     if (out_result != NULL) memset(out_result, 0, sizeof(*out_result));
@@ -106,7 +188,15 @@ static ApexAndroidArtStatus art_execute_internal(
         out_result->status = APEX_ANDROID_ART_ERR_VM;
         return out_result->status;
     }
-    if (argument_count != code.ins_size) {
+    if (!art_get_parameter_widths(session->image, &method,
+            parameter_widths, APEX_ANDROID_DEX_VM_MAX_REGISTERS,
+            &parameter_count, &parameter_words)) {
+        out_result->status = APEX_ANDROID_ART_ERR_UNSUPPORTED;
+        return out_result->status;
+    }
+    if ((method.access_flags & 0x8u) == 0u) ++parameter_words; /* this */
+    if (argument_count != code.ins_size ||
+        argument_count != parameter_words) {
         out_result->status = APEX_ANDROID_ART_ERR_ARGUMENT_WORDS;
         return out_result->status;
     }
@@ -124,9 +214,24 @@ static ApexAndroidArtStatus art_execute_internal(
         result = APEX_ANDROID_ART_ERR_VM;
         goto cleanup;
     }
-    for (i = 0u; i < argument_count; ++i)
-        registers[(uint32_t)code.registers_size - argument_count + i] =
-            arguments[i];
+    register_cursor = (uint32_t)code.registers_size - argument_count;
+    if ((method.access_flags & 0x8u) == 0u) {
+        registers[register_cursor] = arguments[argument_cursor++];
+        ++register_cursor;
+    }
+    for (i = 0u; i < parameter_count; ++i) {
+        uint32_t reg = register_cursor;
+        registers[reg] = arguments[argument_cursor++];
+        if (parameter_widths[i] == 2u) {
+            registers[reg + 1u] = arguments[argument_cursor];
+            wide_registers[reg] = (uint64_t)arguments[argument_cursor - 1u] |
+                ((uint64_t)arguments[argument_cursor] << 32);
+            ++argument_cursor;
+            register_cursor += 2u;
+        } else {
+            register_cursor += 1u;
+        }
+    }
     for (i = 0u; i < code.insns_size; ++i)
         code_units[i] = art_read_u16(code.insns_data + (size_t)i * 2u);
 
