@@ -7,3 +7,6 @@
 [submodule "translayer/vendor/Android-Compatibility-Layer"]
 	path = translayer/vendor/Android-Compatibility-Layer
 	url = https://github.com/reveny/Android-Compatibility-Layer.git
+[submodule "translayer/vendor/apklayer"]
+	path = translayer/vendor/apklayer
+	url = https://github.com/erfanoabdi/apklayer.git
