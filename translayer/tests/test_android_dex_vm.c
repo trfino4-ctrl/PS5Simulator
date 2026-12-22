@@ -524,6 +524,12 @@ static void test_art_session_executes_resolved_dex_method(void) {
     image.size = sizeof(dex);
     assert(apex_android_art_session_init(
         &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
+    {
+        const uint32_t unexpected_argument = 0x1234u;
+        assert(apex_android_art_execute_method(
+            &session, 0u, &unexpected_argument, 1u, &result) ==
+            APEX_ANDROID_ART_ERR_ARGUMENT_WORDS);
+    }
     assert(apex_android_art_execute_method(
         &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_OK);
     assert(result.returned && !result.return_is_void);
