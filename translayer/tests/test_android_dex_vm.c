@@ -737,15 +737,23 @@ static void test_art_rejects_abstract_and_interface_instantiation(void) {
     uint32_t i;
     for (i = 0u; i < (uint32_t)(sizeof(invalid_flags) /
                                  sizeof(invalid_flags[0])); ++i) {
-        uint8_t dex[356];
+        uint8_t seed[356], dex[358];
         uint32_t checksum;
         ApexAndroidDexImage image;
         ApexAndroidArtSession session;
         ApexAndroidArtHeap heap;
         ApexAndroidArtResult result;
 
-        build_method_dex(dex);
+        build_method_dex(seed);
+        memcpy(dex, seed, sizeof(seed));
+        memset(dex + sizeof(seed), 0, sizeof(dex) - sizeof(seed));
+        put32(dex + 32u, (uint32_t)sizeof(dex));
+        put32(dex + 104u, 182u);
         put32(dex + 148u, invalid_flags[i]); /* abstract class or interface */
+        put32(dex + 348u, 3u);
+        put16(dex + 352u, UINT16_C(0x0022)); /* new-instance v0, type@0 */
+        put16(dex + 354u, 0u);
+        put16(dex + 356u, UINT16_C(0x0011)); /* return-object v0 */
         checksum = (uint32_t)adler32(0L, Z_NULL, 0);
         checksum = (uint32_t)adler32(checksum, dex + 12u,
                                      (uInt)(sizeof(dex) - 12u));
