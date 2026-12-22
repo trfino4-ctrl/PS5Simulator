@@ -489,7 +489,7 @@ static void build_method_dex(uint8_t dex[356]) {
     dex[300u] = 0u; dex[301u] = 0u;
     dex[302u] = 1u; dex[303u] = 0u;
     dex[304u] = 0u; /* method_idx_diff = 0 */
-    dex[305u] = 1u; /* public */
+    dex[305u] = 9u; /* public static: no receiver word */
     dex[306u] = 0xd0u; dex[307u] = 0x02u; /* code_off = 336 */
 
     dex[308u] = (uint8_t)(sizeof(descriptor) - 1u);
@@ -619,7 +619,7 @@ static void test_method_id_resolves_code_item_and_executes(void) {
         dex, sizeof(dex), 0u, &method) == APEX_ANDROID_DEX_OK);
     assert(method.method_idx == 0u && method.class_idx == 0u);
     assert(method.proto_idx == 0u && method.name_idx == 1u);
-    assert(method.access_flags == 1u && method.is_direct == 1u);
+    assert(method.access_flags == 9u && method.is_direct == 1u);
     assert(method.code_offset == 336u);
     assert(apex_android_dex_vm_execute_code_item(
         dex, sizeof(dex), method.code_offset, registers, 1u, 16u,
