@@ -10,12 +10,12 @@ ARCHIVE="$(realpath "$1")"
 
 tar -tzf "$ARCHIVE" >/dev/null
 tar -xzf "$ARCHIVE" -C /
-BIN="$(realpath /dist/apklayer-x86_64/bin/apklayer 2>/dev/null || true)"
-if [[ -z "$BIN" || ! -x "$BIN" ]]; then
-  # The archive's convenience directory may have been extracted under /.
-  BIN="$(find /nix/store -path '*/bin/apklayer' -type f -executable -print -quit 2>/dev/null || true)"
-fi
-[[ -n "$BIN" && -x "$BIN" ]] || { echo "Could not locate the installed apklayer binary in the Nix store." >&2; exit 1; }
+INFO=/apklayer-x86_64/BUILD-INFO.txt
+[[ -s "$INFO" ]] || { echo "Runtime build metadata is missing." >&2; exit 1; }
+STORE_PATH="$(sed -n 's/^store_path=//p' "$INFO")"
+[[ "$STORE_PATH" == /nix/store/* ]] || { echo "Invalid Nix store path in build metadata." >&2; exit 1; }
+BIN="$STORE_PATH/bin/apklayer"
+[[ -x "$BIN" ]] || { echo "APKLayer binary is missing from the extracted Nix store closure." >&2; exit 1; }
 install -d /usr/local/bin
 ln -sfn "$BIN" /usr/local/bin/apklayer
 /usr/local/bin/apklayer --help >/dev/null
