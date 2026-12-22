@@ -48,6 +48,7 @@ typedef struct {
     uint32_t instructions_executed;
     uint8_t returned;
     uint8_t return_is_void;
+    uint8_t return_is_wide;
     uint8_t reserved[2];
 } ApexAndroidArtResult;
 
