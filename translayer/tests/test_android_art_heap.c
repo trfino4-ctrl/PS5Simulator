@@ -46,8 +46,15 @@ static void test_arrays_and_bounds(void) {
     ApexAndroidArtHeap heap;
     uint32_t handle = 0u, value = 0u;
     apex_android_art_heap_init(&heap);
-    assert(apex_android_art_heap_alloc_array(&heap, 21u, 4u, 4u, &handle) ==
-           APEX_ANDROID_ART_HEAP_OK);
+    {
+        uint32_t length = 0u;
+        assert(apex_android_art_heap_alloc_array(&heap, 21u, 4u, 4u, &handle) ==
+               APEX_ANDROID_ART_HEAP_OK);
+        assert(apex_android_art_heap_array_length(&heap, handle, &length) ==
+               APEX_ANDROID_ART_HEAP_OK && length == 4u);
+        assert(apex_android_art_heap_array_length(&heap, 99u, &length) ==
+               APEX_ANDROID_ART_HEAP_ERR_HANDLE && length == 0u);
+    }
     assert(apex_android_art_heap_array_set(&heap, handle, 2u, 77u) ==
            APEX_ANDROID_ART_HEAP_OK);
     assert(apex_android_art_heap_array_get(&heap, handle, 2u, &value) ==
