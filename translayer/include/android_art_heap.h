@@ -85,6 +85,8 @@ ApexAndroidArtHeapStatus apex_android_art_heap_get_field_wide(
 ApexAndroidArtHeapStatus apex_android_art_heap_set_field_wide(
     ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
     uint64_t value);
+ApexAndroidArtHeapStatus apex_android_art_heap_array_length(
+    const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t *out_length);
 ApexAndroidArtHeapStatus apex_android_art_heap_array_get(
     const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
     uint32_t *out_value);
