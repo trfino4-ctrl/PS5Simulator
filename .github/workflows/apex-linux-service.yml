@@ -5,6 +5,8 @@ on:
     branches: [apklayer-ps4-linux]
     paths:
       - "translayer/linux/service/**"
+      - "translayer/ps4-diagnostics/**"
+      - "translayer/ps4-diagnostics/**"
       - "translayer/linux/tests/**"
       - "translayer/linux/config/**"
       - "translayer/linux/scripts/**"
@@ -36,5 +38,21 @@ jobs:
         run: python -m py_compile translayer/linux/scripts/resolve-ps4-platform.py
       - name: Validate platform registry
         run: python -m json.tool translayer/linux/config/ps4-platforms.json >/dev/null
+      - name: Build PS4 southbridge detector payload
+        run: |
+          set -euo pipefail
+          make -C translayer/ps4-diagnostics
+          readelf -h translayer/ps4-diagnostics/which-southbridge.elf | grep -q 'Class:.*ELF64'
+          readelf -h translayer/ps4-diagnostics/which-southbridge.elf | grep -Eq 'Machine:.*X86-64'
+          test -s translayer/ps4-diagnostics/which-southbridge.bin
       - name: Run Linux service tests
         run: python -m unittest discover -s translayer/linux/tests -p "test*.py" -v
+      - name: Upload PS4 southbridge detector
+        uses: actions/upload-artifact@v4
+        with:
+          name: APEX-PS4-Southbridge-Detector
+          path: |
+            translayer/ps4-diagnostics/which-southbridge.bin
+            translayer/ps4-diagnostics/README.md
+          if-no-files-found: error
+          retention-days: 30
