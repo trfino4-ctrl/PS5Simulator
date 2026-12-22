@@ -925,6 +925,54 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                 break;
             }
 
+            case 0x60u: case 0x61u: case 0x62u: case 0x63u:
+            case 0x64u: case 0x65u: case 0x66u:
+            case 0x67u: case 0x68u: case 0x69u: case 0x6au:
+            case 0x6bu: case 0x6cu: case 0x6du: {
+                uint16_t field_idx;
+                uint32_t value_register = (uint32_t)high;
+                uint32_t kind = opcode < 0x67u ?
+                    (uint32_t)(opcode - 0x60u) :
+                    (uint32_t)(opcode - 0x67u);
+                uint32_t is_put = opcode >= 0x67u;
+                uint64_t value = 0u;
+                uint8_t operation = is_put ?
+                    APEX_ANDROID_DEX_OBJECT_STATIC_SET :
+                    APEX_ANDROID_DEX_OBJECT_STATIC_GET;
+                if (!fetch_unit(config, pc + 1u, &field_idx)) {
+                    status = APEX_ANDROID_DEX_VM_ERR_OPCODE;
+                    break;
+                }
+                next_pc = pc + 2u;
+                if (!register_valid(config, value_register)) {
+                    status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+                    break;
+                }
+                if (config->object_callback == NULL) {
+                    status = APEX_ANDROID_DEX_VM_ERR_OBJECT;
+                    break;
+                }
+                if (kind == APEX_ANDROID_DEX_VALUE_WIDE) {
+                    if (config->wide_registers == NULL ||
+                        value_register + 1u >= config->register_count) {
+                        status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+                        break;
+                    }
+                    if (is_put) value = config->wide_registers[value_register];
+                } else if (is_put) {
+                    value = config->registers[value_register];
+                }
+                status = config->object_callback(config->object_user_data,
+                    operation, 0u, (uint32_t)field_idx, kind, value, &value);
+                if (status == APEX_ANDROID_DEX_VM_OK && !is_put) {
+                    if (kind == APEX_ANDROID_DEX_VALUE_WIDE)
+                        config->wide_registers[value_register] = value;
+                    else
+                        config->registers[value_register] = (uint32_t)value;
+                }
+                break;
+            }
+
             case 0x6eu: case 0x6fu: case 0x70u:
             case 0x71u: case 0x72u:
             case 0x74u: case 0x75u: case 0x76u:
