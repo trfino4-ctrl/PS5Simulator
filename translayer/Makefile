@@ -190,7 +190,7 @@ sce_sys/icon0.png: package-assets/icon0.png
 	cp $< $@
 
 pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES)
-	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
+	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES)"
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BINDIR)/PkgTool.Core pkg_build $< .
