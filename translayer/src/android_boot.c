@@ -20,6 +20,12 @@ void apex_android_boot_reset(ApexAndroidBootSession *session) {
     session->status = APEX_ANDROID_BOOT_OK;
 }
 
+void apex_android_boot_shutdown(ApexAndroidBootSession *session) {
+    if (session == NULL) return;
+    apex_android_art_backend_stop(&session->art_backend);
+    apex_android_boot_reset(session);
+}
+
 ApexAndroidBootStatus apex_android_boot_prepare(
     ApexAndroidBootSession *session, const char *package_path) {
     size_t path_length;
@@ -86,15 +92,32 @@ ApexAndroidBootStatus apex_android_boot_prepare(
         }
     }
 
-    /*
-     * NativeActivity still depends on Android framework classes. Until the
-     * ART/DEX execution and framework bootstrap exist, the app cannot launch.
-     * Keep the validated DEX summary and configured metadata session for the
-     * next runtime milestone.
-     */
-    session->state = APEX_ANDROID_BOOT_STATE_BLOCKED_ART;
-    session->status = APEX_ANDROID_BOOT_BLOCKED_ART;
-    return APEX_ANDROID_BOOT_BLOCKED_ART;
+    {
+        ApexAndroidArtLaunchRequest request;
+        memset(&request, 0, sizeof(request));
+        request.struct_size = (uint32_t)sizeof(request);
+        request.abi_version = APEX_ANDROID_ART_BACKEND_ABI_VERSION;
+        request.package_path = session->package_path;
+        request.package_name = session->package.manifest.package_name;
+        request.main_activity = session->package.manifest.main_activity;
+        request.min_sdk = session->package.manifest.has_min_sdk ?
+                          session->package.manifest.min_sdk : 1u;
+        request.target_sdk = session->package.manifest.has_target_sdk ?
+                             session->package.manifest.target_sdk :
+                             request.min_sdk;
+
+        session->art_status = apex_android_art_backend_start(
+            &session->art_backend, &request);
+        if (session->art_status != APEX_ANDROID_ART_OK) {
+            session->state = APEX_ANDROID_BOOT_STATE_BLOCKED_ART;
+            session->status = APEX_ANDROID_BOOT_BLOCKED_ART;
+            return APEX_ANDROID_BOOT_BLOCKED_ART;
+        }
+    }
+
+    session->state = APEX_ANDROID_BOOT_STATE_APP_LAUNCHED;
+    session->status = APEX_ANDROID_BOOT_OK;
+    return APEX_ANDROID_BOOT_OK;
 }
 
 const char *apex_android_boot_state_string(ApexAndroidBootState state) {
@@ -106,7 +129,9 @@ const char *apex_android_boot_state_string(ApexAndroidBootState state) {
         case APEX_ANDROID_BOOT_STATE_BLOCKED_SPLITS:
             return "blocked: XAPK split installer";
         case APEX_ANDROID_BOOT_STATE_BLOCKED_ART:
-            return "blocked: Android ART/DEX";
+            return "blocked: Orbis ART provider unavailable";
+        case APEX_ANDROID_BOOT_STATE_APP_LAUNCHED:
+            return "app launched by ART provider";
         case APEX_ANDROID_BOOT_STATE_FAILED: return "boot preflight failed";
         default: return "unknown boot state";
     }
@@ -114,9 +139,9 @@ const char *apex_android_boot_state_string(ApexAndroidBootState state) {
 
 const char *apex_android_boot_status_string(ApexAndroidBootStatus status) {
     switch (status) {
-        case APEX_ANDROID_BOOT_OK: return "boot preparation completed";
+        case APEX_ANDROID_BOOT_OK: return "Android app launch completed";
         case APEX_ANDROID_BOOT_BLOCKED_ART:
-            return "blocked: Android ART/DEX execution is not implemented";
+            return "blocked: a compatible Orbis ART provider could not launch the APK";
         case APEX_ANDROID_BOOT_BLOCKED_SPLITS:
             return "blocked: XAPK split installation is not implemented";
         case APEX_ANDROID_BOOT_ERR_ARGUMENT:
