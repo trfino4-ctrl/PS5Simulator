@@ -37,7 +37,8 @@ typedef struct {
 static ApexAndroidDexVmStatus test_invoke_callback(
     void *user_data, uint8_t opcode, uint32_t method_idx,
     const uint32_t *arguments, uint32_t argument_count,
-    uint32_t *out_return_value, uint8_t *out_return_is_void) {
+    uint32_t *out_return_value, uint64_t *out_return_value_wide,
+    uint8_t *out_return_is_void, uint8_t *out_return_is_wide) {
     InvokeFixture *fixture = (InvokeFixture *)user_data;
     uint32_t i;
     assert(fixture != NULL);
@@ -48,7 +49,9 @@ static ApexAndroidDexVmStatus test_invoke_callback(
         assert(arguments[i] == fixture->expected_arguments[i]);
     ++fixture->calls;
     *out_return_value = fixture->return_value;
+    *out_return_value_wide = 0u;
     *out_return_is_void = 0u;
+    *out_return_is_wide = 0u;
     return APEX_ANDROID_DEX_VM_OK;
 }
 
