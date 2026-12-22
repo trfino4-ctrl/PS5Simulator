@@ -19,7 +19,7 @@ ART_BACKEND_MODULES := $(wildcard sce_module/*.prx)
 MULTIBOOT_FILES := assets/multiboot/apex-multiboot-manifest.json assets/multiboot/UPSTREAM-NOTICES.txt assets/multiboot/UPSTREAM-LICENSE-GPL-2.0 assets/multiboot/data/linux/boot/bzImage assets/multiboot/data/linux/boot/initramfs.cpio.gz assets/multiboot/data/linux/boot/bootargs.txt assets/multiboot/data/payloads/linux-2048mb.bin assets/multiboot/data/payloads/linux-2048mb-14.02.bin assets/multiboot/user/home/ps4-mesa.tar.xz
 
 CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 -DAPEX_TARGET_ORBIS=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
-LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
+LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -lSceNet -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
 HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude
