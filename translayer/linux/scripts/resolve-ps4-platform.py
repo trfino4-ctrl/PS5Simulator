@@ -65,9 +65,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", help="local kernel candidate to verify against the detected profile")
     parser.add_argument("--json", action="store_true", help="print machine-readable report")
+    parser.add_argument("--signals-json", help="read detection signals from a JSON file (for tests; keys may include lspci and platform-identifying sysfs paths)")
     args = parser.parse_args()
     registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    signals = collect_signals()
+    if args.signals_json:
+        signals = json.loads(pathlib.Path(args.signals_json).read_text(encoding="utf-8"))
+        if not isinstance(signals, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in signals.items()):
+            parser.error("--signals-json must contain a JSON object with string keys and values")
+    else:
+        signals = collect_signals()
     hits = identify(signals, registry)
     report = {"detected_platforms": hits, "signals": signals, "selection": None, "install_allowed": False}
     if len(hits) == 1:
