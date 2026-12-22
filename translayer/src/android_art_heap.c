@@ -137,7 +137,7 @@ ApexAndroidArtHeapStatus apex_android_art_heap_alloc_array(
     status = reserve_object(heap, out_handle, &object);
     if (status != APEX_ANDROID_ART_HEAP_OK) return status;
     if (length != 0u) {
-        object->elements = (uint32_t *)calloc(length, sizeof(uint32_t));
+        object->elements = (uint64_t *)calloc(length, sizeof(uint64_t));
         if (object->elements == NULL) {
             object->occupied = 0u;
             --heap->object_count;
@@ -213,9 +213,9 @@ ApexAndroidArtHeapStatus apex_android_art_heap_set_field(
                                                 (uint64_t)value);
 }
 
-ApexAndroidArtHeapStatus apex_android_art_heap_array_get(
+ApexAndroidArtHeapStatus apex_android_art_heap_array_get_wide(
     const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
-    uint32_t *out_value) {
+    uint64_t *out_value) {
     const ApexAndroidArtHeapObject *object = heap_object_const(heap, handle);
     if (out_value != NULL) *out_value = 0u;
     if (object == NULL || out_value == NULL)
@@ -226,15 +226,33 @@ ApexAndroidArtHeapStatus apex_android_art_heap_array_get(
     return APEX_ANDROID_ART_HEAP_OK;
 }
 
-ApexAndroidArtHeapStatus apex_android_art_heap_array_set(
+ApexAndroidArtHeapStatus apex_android_art_heap_array_get(
+    const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
+    uint32_t *out_value) {
+    uint64_t value = 0u;
+    ApexAndroidArtHeapStatus status;
+    if (out_value != NULL) *out_value = 0u;
+    if (out_value == NULL) return APEX_ANDROID_ART_HEAP_ERR_ARGUMENT;
+    status = apex_android_art_heap_array_get_wide(heap, handle, index, &value);
+    if (status == APEX_ANDROID_ART_HEAP_OK) *out_value = (uint32_t)value;
+    return status;
+}
+
+ApexAndroidArtHeapStatus apex_android_art_heap_array_set_wide(
     ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
-    uint32_t value) {
+    uint64_t value) {
     ApexAndroidArtHeapObject *object = heap_object(heap, handle);
     if (object == NULL) return APEX_ANDROID_ART_HEAP_ERR_HANDLE;
     if (!object->is_array || index >= object->array_length)
         return APEX_ANDROID_ART_HEAP_ERR_ARRAY;
     object->elements[index] = value;
     return APEX_ANDROID_ART_HEAP_OK;
+}
+
+ApexAndroidArtHeapStatus apex_android_art_heap_array_set(
+    ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
+    uint32_t value) {
+    return apex_android_art_heap_array_set_wide(heap, handle, index, (uint64_t)value);
 }
 
 ApexAndroidArtHeapStatus apex_android_art_heap_class_begin_init(
