@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "policy": "fail_closed",
+  "platforms": {
+    "belize": {
+      "aliases": ["belize"],
+      "support_state": "candidate",
+      "kernel_asset": {
+        "name": "Strawberry 7.1.7 General Belize",
+        "source": "https://github.com/X-F1REBALL-X/PS4-Linux/releases/tag/v1.0",
+        "file": "bzImage-belize-7.1.7",
+        "sha256": "072113898347932c34888cfdc7556953ee27233c0727cc45f419a57119242480",
+        "size_bytes": 20415488
+      },
+      "notes": "CI checksum-verified candidate; not certified on every Belize CUH or firmware."
+    },
+    "aeolia": {
+      "aliases": ["aeolia"],
+      "support_state": "unverified",
+      "kernel_asset": null,
+      "notes": "Platform alias reserved; add only after sourcing and validating a matching kernel."
+    },
+    "baikal": {
+      "aliases": ["baikal"],
+      "support_state": "unverified",
+      "kernel_asset": null,
+      "notes": "Platform alias reserved; do not reuse a Belize kernel."
+    },
+    "other": {
+      "aliases": ["belize2", "belize-2", "yukon", "sylas"],
+      "support_state": "unverified",
+      "kernel_asset": null,
+      "notes": "Aliases are hints only and are not authoritative motherboard mappings."
+    }
+  },
+  "detection_sources": [
+    "/sys/firmware/devicetree/base/model",
+    "/sys/firmware/devicetree/base/compatible",
+    "/sys/class/dmi/id/board_name",
+    "/sys/class/dmi/id/product_name",
+    "/proc/cmdline",
+    "lspci -nn"
+  ]
+}
