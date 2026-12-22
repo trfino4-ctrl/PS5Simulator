@@ -221,6 +221,49 @@ static ApexAndroidDexVmStatus integer_binary(
     }
 }
 
+
+static int64_t signed64(uint64_t value) {
+    if (value <= (uint64_t)INT64_MAX) return (int64_t)value;
+    return -INT64_C(1) - (int64_t)(~value);
+}
+
+static uint64_t arithmetic_shift_right64(uint64_t value, uint32_t shift) {
+    uint64_t result;
+    if (shift == 0u) return value;
+    result = value >> shift;
+    if ((value & UINT64_C(0x8000000000000000)) != 0u)
+        result |= UINT64_MAX << (64u - shift);
+    return result;
+}
+
+static ApexAndroidDexVmStatus long_binary(
+    uint8_t operation, uint64_t left, uint64_t right, uint64_t *out_value) {
+    int64_t lhs = signed64(left), rhs = signed64(right);
+    if (out_value == NULL) return APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
+    switch (operation) {
+        case 0u: *out_value = left + right; return APEX_ANDROID_DEX_VM_OK;
+        case 1u: *out_value = left - right; return APEX_ANDROID_DEX_VM_OK;
+        case 2u: *out_value = left * right; return APEX_ANDROID_DEX_VM_OK;
+        case 3u:
+            if (rhs == 0) return APEX_ANDROID_DEX_VM_ERR_DIV_ZERO;
+            if (lhs == INT64_MIN && rhs == -1) *out_value = (uint64_t)INT64_MIN;
+            else *out_value = (uint64_t)(lhs / rhs);
+            return APEX_ANDROID_DEX_VM_OK;
+        case 4u:
+            if (rhs == 0) return APEX_ANDROID_DEX_VM_ERR_DIV_ZERO;
+            if (lhs == INT64_MIN && rhs == -1) *out_value = 0u;
+            else *out_value = (uint64_t)(lhs % rhs);
+            return APEX_ANDROID_DEX_VM_OK;
+        case 5u: *out_value = left & right; return APEX_ANDROID_DEX_VM_OK;
+        case 6u: *out_value = left | right; return APEX_ANDROID_DEX_VM_OK;
+        case 7u: *out_value = left ^ right; return APEX_ANDROID_DEX_VM_OK;
+        case 8u: *out_value = left << ((uint32_t)right & 63u); return APEX_ANDROID_DEX_VM_OK;
+        case 9u: *out_value = arithmetic_shift_right64(left, (uint32_t)right & 63u); return APEX_ANDROID_DEX_VM_OK;
+        case 10u: *out_value = left >> ((uint32_t)right & 63u); return APEX_ANDROID_DEX_VM_OK;
+        default: return APEX_ANDROID_DEX_VM_ERR_OPCODE;
+    }
+}
+
 static int compare_condition(uint8_t opcode, uint32_t left, uint32_t right) {
     int64_t lhs = signed32(left);
     int64_t rhs = signed32(right);
@@ -630,6 +673,23 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                 break;
             }
 
+
+            case 0x7du:
+            case 0x7eu: {
+                uint32_t a = (uint32_t)(high & 0x0fu);
+                uint32_t b = (uint32_t)(high >> 4);
+                if (config->wide_registers == NULL ||
+                    !register_valid(config, a) || a + 1u >= config->register_count ||
+                    !register_valid(config, b) || b + 1u >= config->register_count) {
+                    status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
+                    break;
+                }
+                config->wide_registers[a] = opcode == 0x7du ?
+                    (uint64_t)(0u - config->wide_registers[b]) :
+                    ~config->wide_registers[b];
+                break;
+            }
+
             case 0x6eu: case 0x6fu: case 0x70u:
             case 0x71u: case 0x72u:
             case 0x74u: case 0x75u: case 0x76u:
@@ -713,6 +773,36 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                     status = integer_binary((uint8_t)(opcode - 0x90u),
                         config->registers[b], config->registers[c],
                         &config->registers[a]);
+
+                } else if (opcode >= 0x9bu && opcode <= 0xa5u) {
+                    uint16_t operands;
+                    uint32_t a = high, b, c;
+                    uint8_t operation = (uint8_t)(opcode - 0x9bu);
+                    if (!fetch_unit(config, pc + 1u, &operands)) {
+                        status = APEX_ANDROID_DEX_VM_ERR_OPCODE; break;
+                    }
+                    next_pc = pc + 2u;
+                    b = (uint32_t)(operands & 0x00ffu);
+                    c = (uint32_t)(operands >> 8);
+                    if (config->wide_registers == NULL ||
+                        !register_valid(config, a) || a + 1u >= config->register_count ||
+                        !register_valid(config, b) || b + 1u >= config->register_count ||
+                        !register_valid(config, c) || c + 1u >= config->register_count) {
+                        status = APEX_ANDROID_DEX_VM_ERR_REGISTER; break;
+                    }
+                    status = long_binary(operation, config->wide_registers[b],
+                        config->wide_registers[c], &config->wide_registers[a]);
+                } else if (opcode >= 0xbbu && opcode <= 0xc5u) {
+                    uint32_t a = (uint32_t)(high & 0x0fu);
+                    uint32_t b = (uint32_t)(high >> 4);
+                    uint8_t operation = (uint8_t)(opcode - 0xbbu);
+                    if (config->wide_registers == NULL ||
+                        !register_valid(config, a) || a + 1u >= config->register_count ||
+                        !register_valid(config, b) || b + 1u >= config->register_count) {
+                        status = APEX_ANDROID_DEX_VM_ERR_REGISTER; break;
+                    }
+                    status = long_binary(operation, config->wide_registers[a],
+                        config->wide_registers[b], &config->wide_registers[a]);
                 } else if (opcode >= 0xb0u && opcode <= 0xbau) {
                     uint32_t a = (uint32_t)(high & 0x0fu);
                     uint32_t b = (uint32_t)(high >> 4);
