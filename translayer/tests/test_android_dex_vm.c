@@ -513,6 +513,79 @@ static void build_method_dex(uint8_t dex[356]) {
 }
 
 
+static void build_wide_argument_dex(uint8_t dex[388]) {
+    const char descriptor[] = "Lcom/example/Test;";
+    const char method_name[] = "run";
+    const char wide_descriptor[] = "J";
+    const struct { uint16_t type; uint32_t count; uint32_t offset; } map_items[] = {
+        {UINT16_C(0x0000),1u,0u}, {UINT16_C(0x0001),3u,112u},
+        {UINT16_C(0x0002),2u,124u}, {UINT16_C(0x0003),1u,132u},
+        {UINT16_C(0x0005),1u,144u}, {UINT16_C(0x0006),1u,152u},
+        {UINT16_C(0x1000),1u,184u}, {UINT16_C(0x2000),1u,316u},
+        {UINT16_C(0x1001),1u,324u}, {UINT16_C(0x2002),3u,332u},
+        {UINT16_C(0x2001),1u,360u}
+    };
+    size_t i;
+    uint32_t checksum;
+    memset(dex,0,388u);
+    memcpy(dex,"dex\\n035\\0",8u);
+    put32(dex+32u,388u); put32(dex+36u,112u);
+    put32(dex+40u,UINT32_C(0x12345678)); put32(dex+52u,184u);
+    put32(dex+56u,3u); put32(dex+60u,112u);
+    put32(dex+64u,2u); put32(dex+68u,124u);
+    put32(dex+72u,1u); put32(dex+76u,132u);
+    put32(dex+88u,1u); put32(dex+92u,144u);
+    put32(dex+96u,1u); put32(dex+100u,152u);
+    put32(dex+104u,208u); put32(dex+108u,184u);
+    put32(dex+112u,332u); put32(dex+116u,352u); put32(dex+120u,357u);
+    put32(dex+124u,0u); put32(dex+128u,2u);
+    put32(dex+132u,2u); put32(dex+136u,0u); put32(dex+140u,324u);
+    put16(dex+144u,0u); put16(dex+146u,0u); put32(dex+148u,1u);
+    put32(dex+152u,0u); put32(dex+156u,9u);
+    put32(dex+160u,UINT32_MAX); put32(dex+164u,0u);
+    put32(dex+168u,UINT32_MAX); put32(dex+172u,0u);
+    put32(dex+176u,316u); put32(dex+180u,0u);
+    put32(dex+184u,(uint32_t)(sizeof(map_items)/sizeof(map_items[0])));
+    for(i=0u;i<sizeof(map_items)/sizeof(map_items[0]);++i) {
+        uint8_t *item=dex+188u+i*12u;
+        put16(item,map_items[i].type); put16(item+2u,0u);
+        put32(item+4u,map_items[i].count); put32(item+8u,map_items[i].offset);
+    }
+    /* static method, one J parameter; code_item begins at 360 (ULEB 0x168). */
+    dex[316u]=0u; dex[317u]=0u; dex[318u]=1u; dex[319u]=0u;
+    dex[320u]=0u; dex[321u]=9u; dex[322u]=0xe8u; dex[323u]=0x02u;
+    put32(dex+324u,1u); put16(dex+328u,1u);
+    dex[332u]=(uint8_t)(sizeof(descriptor)-1u);
+    memcpy(dex+333u,descriptor,sizeof(descriptor)-1u);
+    dex[351u]=0u;
+    dex[352u]=(uint8_t)(sizeof(method_name)-1u);
+    memcpy(dex+353u,method_name,sizeof(method_name)-1u); dex[356u]=0u;
+    dex[357u]=1u; dex[358u]='J'; dex[359u]=0u;
+    put16(dex+360u,2u); put16(dex+362u,2u);
+    put16(dex+364u,0u); put16(dex+366u,0u);
+    put32(dex+368u,0u); put32(dex+372u,1u);
+    put16(dex+376u,UINT16_C(0x0010)); /* return-wide v0 */
+    checksum=(uint32_t)adler32(0L,Z_NULL,0);
+    checksum=(uint32_t)adler32(checksum,dex+12u,376u);
+    put32(dex+8u,checksum);
+}
+
+static void test_art_maps_wide_parameter_words(void) {
+    uint8_t dex[388];
+    const uint32_t args[2]={UINT32_C(0x9abcdef0),UINT32_C(0x12345678)};
+    ApexAndroidDexImage image;
+    ApexAndroidArtSession session;
+    ApexAndroidArtResult result;
+    memset(&image,0,sizeof(image));
+    build_wide_argument_dex(dex);
+    image.data=dex; image.size=sizeof(dex);
+    assert(apex_android_art_session_init(&session,&image,64u,4u)==APEX_ANDROID_ART_OK);
+    assert(apex_android_art_execute_method(&session,0u,args,2u,&result)==APEX_ANDROID_ART_OK);
+    assert(result.returned && result.return_is_wide);
+    assert(result.return_value_wide==UINT64_C(0x123456789abcdef0));
+}
+
+
 static void test_art_session_executes_resolved_dex_method(void) {
     uint8_t dex[356];
     ApexAndroidDexImage image;
@@ -744,6 +817,7 @@ static void test_multidex_class_search_finds_secondary_dex(void) {
 
 int main(void) {
     test_art_session_executes_resolved_dex_method();
+    test_art_maps_wide_parameter_words();
     test_invoke_static_and_range_dispatch();
     test_invoke_move_result_wide();
     test_invoke_requires_dispatcher_and_immediate_result();
