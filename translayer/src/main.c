@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <stdarg.h>
 
 /* The bundled OpenOrbis headers use BSD aliases hidden by this SDK sysroot. */
 typedef unsigned short u_short;
@@ -148,6 +149,18 @@ extern "C" int apex_sceSystemServiceLaunchApp(const char *title_id,
                                                const char *argv[],
                                                ApexLncAppParam *parameters)
     __asm__("sceSystemServiceLaunchApp");
+
+static FILE *g_scan_log = NULL;
+
+static void scan_log(const char *format, ...) {
+    if (!g_scan_log || !format) return;
+    va_list args;
+    va_start(args, format);
+    vfprintf(g_scan_log, format, args);
+    va_end(args);
+    fputc('\n', g_scan_log);
+    fflush(g_scan_log);
+}
 
 static int g_video = -1;
 static void *g_video_mem = NULL;
@@ -573,34 +586,75 @@ static void refresh_selected_runtime(AppState *app) {
 static void scan_directory(AppState *app, const char *path, unsigned depth) {
     DIR *dir;
     struct dirent *entry;
+    unsigned entries_seen = 0;
+    int read_errno = 0;
     if (!app || !path || depth > 3u || app->package_count >= MAX_PACKAGES)
         return;
+    errno = 0;
     dir = opendir(path);
     if (!dir) {
-        if (strcmp(path, "/data/apks") == 0) app->scan_primary_errno = errno ? errno : EIO;
+        int error_code = errno ? errno : EIO;
+        scan_log("OPENDIR_FAIL path=%s errno=%d", path, error_code);
+        if (strcmp(path, "/data/apks") == 0) app->scan_primary_errno = error_code;
         return;
     }
-    while ((entry = readdir(dir)) != NULL) {
+    scan_log("OPENDIR_OK path=%s depth=%u", path, depth);
+    for (;;) {
+        errno = 0;
+        entry = readdir(dir);
+        if (!entry) {
+            read_errno = errno;
+            break;
+        }
+        entries_seen++;
+        if (entry->d_name[0] == '.') continue;
         char child[MAX_PATH_LEN];
         struct stat st;
-        int written;
-        if (entry->d_name[0] == '.') continue;
-        written = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
-        if (written < 0 || (size_t)written >= sizeof(child)) continue;
+        int written = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+        if (written < 0 || (size_t)written >= sizeof(child)) {
+            scan_log("PATH_TOO_LONG parent=%s name=%s", path, entry->d_name);
+            continue;
+        }
         /* lstat prevents a user-controlled symlink from escaping the import root. */
-        if (lstat(child, &st) != 0) continue;
+        if (lstat(child, &st) != 0) {
+            int error_code = errno ? errno : EIO;
+            scan_log("LSTAT_FAIL path=%s errno=%d", child, error_code);
+            continue;
+        }
         if (S_ISREG(st.st_mode)) {
             if (has_suffix_ci(entry->d_name, ".apk") || has_suffix_ci(entry->d_name, ".xapk")) {
                 int before = app->package_count;
                 app->scan_candidate_count++;
+                scan_log("CANDIDATE path=%s size=%llu", child,
+                         (unsigned long long)st.st_size);
                 add_package(app, path, entry->d_name);
-                if (app->package_count == before) app->scan_invalid_count++;
+                if (app->package_count == before) {
+                    app->scan_invalid_count++;
+                    scan_log("REJECTED path=%s (not indexed; inspect add_package checks)", child);
+                } else {
+                    const PackageInfo *item = &app->packages[app->package_count - 1];
+                    scan_log("INDEXED path=%s size=%llu zip_valid=%u manifest=%u dex=%u",
+                             item->path, (unsigned long long)item->size,
+                             (unsigned)item->zip_valid, (unsigned)item->has_manifest,
+                             (unsigned)item->has_dex);
+                }
             }
         } else if (S_ISDIR(st.st_mode) && depth < 3u) {
+            scan_log("SUBDIR path=%s", child);
             scan_directory(app, child, depth + 1u);
+        } else {
+            scan_log("SKIP_NONREGULAR path=%s mode=%lu", child,
+                     (unsigned long)st.st_mode);
         }
-        if (app->package_count >= MAX_PACKAGES) break;
+        if (app->package_count >= MAX_PACKAGES) {
+            scan_log("PACKAGE_LIMIT reached=%d", MAX_PACKAGES);
+            break;
+        }
     }
+    if (read_errno != 0)
+        scan_log("READDIR_FAIL path=%s errno=%d", path, read_errno);
+    scan_log("DIRECTORY_DONE path=%s entries=%u candidates_total=%d indexed_total=%d",
+             path, entries_seen, app->scan_candidate_count, app->package_count);
     closedir(dir);
 }
 
@@ -618,6 +672,17 @@ static void scan_packages(AppState *app) {
     (void)mkdir("/data/TransLayer/APKs", 0777);
     (void)mkdir("/data/TransLayer/imports", 0777);
 
+    if (g_scan_log) { fclose(g_scan_log); g_scan_log = NULL; }
+    g_scan_log = fopen("/data/apex/scan.log", "w");
+    if (g_scan_log) {
+        struct timeval scan_now;
+        if (gettimeofday(&scan_now, NULL) == 0)
+            scan_log("SCAN_START time=%lld.%06ld root=/data/apks",
+                     (long long)scan_now.tv_sec, (long)scan_now.tv_usec);
+        else
+            scan_log("SCAN_START root=/data/apks");
+    }
+
     app->package_count = 0;
     app->scan_primary_errno = 0;
     app->scan_candidate_count = 0;
@@ -630,6 +695,9 @@ static void scan_packages(AppState *app) {
     scan_directory(app, "/data/TransLayer/imports", 0u);
     scan_directory(app, "/mnt/usb0", 0u);
     scan_directory(app, "/mnt/usb1", 0u);
+    scan_log("SCAN_SUMMARY primary_errno=%d candidates=%d invalid=%d indexed=%d",
+             app->scan_primary_errno, app->scan_candidate_count,
+             app->scan_invalid_count, app->package_count);
 
     /* Keep the current selection stable while the background scan refreshes. */
     if (previous_path[0] != '\0') {
@@ -654,6 +722,8 @@ static void scan_packages(AppState *app) {
                  "%d INDEXED / %d INVALID APK FILES",
                  app->package_count, app->scan_invalid_count);
     }
+    scan_log("SCAN_END message=%s", app->scan_message);
+    if (g_scan_log) { fclose(g_scan_log); g_scan_log = NULL; }
 }
 
 static uint64_t format_size_mb(uint64_t bytes) { return bytes / (1024u * 1024u); }
