@@ -878,7 +878,7 @@ static void draw_overview(const AppState *app, int controller_connected) {
             draw_card(x, y, 472, 94, C_PANEL,
                       i == app->selected_package ? C_ACCENT : C_PURPLE);
             draw_package_icon(i, x + 14, y + 15, 64);
-            draw_text_limited(item->name, x + 94, y + 22, 1,
+            draw_text_limited(item->name, x + 94, y + 22, 2,
                               i == app->selected_package ? C_WHITE : C_MUTED, 26);
             draw_text(item->is_xapk ? "XAPK PACKAGE" : "APK PACKAGE",
                       x + 94, y + 58, 1, item->is_xapk ? C_PURPLE : C_ACCENT);
