@@ -1,0 +1,81 @@
+#include "android_art_heap.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+
+static void test_object_fields(void) {
+    ApexAndroidArtHeap heap;
+    uint32_t handle = 0u, value = 0u;
+    apex_android_art_heap_init(&heap);
+    assert(heap.objects != NULL && heap.classes != NULL);
+    assert(apex_android_art_heap_alloc_object(&heap, 17u, 3u, &handle) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(handle != 0u);
+    assert(apex_android_art_heap_set_field(&heap, handle, 9u, 0x1234u) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_get_field(&heap, handle, 9u, &value) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(value == 0x1234u);
+    assert(apex_android_art_heap_set_field(&heap, handle, 9u, 0x5678u) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_get_field(&heap, handle, 9u, &value) ==
+           APEX_ANDROID_ART_HEAP_OK && value == 0x5678u);
+    assert(apex_android_art_heap_get_field(&heap, handle, 10u, &value) ==
+           APEX_ANDROID_ART_HEAP_ERR_FIELD);
+    assert(apex_android_art_heap_set_field(&heap, handle, 11u, 1u) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_set_field(&heap, handle, 12u, 2u) ==
+           APEX_ANDROID_ART_HEAP_ERR_LIMIT);
+    apex_android_art_heap_reset(&heap);
+    assert(heap.objects == NULL && heap.classes == NULL);
+}
+
+static void test_arrays_and_bounds(void) {
+    ApexAndroidArtHeap heap;
+    uint32_t handle = 0u, value = 0u;
+    apex_android_art_heap_init(&heap);
+    assert(apex_android_art_heap_alloc_array(&heap, 21u, 4u, 4u, &handle) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_array_set(&heap, handle, 2u, 77u) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_array_get(&heap, handle, 2u, &value) ==
+           APEX_ANDROID_ART_HEAP_OK && value == 77u);
+    assert(apex_android_art_heap_array_get(&heap, handle, 4u, &value) ==
+           APEX_ANDROID_ART_HEAP_ERR_ARRAY);
+    assert(apex_android_art_heap_get_field(&heap, handle, 1u, &value) ==
+           APEX_ANDROID_ART_HEAP_ERR_FIELD);
+    assert(apex_android_art_heap_alloc_array(&heap, 21u, 4u,
+           APEX_ANDROID_ART_HEAP_MAX_ARRAY_LENGTH + 1u, &value) ==
+           APEX_ANDROID_ART_HEAP_ERR_ARGUMENT);
+    apex_android_art_heap_reset(&heap);
+}
+
+static void test_class_initialization_transitions(void) {
+    ApexAndroidArtHeap heap;
+    ApexAndroidClassInitState state;
+    apex_android_art_heap_init(&heap);
+    assert(apex_android_art_heap_class_state(&heap, 33u, &state) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(state == APEX_ANDROID_CLASS_UNINITIALIZED);
+    assert(apex_android_art_heap_class_begin_init(&heap, 33u) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_class_begin_init(&heap, 33u) ==
+           APEX_ANDROID_ART_HEAP_ERR_CLASS_STATE);
+    assert(apex_android_art_heap_class_finish_init(&heap, 33u, 1) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_class_state(&heap, 33u, &state) ==
+           APEX_ANDROID_ART_HEAP_OK &&
+           state == APEX_ANDROID_CLASS_INITIALIZED);
+    assert(apex_android_art_heap_class_finish_init(&heap, 33u, 1) ==
+           APEX_ANDROID_ART_HEAP_ERR_CLASS_STATE);
+    apex_android_art_heap_reset(&heap);
+}
+
+int main(void) {
+    test_object_fields();
+    test_arrays_and_bounds();
+    test_class_initialization_transitions();
+    puts("Android ART heap tests passed");
+    return 0;
+}
