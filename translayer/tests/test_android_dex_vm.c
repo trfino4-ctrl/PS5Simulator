@@ -170,6 +170,12 @@ static void test_wide_constants_moves_and_return(void) {
         UINT16_C(0x20bb), /* add-long/2addr v0, v2 */
         UINT16_C(0x0010)
     };
+    const uint16_t long_shift_code[] = {
+        UINT16_C(0x0019), UINT16_C(0x8000), /* const-wide/high16 v0, MIN */
+        UINT16_C(0x1212),                  /* const/4 v2, #1 */
+        UINT16_C(0x04a4), UINT16_C(0x0200), /* shr-long v4, v0, v2 */
+        UINT16_C(0x0410)
+    };
     uint32_t registers[4] = {0u, 0u, 0u, 0u};
     uint64_t wide[4] = {0u, 0u, 0u, 0u};
     ApexAndroidDexVmConfig config;
@@ -210,6 +216,11 @@ static void test_wide_constants_moves_and_return(void) {
     config.code_unit_count = (uint32_t)(sizeof(long_2addr_code) / sizeof(long_2addr_code[0]));
     assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
     assert(result.return_value_wide == UINT64_C(42));
+
+    config.code_units = long_shift_code;
+    config.code_unit_count = (uint32_t)(sizeof(long_shift_code) / sizeof(long_shift_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(0xc000000000000000));
 
     config.wide_registers = NULL;
     assert(apex_android_dex_vm_execute(&config, &result) ==
