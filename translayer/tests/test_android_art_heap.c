@@ -77,6 +77,31 @@ static void test_arrays_and_bounds(void) {
     apex_android_art_heap_reset(&heap);
 }
 
+static void test_static_fields_are_class_scoped_and_wide(void) {
+    ApexAndroidArtHeap heap;
+    uint64_t value = 0u;
+    apex_android_art_heap_init(&heap);
+    assert(heap.objects != NULL && heap.classes != NULL);
+    assert(apex_android_art_heap_get_static_field_wide(
+        &heap, 7u, 3u, &value) == APEX_ANDROID_ART_HEAP_ERR_FIELD);
+    assert(value == 0u);
+    assert(apex_android_art_heap_set_static_field_wide(
+        &heap, 7u, 3u, UINT64_C(0x123456789abcdef0)) ==
+        APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_get_static_field_wide(
+        &heap, 7u, 3u, &value) == APEX_ANDROID_ART_HEAP_OK);
+    assert(value == UINT64_C(0x123456789abcdef0));
+    assert(apex_android_art_heap_get_static_field_wide(
+        &heap, 8u, 3u, &value) == APEX_ANDROID_ART_HEAP_ERR_FIELD);
+    assert(apex_android_art_heap_set_static_field_wide(
+        &heap, 7u, 3u, UINT64_C(0xfedcba9876543210)) ==
+        APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_get_static_field_wide(
+        &heap, 7u, 3u, &value) == APEX_ANDROID_ART_HEAP_OK);
+    assert(value == UINT64_C(0xfedcba9876543210));
+    apex_android_art_heap_reset(&heap);
+}
+
 static void test_class_initialization_transitions(void) {
     ApexAndroidArtHeap heap;
     ApexAndroidClassInitState state;
@@ -102,6 +127,7 @@ int main(void) {
     test_object_fields();
     test_arrays_and_bounds();
     test_class_initialization_transitions();
+    test_static_fields_are_class_scoped_and_wide();
     puts("Android ART heap tests passed");
     return 0;
 }
