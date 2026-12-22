@@ -210,8 +210,8 @@ static void test_wide_constants_moves_and_return(void) {
         UINT16_C(0x04a4), UINT16_C(0x0200), /* shr-long v4, v0, v2 */
         UINT16_C(0x0410)
     };
-    uint32_t registers[4] = {0u, 0u, 0u, 0u};
-    uint64_t wide[4] = {0u, 0u, 0u, 0u};
+    uint32_t registers[6] = {0u, 0u, 0u, 0u, 0u, 0u};
+    uint64_t wide[6] = {0u, 0u, 0u, 0u, 0u, 0u};
     ApexAndroidDexVmConfig config;
     ApexAndroidDexVmResult result;
     memset(&config, 0, sizeof(config));
@@ -219,7 +219,7 @@ static void test_wide_constants_moves_and_return(void) {
     config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
     config.registers = registers;
     config.wide_registers = wide;
-    config.register_count = 4u;
+    config.register_count = 6u;
     config.instruction_budget = 16u;
     assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
     assert(result.returned && !result.return_is_void);
