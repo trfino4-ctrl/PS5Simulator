@@ -18,6 +18,8 @@ Run automatic platform resolution from the repository root:
 ```sh
 python3 translayer/linux/scripts/resolve-ps4-platform.py
 python3 translayer/linux/scripts/resolve-ps4-platform.py --json
+# After running the PS4 diagnostic payload, pass its reported ID:
+python3 translayer/linux/scripts/resolve-ps4-platform.py --southbridge-id 0x30201 --json
 ```
 
 The resolver scans device-tree, DMI, kernel command line and PCI identifiers.
