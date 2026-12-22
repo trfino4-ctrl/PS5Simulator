@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>APEX TransLayer</title>
+<style>
+:root{color-scheme:dark;--bg:#080a0f;--panel:#11151e;--panel2:#171d29;--line:#252d3b;--blue:#2785ff;--muted:#8792a5;--white:#f4f7fc;--green:#42d99a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:14px Arial,sans-serif}
+header{height:68px;background:#0d1119;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 24px;gap:32px;position:sticky;top:0;z-index:5}
+.logo{font-size:21px;font-weight:900;letter-spacing:2px;white-space:nowrap}.logo span{color:var(--blue)}
+.tabs{height:100%;display:flex;gap:6px;overflow:auto}.tab{height:100%;padding:0 17px;border:0;border-bottom:3px solid transparent;background:none;color:#9aa5b7;font-weight:bold;white-space:nowrap}.tab.active{color:#fff;border-bottom-color:var(--blue)}
+.account{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+.layout{display:grid;grid-template-columns:205px minmax(0,1fr);min-height:calc(100vh - 68px)}
+aside{background:#0d1119;border-right:1px solid var(--line);padding:20px 12px}
+.side-title{font-size:10px;color:#667287;letter-spacing:1.5px;padding:8px 12px 12px;font-weight:bold}
+.side-link{display:block;width:100%;padding:12px;border:0;border-radius:8px;background:transparent;color:#aab4c4;text-align:left;margin-bottom:5px;font-size:13px}
+.side-link.active,.side-link:hover{background:#19263a;color:white}.side-link.active{box-shadow:inset 3px 0 var(--blue)}
+main{padding:30px;max-width:1450px;width:100%;margin:auto}.page{display:none}.page.active{display:block}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:24px;flex-wrap:wrap}
+h1{font-size:25px;margin:0 0 7px}h2{font-size:17px;margin:0 0 15px}.subtitle{font-size:13px;color:var(--muted)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px}
+.panel p{font-size:13px;color:var(--muted);line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,195px));justify-content:center;gap:18px}
+.game{min-height:205px;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;align-items:center;text-align:center;cursor:pointer;transition:.18s}
+.game:hover,.game.selected{border-color:var(--blue);background:#172131;transform:translateY(-2px)}
+.cover{width:100px;height:100px;object-fit:cover;border-radius:9px;background:#252c39;border:1px solid #30394a}
+.cover-fallback{display:grid;place-items:center;font-size:28px;color:#8fbaff}
+.game-name{font-weight:bold;font-size:14px;margin:12px 0}.format{font-size:10px;letter-spacing:1px;font-weight:bold;border-radius:5px;padding:5px 13px;background:#173c30;color:#6ce4ac;margin-top:auto}.format.xapk{background:#1b3150;color:#83b8ff}
+.empty{text-align:center;padding:55px 10px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:13px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:15px}.stat small{display:block;color:var(--muted);font-size:11px;margin-bottom:8px}.stat strong{font-size:15px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.list{display:grid;gap:9px}.file{background:var(--panel2);border:1px solid var(--line);padding:12px;border-radius:8px;display:flex;justify-content:space-between;gap:10px;font-size:12px}
+.notice{color:#e5b968;font-size:12px;line-height:1.5}.pill{display:inline-flex;align-items:center;gap:8px;color:#aab4c4;font-size:12px}.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
+.pad{max-width:650px;margin:18px auto;background:#0c111a;border:1px solid #30394a;border-radius:20px;padding:24px;text-align:center}
+.pad-layout{display:grid;grid-template-columns:1fr 1fr;gap:25px}.pad-side{display:grid;grid-template-columns:repeat(3,42px);gap:5px;justify-content:center}.key{height:40px;border-radius:8px;background:#202a39;border:1px solid #3b4b62;color:white;font-weight:bold}
+.map-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.map-item{display:flex;justify-content:space-between;padding:11px;background:var(--panel2);border-radius:8px;font-size:12px}
+footer{text-align:center;padding:20px;color:#596579;font-size:11px}
+@media(max-width:760px){header{height:auto;min-height:65px;padding:0 12px;gap:12px;flex-wrap:wrap}.logo{font-size:17px}.tabs{order:3;width:100%;height:44px}.tab{padding:0 12px}.layout{display:block}aside{display:flex;gap:5px;overflow:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px}.side-title{display:none}.side-link{white-space:nowrap;width:auto;margin:0;padding:10px}main{padding:20px 13px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.game{min-height:190px;padding:12px}.cover{width:90px;height:90px}.pad-layout{gap:10px}}
+</style>
+</head>
+<body>
+<header><div class="logo">APEX <span>TRANSLAYER</span></div>
+<nav class="tabs"><button class="tab active" data-page="home">Ana Sayfa</button><button class="tab" data-page="games">Oyunlar</button><button class="tab" data-page="apps">Uygulamalar</button><button class="tab" data-page="settings">Ayarlar</button></nav>
+<div class="account">APEX LINUX</div></header>
+<div class="layout">
+<aside><div class="side-title">ANA MENÜ</div>
+<button class="side-link active" data-page="home">Ana Sayfa</button><button class="side-link" data-page="games">Oyunlar</button><button class="side-link" data-page="apps">Uygulamalar</button><button class="side-link" data-page="files">Dosyalar</button>
+<div class="side-title">SİSTEM</div><button class="side-link" data-page="controls">Kontroller</button><button class="side-link" data-page="engines">Motorlar</button><button class="side-link" data-page="system">Sistem Bilgisi</button><button class="side-link" data-page="settings">Ayarlar</button></aside>
+<main>
+<section class="page active" id="home"><div class="heading"><div><h1>APEX TransLayer</h1><div class="subtitle">Android oyunlarını APEX üzerinden yönet</div></div><div class="pill"><span class="dot"></span><span id="ftpState">FTP kitaplığı bekleniyor</span></div></div>
+<div class="panel"><h2>Sistem durumu</h2><div class="stats"><div class="stat"><small>Platform</small><strong>PS4 Linux</strong></div><div class="stat"><small>Donanım profili</small><strong>Belize</strong></div><div class="stat"><small>Kernel adayı</small><strong>Strawberry 7.1.7</strong></div><div class="stat"><small>Android katmanı</small><strong>APKLayer</strong></div></div></div>
+<div class="heading"><div><h2>Oyun kütüphanesi</h2><div class="subtitle">FTP klasöründen algılanan oyunlar</div></div></div><div class="grid" id="homeGames"></div><div class="empty" id="homeEmpty">FTP kitaplığında henüz oyun görünmüyor.</div></section>
+<section class="page" id="games"><div class="heading"><div><h1>Oyunlarım</h1><div class="subtitle">FTP ile aktarılan APK ve XAPK paketleri</div></div></div><div class="grid" id="gamesGrid"></div><div class="empty" id="gamesEmpty">FTP kitaplığında henüz oyun görünmüyor.</div></section>
+<section class="page" id="apps"><div class="heading"><div><h1>Uygulamalar</h1><div class="subtitle">Aktarılan Android uygulamaları</div></div></div><div class="panel"><h2>Uygulama kütüphanesi</h2><div class="list" id="appList"></div></div></section>
+<section class="page" id="files"><div class="heading"><div><h1>Dosyalar</h1><div class="subtitle">FTP aktarım klasöründeki paketler</div></div></div><div class="panel"><h2>FTP klasörü</h2><div class="row"><span>Oyun dizini</span><strong>/APEX/Games/</strong></div><div class="row"><span>Desteklenen dosyalar</span><strong>APK / XAPK</strong></div><div class="row"><span>Aktarım</span><strong>FTP</strong></div><div class="list" id="fileList"></div></div></section>
+<section class="page" id="controls"><div class="heading"><div><h1>Kontroller</h1><div class="subtitle">DualShock 4 kontrol düzeni</div></div></div><div class="pad"><h2>DualShock 4</h2><div class="pad-layout"><div class="pad-side"><button class="key">↑</button><button class="key">▲</button><button class="key">↑</button><button class="key">←</button><button class="key">↓</button><button class="key">→</button></div><div class="pad-side"><button class="key">△</button><button class="key">□</button><button class="key">○</button><button class="key" style="grid-column:span 3">× / ONAYLA</button></div></div></div><div class="panel"><h2>Gezinme</h2><div class="row"><span>Sol / Sağ</span><strong>Sekme değiştir</strong></div><div class="row"><span>Yukarı / Aşağı</span><strong>Kartlarda gezin</strong></div><div class="row"><span>Çarpı (X)</span><strong>Seç / Aç</strong></div><div class="row"><span>Daire (O)</span><strong>Geri dön</strong></div></div></section>
+<section class="page" id="engines"><div class="heading"><div><h1>Motorlar</h1><div class="subtitle">Linux çalışma bileşenleri</div></div></div><div class="panel"><h2>Çalışma altyapısı</h2><div class="row"><span>Linux profili</span><strong>Belize</strong></div><div class="row"><span>Kernel</span><strong>7.1.7 adayı</strong></div><div class="row"><span>APKLayer</span><strong>Entegrasyon aşamasında</strong></div><div class="row"><span>ARM64 uyumluluk</span><strong>Doğrulama bekliyor</strong></div><div class="row"><span>Grafik katmanı</span><strong>Doğrulama bekliyor</strong></div></div></section>
+<section class="page" id="system"><div class="heading"><div><h1>Sistem bilgisi</h1><div class="subtitle">APEX Linux cihaz bilgileri</div></div></div><div class="stats"><div class="stat"><small>Platform</small><strong>PS4 Linux</strong></div><div class="stat"><small>Profil</small><strong>Belize</strong></div><div class="stat"><small>Kernel adayı</small><strong>7.1.7</strong></div><div class="stat"><small>FPS</small><strong id="fps">Bekleniyor</strong></div><div class="stat"><small>RAM</small><strong id="ram">Bekleniyor</strong></div><div class="stat"><small>Kontrolcü</small><strong id="padStatus">Bağlantı bekleniyor</strong></div></div></section>
+<section class="page" id="settings"><div class="heading"><div><h1>Ayarlar</h1><div class="subtitle">Arayüz seçenekleri</div></div></div><div class="panel"><h2>Görünüm</h2><div class="row"><span>Tema</span><strong>Koyu APEX</strong></div><div class="row"><span>Kart görseli</span><strong>Kare</strong></div><div class="row"><span>Oyun aktarımı</span><strong>FTP üzerinden</strong></div></div></section>
+</main></div><footer>APEX TRANSLAYER · Linux UI</footer>
+<script>
+const pageIds=["home","games","apps","settings"];let active="home",packages=[],selected=0,lastButtons=[];
+const tabs=[...document.querySelectorAll(".tab")],side=[...document.querySelectorAll(".side-link")];
+function showPage(id){active=id;document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===id));tabs.forEach(b=>b.classList.toggle("active",b.dataset.page===id));side.forEach(b=>b.classList.toggle("active",b.dataset.page===id))}
+tabs.forEach(b=>b.onclick=()=>showPage(b.dataset.page));side.forEach(b=>b.onclick=()=>showPage(b.dataset.page));
+function card(pkg,i){const el=document.createElement("div");el.className="game"+(i===selected?" selected":"");const img=document.createElement("div");img.className="cover cover-fallback";img.textContent="APK";if(pkg.cover){img.classList.remove("cover-fallback");img.textContent="";img.style.display="block";img.style.backgroundImage="url("+JSON.stringify(pkg.cover).slice(1,-1)+")";img.style.backgroundSize="cover";img.style.backgroundPosition="center"}const n=document.createElement("div");n.className="game-name";n.textContent=pkg.name;const f=document.createElement("div");f.className="format"+(pkg.format==="XAPK"?" xapk":"");f.textContent=pkg.format;el.append(img,n,f);el.onclick=()=>{selected=i;render()};return el}
+function render(){const a=document.getElementById("gamesGrid"),b=document.getElementById("homeGames");a.replaceChildren();b.replaceChildren();packages.forEach((p,i)=>{a.append(card(p,i));if(i<4)b.append(card(p,i))});document.getElementById("gamesEmpty").style.display=packages.length?"none":"block";document.getElementById("homeEmpty").style.display=packages.length?"none":"block";const f=document.getElementById("fileList"),app=document.getElementById("appList");f.replaceChildren();app.replaceChildren();packages.forEach(p=>{const el=document.createElement("div");el.className="file";const name=document.createElement("span");name.textContent=p.filename||p.name;const type=document.createElement("strong");type.textContent=p.format;el.append(name,type);f.append(el);app.append(el.cloneNode(true))});if(!packages.length){f.textContent="FTP üzerinden gelen paketler burada listelenecek.";app.textContent="Henüz uygulama listesi alınmadı."}}
+async function refreshLibrary(){try{const r=await fetch("/api/library",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const data=await r.json();if(!Array.isArray(data))throw Error("Invalid library response");packages=data.filter(x=>x&&typeof x.name==="string"&&["APK","XAPK"].includes(String(x.format).toUpperCase())).map(x=>({...x,format:String(x.format).toUpperCase()}));document.getElementById("ftpState").textContent="FTP kitaplığı bağlı";render()}catch(e){document.getElementById("ftpState").textContent="FTP kitaplığı bağlantısı bekleniyor"}}
+async function refreshSystem(){try{const r=await fetch("/api/system",{cache:"no-store"});if(!r.ok)return;const d=await r.json();if(d.fps!=null)document.getElementById("fps").textContent=d.fps+" FPS";if(d.ram_used_mb!=null&&d.ram_total_mb!=null)document.getElementById("ram").textContent=d.ram_used_mb+" / "+d.ram_total_mb+" MB"}catch(e){}}
+function tabMove(d){let i=pageIds.indexOf(active);showPage(pageIds[(i+d+pageIds.length)%pageIds.length])}
+function cardMove(d){if(active!=="games"||!packages.length)return;selected=Math.max(0,Math.min(packages.length-1,selected+d));render()}
+document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,select"))return;if(e.key==="ArrowLeft")tabMove(-1);if(e.key==="ArrowRight")tabMove(1);if(e.key==="ArrowUp")cardMove(-1);if(e.key==="ArrowDown")cardMove(1);if(e.key==="Escape")showPage("home")});
+function gamepad(){const p=[...(navigator.getGamepads?.()||[])].find(Boolean);document.getElementById("padStatus").textContent=p?"Bağlı":"Bağlantı bekleniyor";if(p){const now=p.buttons.map(b=>b.pressed),edge=i=>!!now[i]&&!lastButtons[i];if(edge(14))tabMove(-1);if(edge(15))tabMove(1);if(edge(12))cardMove(-1);if(edge(13))cardMove(1);if(edge(0)&&active==="games"&&packages[selected]){/* Launch is delegated to the Linux runtime API. */fetch("/api/launch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({filename:packages[selected].filename})}).catch(()=>{})}if(edge(1))showPage("home");lastButtons=now}else lastButtons=[];requestAnimationFrame(gamepad)}
+render();refreshLibrary();refreshSystem();setInterval(refreshLibrary,5000);setInterval(refreshSystem,3000);if(navigator.getGamepads)requestAnimationFrame(gamepad);
+</script>
+</body></html>
