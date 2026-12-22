@@ -718,6 +718,12 @@ static void test_art_session_binds_heap_and_executes_new_instance(void) {
         &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
     assert(apex_android_art_session_bind_heap(
         &session, &heap) == APEX_ANDROID_ART_OK);
+    /* <clinit> is not interpreted yet; model a successfully completed
+       class-initialization transition before the new-instance opcode. */
+    assert(apex_android_art_heap_class_begin_init(
+        &heap, 0u) == APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_class_finish_init(
+        &heap, 0u, 1) == APEX_ANDROID_ART_HEAP_OK);
     assert(apex_android_art_execute_method(
         &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_OK);
     assert(result.returned && !result.return_is_void);
