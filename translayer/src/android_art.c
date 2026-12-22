@@ -39,8 +39,7 @@ static ApexAndroidDexVmStatus art_invoke(
     *out_return_value = nested.return_value;
     *out_return_value_wide = nested.return_value_wide;
     *out_return_is_void = nested.return_is_void;
-    *out_return_is_wide = nested.returned && !nested.return_is_void &&
-                          nested.return_value_wide != 0u ? 1u : 0u;
+    *out_return_is_wide = nested.return_is_wide;
     return APEX_ANDROID_DEX_VM_OK;
 }
 
@@ -156,6 +155,7 @@ static ApexAndroidArtStatus art_execute_internal(
     out_result->return_value_wide = vm_result.return_value_wide;
     out_result->returned = vm_result.returned;
     out_result->return_is_void = vm_result.return_is_void;
+    out_result->return_is_wide = vm_result.return_is_wide;
     out_result->instructions_executed = session->instructions_executed;
     result = APEX_ANDROID_ART_OK;
 
