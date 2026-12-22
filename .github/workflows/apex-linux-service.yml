@@ -1,0 +1,26 @@
+name: APEX Linux service tests
+
+on:
+  push:
+    branches: [apklayer-ps4-linux]
+    paths:
+      - "translayer/linux/service/**"
+      - "translayer/linux/tests/test_service.py"
+      - ".github/workflows/apex-linux-service.yml"
+  pull_request:
+    paths:
+      - "translayer/linux/service/**"
+      - "translayer/linux/tests/test_service.py"
+      - ".github/workflows/apex-linux-service.yml"
+  workflow_dispatch:
+
+jobs:
+  service-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Linux service tests
+        run: python -m unittest discover -s translayer/linux/tests -p "test_service.py" -v
