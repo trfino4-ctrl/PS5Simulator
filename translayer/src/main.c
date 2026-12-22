@@ -667,6 +667,7 @@ static void scan_packages(AppState *app) {
                  app->packages[previous_selection].path);
 
     /* /data/apks is the user-facing drop folder on the PS4. */
+    (void)mkdir("/data/apex", 0777);
     (void)mkdir("/data/apks", 0777);
     (void)mkdir("/data/TransLayer", 0777);
     (void)mkdir("/data/TransLayer/APKs", 0777);
