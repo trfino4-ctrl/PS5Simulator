@@ -22,6 +22,8 @@ static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
     config.invoke_callback = NULL;
     config.invoke_user_data = NULL;
     config.shared_budget_remaining = NULL;
+    config.object_callback = NULL;
+    config.object_user_data = NULL;
     return apex_android_dex_vm_execute(&config, result);
 }
 
@@ -140,6 +142,86 @@ static void test_invoke_requires_dispatcher_and_immediate_result(void) {
     ApexAndroidDexVmResult result;
     assert(run(invoke, 5u, registers, 1u, 16u, &result) ==
            APEX_ANDROID_DEX_VM_ERR_INVOKE);
+}
+
+typedef struct {
+    uint32_t calls;
+} ObjectFixture;
+
+static ApexAndroidDexVmStatus test_object_callback(
+    void *user_data, uint8_t operation, uint32_t object_ref,
+    uint32_t member_index, uint32_t argument, uint64_t value,
+    uint64_t *out_value) {
+    ObjectFixture *fixture = (ObjectFixture *)user_data;
+    assert(fixture != NULL && out_value != NULL);
+    ++fixture->calls;
+    switch (operation) {
+        case APEX_ANDROID_DEX_OBJECT_NEW_INSTANCE:
+            assert(object_ref == 0u && member_index == 7u);
+            *out_value = 100u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_NEW_ARRAY:
+            assert(object_ref == 0u && member_index == 9u && argument == 3u);
+            *out_value = 200u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_SET:
+            assert(object_ref == 200u && member_index == 2u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT && value == 13u);
+            *out_value = 0u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_GET:
+            assert(object_ref == 200u && member_index == 2u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            *out_value = 13u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_LENGTH:
+            assert(object_ref == 200u);
+            *out_value = 3u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_INSTANCE_SET:
+            assert(object_ref == 100u && member_index == 11u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT && value == 13u);
+            *out_value = 0u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_INSTANCE_GET:
+            assert(object_ref == 100u && member_index == 11u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            *out_value = 13u;
+            return APEX_ANDROID_DEX_VM_OK;
+        default:
+            return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+    }
+}
+
+static void test_object_array_and_instance_field_callbacks(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0213), UINT16_C(0x0003), /* const/16 v2, 3 */
+        UINT16_C(0x0313), UINT16_C(0x000d), /* const/16 v3, 13 */
+        UINT16_C(0x0022), UINT16_C(0x0007), /* new-instance v0, type@7 */
+        UINT16_C(0x2123), UINT16_C(0x0009), /* new-array v1, v2, type@9 */
+        UINT16_C(0x034b), UINT16_C(0x0201), /* aput v3, v1, v2 */
+        UINT16_C(0x0644), UINT16_C(0x0201), /* aget v6, v1, v2 */
+        UINT16_C(0x1421),                   /* array-length v4, v1 */
+        UINT16_C(0x0359), UINT16_C(0x000b), /* iput v3, v0, field@11 */
+        UINT16_C(0x0752), UINT16_C(0x000b), /* iget v7, v0, field@11 */
+        UINT16_C(0x070f)                    /* return v7 */
+    };
+    uint32_t registers[8] = {0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    ObjectFixture fixture = {0u};
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.register_count = 8u;
+    config.instruction_budget = 32u;
+    config.object_callback = test_object_callback;
+    config.object_user_data = &fixture;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == 13u);
+    assert(registers[6] == 13u && registers[7] == 13u);
+    assert(fixture.calls == 7u);
 }
 
 static void test_const_arithmetic_return(void) {
@@ -820,6 +902,7 @@ int main(void) {
     test_invoke_move_result_wide();
     test_invoke_requires_dispatcher_and_immediate_result();
     test_const_arithmetic_return();
+    test_object_array_and_instance_field_callbacks();
     test_move_formats_and_const16();
     test_wide_constants_moves_and_return();
     test_conditional_branch_taken_and_not_taken();
