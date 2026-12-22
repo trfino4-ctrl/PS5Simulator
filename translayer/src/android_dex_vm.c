@@ -924,3 +924,4 @@ const char *apex_android_dex_vm_status_string(ApexAndroidDexVmStatus status) {
         case APEX_ANDROID_DEX_VM_ERR_INVOKE: return "DEX invoke requires a registered method dispatcher or valid return";
         default: return "unknown DEX VM status";
     }
+}
