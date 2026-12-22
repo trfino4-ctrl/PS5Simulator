@@ -25,7 +25,13 @@ The build produces `dist/apklayer-x86_64-runtime.tar.gz` and a SHA-256 file.
 The archive includes the Nix store closure, including APKLayer's Android
 framework/runtime package. It does not contain PS4-specific GPU drivers.
 
-After installation, log in to a Wayland desktop as the normal user and run:
+After installation, deploy the UI/API from the repository root:
+
+```sh
+sudo bash translayer/linux/scripts/install-apex-linux.sh
+```
+
+Log in to a Wayland desktop as the normal user and run:
 
 ```sh
 apklayer setup
@@ -48,12 +54,20 @@ python3 translayer/linux/service/server.py
 ```
 
 The default UI/API is bound to 127.0.0.1:8765. The library directory is
-`/APEX/Games`. Transfer APK files there using an FTP daemon configured on the
-PS4 Linux installation; this repository does not silently expose an
-unauthenticated FTP server.
+`/APEX/Games`. Transfer APK files there using the optional authenticated FTP receiver:
+
+```sh
+sudo bash translayer/linux/scripts/setup-ftp-receiver.sh
+```
+
+It creates a dedicated `apexftp` account, uses port 2121 and passive ports
+30000-30010, and stores uploads in `/APEX/Games`. FTP is plaintext; use it
+only on a trusted private LAN. Add the desktop login to the `apexgames`
+group (then log out/in) to read transferred files.
 
 - `GET /api/library`: lists top-level APK and XAPK files.
 - `GET /api/system`: reads real RAM data; FPS is not fabricated.
+- `GET /api/runtime`: reports whether APKLayer, Wayland and a DRM render node are present.
 - `GET /api/runtime`: reports CLI, Wayland and GPU-device readiness.
 - `POST /api/launch`: launches a validated APK through APKLayer.
 
