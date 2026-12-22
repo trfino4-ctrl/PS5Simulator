@@ -690,6 +690,41 @@ static void test_art_session_binds_heap_and_executes_new_instance(void) {
     apex_android_art_heap_reset(&heap);
 }
 
+static void test_art_rejects_abstract_and_interface_instantiation(void) {
+    const uint32_t invalid_flags[] = {UINT32_C(0x0401), UINT32_C(0x0201)};
+    uint32_t i;
+    for (i = 0u; i < (uint32_t)(sizeof(invalid_flags) /
+                                 sizeof(invalid_flags[0])); ++i) {
+        uint8_t dex[356];
+        uint32_t checksum;
+        ApexAndroidDexImage image;
+        ApexAndroidArtSession session;
+        ApexAndroidArtHeap heap;
+        ApexAndroidArtResult result;
+
+        build_method_dex(dex);
+        put32(dex + 148u, invalid_flags[i]); /* abstract class or interface */
+        checksum = (uint32_t)adler32(0L, Z_NULL, 0);
+        checksum = (uint32_t)adler32(checksum, dex + 12u,
+                                     (uInt)(sizeof(dex) - 12u));
+        put32(dex + 8u, checksum);
+
+        memset(&image, 0, sizeof(image));
+        image.data = dex;
+        image.size = sizeof(dex);
+        apex_android_art_heap_init(&heap);
+        assert(heap.objects != NULL && heap.classes != NULL);
+        assert(apex_android_art_session_init(
+            &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
+        assert(apex_android_art_session_bind_heap(
+            &session, &heap) == APEX_ANDROID_ART_OK);
+        assert(apex_android_art_execute_method(
+            &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_ERR_VM);
+        assert(heap.object_count == 0u);
+        apex_android_art_heap_reset(&heap);
+    }
+}
+
 static void test_art_maps_wide_parameter_words(void) {
     uint8_t dex[382];
     const uint32_t args[2]={UINT32_C(0x9abcdef0),UINT32_C(0x12345678)};
@@ -938,6 +973,7 @@ static void test_multidex_class_search_finds_secondary_dex(void) {
 int main(void) {
     test_art_session_executes_resolved_dex_method();
     test_art_session_binds_heap_and_executes_new_instance();
+    test_art_rejects_abstract_and_interface_instantiation();
     test_art_maps_wide_parameter_words();
     test_invoke_static_and_range_dispatch();
     test_invoke_move_result_wide();
