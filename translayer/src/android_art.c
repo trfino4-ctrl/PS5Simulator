@@ -12,6 +12,9 @@ static ApexAndroidArtStatus art_execute_internal(
     const uint32_t *arguments, uint32_t argument_count,
     ApexAndroidArtResult *out_result);
 
+static int art_type_is_instantiable(
+    const ApexAndroidArtSession *session, uint32_t type_idx);
+
 static ApexAndroidDexVmStatus art_object_operation(
     void *user_data, uint8_t operation, uint32_t object_ref,
     uint32_t member_index, uint32_t argument, uint64_t value,
@@ -28,7 +31,7 @@ static ApexAndroidDexVmStatus art_object_operation(
 
     switch (operation) {
         case APEX_ANDROID_DEX_OBJECT_NEW_INSTANCE:
-            if (member_index >= session->dex_info.type_ids_count)
+            if (!art_type_is_instantiable(session, member_index))
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
             heap_status = apex_android_art_heap_alloc_object(
                 session->heap, member_index, APEX_ANDROID_ART_HEAP_MAX_FIELDS,
@@ -214,6 +217,34 @@ static int art_read_uleb128(const uint8_t *data, size_t size,
             return 1;
         }
         shift += 7u;
+    }
+    return 0;
+}
+
+/* A DEX type can be instantiated only when it has a concrete class_def. */
+static int art_type_is_instantiable(
+    const ApexAndroidArtSession *session, uint32_t type_idx) {
+    const uint8_t *d;
+    uint32_t count, offset, i;
+    if (session == NULL || session->image == NULL ||
+        session->image->data == NULL ||
+        type_idx >= session->dex_info.type_ids_count ||
+        session->image->size < APEX_ANDROID_DEX_HEADER_SIZE)
+        return 0;
+    d = session->image->data;
+    count = art_read_u32(d + 96u);
+    offset = art_read_u32(d + 100u);
+    if (count != session->dex_info.class_defs_count ||
+        (count != 0u && (offset < APEX_ANDROID_DEX_HEADER_SIZE ||
+         (uint64_t)count * 32u > session->image->size - offset)))
+        return 0;
+    for (i = 0u; i < count; ++i) {
+        const uint8_t *class_def = d + offset + (size_t)i * 32u;
+        uint32_t class_idx = art_read_u32(class_def);
+        uint32_t access_flags = art_read_u32(class_def + 4u);
+        if (class_idx == type_idx)
+            return (access_flags & (UINT32_C(0x0200) |
+                                    UINT32_C(0x0400))) == 0u;
     }
     return 0;
 }
