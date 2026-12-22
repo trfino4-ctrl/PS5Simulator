@@ -74,8 +74,8 @@ $(HOST_CONTROL_TEST): src/apex_controls.c tests/test_apex_controls.c include/ape
 $(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android_package.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package.c -lz -o $@
 
-$(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_art_backend.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h include/android_dex.h include/android_boot.h include/android_runtime.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c -lz -o $@
+$(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_art_backend.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h include/android_dex.h include/android_boot.h include/android_art_backend.h include/android_runtime.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_art_backend.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c -lz -o $@
 
 $(HOST_ART_BACKEND_TEST): src/android_art_backend.c tests/test_android_art_backend.c include/android_art_backend.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_art_backend.c tests/test_android_art_backend.c -o $@
