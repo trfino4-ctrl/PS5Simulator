@@ -236,7 +236,9 @@ static int art_type_is_instantiable(
     offset = art_read_u32(d + 100u);
     if (count != session->dex_info.class_defs_count ||
         (count != 0u && (offset < APEX_ANDROID_DEX_HEADER_SIZE ||
-         (uint64_t)count * 32u > session->image->size - offset)))
+         (uint64_t)offset > (uint64_t)session->image->size ||
+         (uint64_t)count * 32u >
+             (uint64_t)session->image->size - (uint64_t)offset)))
         return 0;
     for (i = 0u; i < count; ++i) {
         const uint8_t *class_def = d + offset + (size_t)i * 32u;
