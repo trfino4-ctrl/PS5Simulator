@@ -73,6 +73,20 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, library())
         if route == "/api/system":
             return self.send_json(200, system_info())
+        if route == "/api/runtime":
+            render_nodes = sorted(str(p) for p in Path("/dev/dri").glob("renderD*"))
+            binary = shutil.which(APK_LAYER) or (str(Path(APK_LAYER).resolve()) if Path(APK_LAYER).is_file() else None)
+            wayland_name = os.environ.get("WAYLAND_DISPLAY", "")
+            runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
+            wayland_socket = bool(runtime_dir and wayland_name and (Path(runtime_dir) / wayland_name).exists())
+            return self.send_json(200, {
+                "apklayer_installed": bool(binary),
+                "apklayer_binary": binary,
+                "wayland_session": bool(wayland_name and wayland_socket),
+                "render_nodes": render_nodes,
+                "gpu_device_available": bool(render_nodes),
+                "ready": bool(binary and wayland_socket and render_nodes),
+            })
         if route == "/":
             self.path = "/index.html"
         return super().do_GET()
@@ -94,12 +108,18 @@ class Handler(SimpleHTTPRequestHandler):
         allowed = {item["filename"] for item in library()}
         if filename not in allowed:
             return self.send_json(404, {"error": "package_not_in_library"})
+        if Path(filename).suffix.casefold() == ".xapk":
+            return self.send_json(501, {
+                "error": "xapk_split_install_not_implemented",
+                "detail": "XAPK split-package installation is not enabled; use a single APK for now."
+            })
         package = (GAMES_DIR / filename).resolve()
         if package.parent != GAMES_DIR or not package.is_file():
             return self.send_json(400, {"error": "invalid_package_path"})
         if shutil.which(APK_LAYER) is None and not Path(APK_LAYER).is_file():
             return self.send_json(503, {"error": "apklayer_not_installed"})
         try:
+            # APKLayer documents "run <app.apk>" as install-if-needed then launch.
             proc = subprocess.Popen(
                 [APK_LAYER, "run", str(package)],
                 cwd=str(ROOT),
