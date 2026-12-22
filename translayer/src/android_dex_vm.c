@@ -786,23 +786,30 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                     c = (uint32_t)(operands >> 8);
                     if (config->wide_registers == NULL ||
                         !register_valid(config, a) || a + 1u >= config->register_count ||
-                        !register_valid(config, b) || b + 1u >= config->register_count ||
-                        !register_valid(config, c) || c + 1u >= config->register_count) {
+                        !register_valid(config, b) || !register_valid(config, c) ||
+                        (operation < 8u &&
+                         (b + 1u >= config->register_count ||
+                          c + 1u >= config->register_count))) {
                         status = APEX_ANDROID_DEX_VM_ERR_REGISTER; break;
                     }
                     status = long_binary(operation, config->wide_registers[b],
-                        config->wide_registers[c], &config->wide_registers[a]);
+                        operation < 8u ? config->wide_registers[c] :
+                                         (uint64_t)config->registers[c],
+                        &config->wide_registers[a]);
                 } else if (opcode >= 0xbbu && opcode <= 0xc5u) {
                     uint32_t a = (uint32_t)(high & 0x0fu);
                     uint32_t b = (uint32_t)(high >> 4);
                     uint8_t operation = (uint8_t)(opcode - 0xbbu);
                     if (config->wide_registers == NULL ||
                         !register_valid(config, a) || a + 1u >= config->register_count ||
-                        !register_valid(config, b) || b + 1u >= config->register_count) {
+                        !register_valid(config, b) ||
+                        (operation < 8u && b + 1u >= config->register_count)) {
                         status = APEX_ANDROID_DEX_VM_ERR_REGISTER; break;
                     }
                     status = long_binary(operation, config->wide_registers[a],
-                        config->wide_registers[b], &config->wide_registers[a]);
+                        operation < 8u ? config->wide_registers[b] :
+                                         (uint64_t)config->registers[b],
+                        &config->wide_registers[a]);
                 } else if (opcode >= 0xb0u && opcode <= 0xbau) {
                     uint32_t a = (uint32_t)(high & 0x0fu);
                     uint32_t b = (uint32_t)(high >> 4);
