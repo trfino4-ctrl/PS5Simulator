@@ -33,6 +33,8 @@ typedef enum {
 typedef struct {
     uint32_t field_idx;
     uint32_t value;
+    uint8_t occupied;
+    uint8_t reserved[3];
 } ApexAndroidArtFieldSlot;
 
 typedef struct {
