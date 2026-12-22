@@ -814,7 +814,7 @@ static void draw_sidebar(const AppState *app) {
         if (app->page == i) fill_rect(270, y + 3, 8, 8, C_ACCENT);
     }
 
-    fill_rect(58, 880, 242, 1, C_BORDER);
+    fill_rect(58, 880, 242, 2, C_BORDER);
     draw_text("TARGET", 64, 906, 2, C_MUTED);
     draw_text("PLAYSTATION 4", 64, 932, 2, C_WHITE);
     draw_text("ORBIS / X86-64", 64, 966, 2, C_ACCENT);
@@ -851,19 +851,19 @@ static void draw_overview(const AppState *app, int controller_connected) {
     draw_text("CONTROLLER", 892, 558, 2, C_MUTED);
     draw_text(controller_connected ? "CONNECTED" : "WAITING", 892, 594, 3,
               controller_connected ? C_GREEN : C_YELLOW);
-    draw_text("DUALSHOCK 4", 892, 638, 1, C_MUTED);
+    draw_text("DUALSHOCK 4", 892, 638, 2, C_MUTED);
 
     draw_card(1344, 526, 512, 142, C_PANEL, C_YELLOW);
     draw_text("STORAGE", 1376, 558, 2, C_MUTED);
     draw_text("/DATA/APKS", 1376, 598, 3, C_ACCENT);
-    draw_text("AUTO SCAN ON", 1376, 640, 1, C_GREEN);
+    draw_text("AUTO SCAN ON", 1376, 640, 2, C_GREEN);
 
     draw_text("YOUR APK LIBRARY", 378, 716, 2, C_WHITE);
     if (app->package_count == 0) {
         draw_card(376, 758, 1480, 202, C_PANEL, C_BORDER);
         draw_text("YOUR LIBRARY IS EMPTY", 420, 806, 3, C_WHITE);
         draw_text("COPY AN APK OR XAPK INTO /DATA/APKS.", 420, 866, 2, C_MUTED);
-        draw_text("APEX RESCANS AUTOMATICALLY - TRIANGLE ALSO RESCANS.", 420, 912, 1, C_ACCENT);
+        draw_text("APEX RESCANS AUTOMATICALLY - TRIANGLE ALSO RESCANS.", 420, 912, 2, C_ACCENT);
     } else {
         /* Show up to six discovered packages directly on Home. The full,
            scrollable collection remains available in My Games. */
@@ -879,13 +879,13 @@ static void draw_overview(const AppState *app, int controller_connected) {
                       i == app->selected_package ? C_ACCENT : C_PURPLE);
             draw_package_icon(i, x + 14, y + 15, 64);
             draw_text_limited(item->name, x + 94, y + 22, 1,
-                              i == app->selected_package ? C_WHITE : C_MUTED, 48);
+                              i == app->selected_package ? C_WHITE : C_MUTED, 26);
             draw_text(item->is_xapk ? "XAPK PACKAGE" : "APK PACKAGE",
                       x + 94, y + 58, 1, item->is_xapk ? C_PURPLE : C_ACCENT);
         }
         if (app->package_count > 6)
             draw_text("OPEN MY GAMES TO VIEW ALL PACKAGES",
-                      1370, 966, 1, C_MUTED);
+                      1370, 966, 2, C_MUTED);
     }
 }
 
@@ -906,9 +906,9 @@ static void draw_library(const AppState *app) {
         draw_text("DESTINATION: /DATA/APKS", 420, 644, 2, C_WHITE);
         draw_card(1340, 386, 516, 560, C_PANEL, C_PURPLE);
         draw_text("YOUR GAME ART", 1374, 430, 2, C_WHITE);
-        draw_text("NO PLACEHOLDER GAME IMAGES.", 1374, 504, 1, C_MUTED);
-        draw_text("AN APP ICON APPEARS WHEN", 1374, 556, 1, C_MUTED);
-        draw_text("A SUPPORTED APK ICON IS FOUND.", 1374, 588, 1, C_MUTED);
+        draw_text("NO PLACEHOLDER GAME IMAGES.", 1374, 504, 2, C_MUTED);
+        draw_text("AN APP ICON APPEARS WHEN", 1374, 556, 2, C_MUTED);
+        draw_text("A SUPPORTED APK ICON IS FOUND.", 1374, 588, 2, C_MUTED);
         return;
     }
 
@@ -933,7 +933,7 @@ static void draw_library(const AppState *app) {
         char size_text[32];
         snprintf(size_text, sizeof(size_text), "%llu MB",
                  (unsigned long long)format_size_mb(item->size));
-        draw_text(size_text, x + 134, y + 116, 1, C_MUTED);
+        draw_text(size_text, x + 134, y + 116, 2, C_MUTED);
     }
 
     draw_card(1310, 386, 546, 528, C_PANEL, C_PURPLE);
@@ -944,20 +944,20 @@ static void draw_library(const AppState *app) {
         draw_package_icon(app->selected_package, 1342, 472, 124);
         draw_text_limited(item->name, 1492, 490, 2, C_WHITE, 42);
         draw_text(item->is_xapk ? "ANDROID XAPK" : "ANDROID APK",
-                  1492, 542, 1, C_ACCENT);
-        draw_text("PACKAGE CHECK", 1342, 634, 1, C_MUTED);
+                  1492, 542, 2, C_ACCENT);
+        draw_text("PACKAGE CHECK", 1342, 634, 2, C_MUTED);
         draw_text(item->zip_valid ? "VALID ZIP" : "UNKNOWN",
                   1592, 634, 1, item->zip_valid ? C_GREEN : C_YELLOW);
-        draw_text("MANIFEST", 1342, 684, 1, C_MUTED);
+        draw_text("MANIFEST", 1342, 684, 2, C_MUTED);
         draw_text(item->has_manifest ? "FOUND" : "MISSING",
                   1592, 684, 1, item->has_manifest ? C_GREEN : C_YELLOW);
-        draw_text("DEX CODE", 1342, 734, 1, C_MUTED);
+        draw_text("DEX CODE", 1342, 734, 2, C_MUTED);
         draw_text(item->has_dex ? "FOUND" : "MISSING",
                   1592, 734, 1, item->has_dex ? C_GREEN : C_YELLOW);
-        draw_text("RUNTIME", 1342, 784, 1, C_MUTED);
+        draw_text("RUNTIME", 1342, 784, 2, C_MUTED);
         draw_text(app->runtime_configured ? "PREPARED" : "NOT READY",
                   1592, 784, 1, app->runtime_configured ? C_GREEN : C_YELLOW);
-        draw_text("X  BOOT SELECTED GAME", 1342, 856, 1, C_ACCENT);
+        draw_text("X  BOOT SELECTED GAME", 1342, 856, 2, C_ACCENT);
     } else {
         draw_text("SELECT A GAME", 1342, 490, 2, C_MUTED);
     }
@@ -968,7 +968,7 @@ static void draw_library(const AppState *app) {
                           1330, 950, 1,
                           app->boot_session.status < 0 ? C_RED : C_YELLOW, 65);
     } else {
-        draw_text("D-PAD MOVE   X BOOT GAME", 1330, 950, 1, C_WHITE);
+        draw_text("D-PAD MOVE   X BOOT GAME", 1330, 950, 2, C_WHITE);
     }
 }
 
@@ -1019,25 +1019,25 @@ static void draw_analyzer(const AppState *app) {
     draw_card(376, 842, 1480, 138, C_PANEL, C_YELLOW);
     draw_text("APK BOOT PREFLIGHT", 410, 878, 2, C_WHITE);
     draw_text("SQUARE: CHECK / PREPARE", 920, 878, 2, C_ACCENT);
-    draw_text("MANIFEST", 410, 926, 1, C_MUTED);
+    draw_text("MANIFEST", 410, 926, 2, C_MUTED);
     draw_text(item->manifest_parsed ? "VALID" : "NOT READY", 570, 926, 1,
               item->manifest_parsed ? C_GREEN : C_YELLOW);
-    draw_text("DEX", 760, 926, 1, C_MUTED);
+    draw_text("DEX", 760, 926, 2, C_MUTED);
     if (app->boot_attempted &&
         !app->boot_session.package.is_xapk &&
         app->boot_session.dex.status == APEX_ANDROID_DEX_OK) {
         snprintf(value, sizeof(value), "%u/%u",
                  (unsigned)app->boot_session.dex.validated_file_count,
                  (unsigned)app->boot_session.dex.dex_file_count);
-        draw_text(value, 840, 926, 1, C_GREEN);
+        draw_text(value, 840, 926, 2, C_GREEN);
     } else {
         draw_text(item->has_dex ? "PRESENT" : "MISSING", 840, 926, 1,
                   item->has_dex ? C_GREEN : C_YELLOW);
     }
-    draw_text("ARM64 SO", 1030, 926, 1, C_MUTED);
+    draw_text("ARM64 SO", 1030, 926, 2, C_MUTED);
     snprintf(value, sizeof(value), "%u", (unsigned)item->arm64_libs);
-    draw_text(value, 1180, 926, 1, C_WHITE);
-    draw_text("BOOT STATE", 1320, 926, 1, C_MUTED);
+    draw_text(value, 1180, 926, 2, C_WHITE);
+    draw_text("BOOT STATE", 1320, 926, 2, C_MUTED);
     draw_text(app->boot_attempted ?
               apex_android_boot_state_string(app->boot_session.state) :
               "NOT RUN", 1510, 926, 1,
@@ -1048,7 +1048,7 @@ static void draw_analyzer(const AppState *app) {
                           app->boot_session.status < 0 ? C_RED : C_YELLOW, 150);
     } else {
         draw_text("BOOT WILL STOP SAFELY WHEN AN EXECUTION COMPONENT IS MISSING.",
-                  410, 960, 1, C_MUTED);
+                  410, 960, 2, C_MUTED);
     }
 }
 
@@ -1134,7 +1134,7 @@ static void save_control_assignments(AppState *app) {
 }
 static void draw_settings(const AppState *app, int controller_connected) {
     draw_text("SETTINGS", 376, 132, 3, C_WHITE);
-    draw_text("DUALSHOCK 4 CONFIGURATION", 378, 178, 1, C_MUTED);
+    draw_text("DUALSHOCK 4 CONFIGURATION", 378, 178, 2, C_MUTED);
     const char *tabs[3] = {"BUTTON MAPPING", "STICKS", "PROFILES"};
     for (int i = 0; i < 3; ++i) {
         int x = 376 + i * 300;
@@ -1144,8 +1144,8 @@ static void draw_settings(const AppState *app, int controller_connected) {
     draw_card(376, 286, 790, 650, C_PANEL, C_PURPLE);
     draw_card(1190, 286, 666, 650, C_PANEL, C_ACCENT);
     if (app->settings_tab == 0) {
-        draw_text("ACTION", 410, 318, 1, C_MUTED);
-        draw_text("ASSIGNED DS4 BUTTON", 790, 318, 1, C_MUTED);
+        draw_text("ACTION", 410, 318, 2, C_MUTED);
+        draw_text("ASSIGNED DS4 BUTTON", 790, 318, 2, C_MUTED);
         for (int i = 0; i < 12; ++i) {
             int y = 354 + i * 43;
             Color row = i == app->settings_selected_action ? C_PANEL2 : C_PANEL;
@@ -1155,43 +1155,43 @@ static void draw_settings(const AppState *app, int controller_connected) {
             unsigned b = app->custom_button_map[i] < 15 ? app->custom_button_map[i] : 0;
             draw_text(CONTROL_BUTTONS[b], 820, y, 1, i == app->settings_selected_action ? C_ACCENT : C_WHITE);
         }
-        draw_text("UP / DOWN: CHOOSE ACTION", 1224, 330, 1, C_MUTED);
-        draw_text("LEFT / RIGHT: CHOOSE BUTTON", 1224, 370, 1, C_MUTED);
-        draw_text("PRESS X: ASSIGN SELECTED BUTTON", 1224, 410, 1, C_ACCENT);
-        draw_text("NEW CHOICE:", 1224, 446, 1, C_MUTED);
-        draw_text(CONTROL_BUTTONS[app->settings_selected_button], 1380, 446, 1, C_ACCENT);
+        draw_text("UP / DOWN: CHOOSE ACTION", 1224, 330, 2, C_MUTED);
+        draw_text("LEFT / RIGHT: CHOOSE BUTTON", 1224, 370, 2, C_MUTED);
+        draw_text("PRESS X: ASSIGN SELECTED BUTTON", 1224, 410, 2, C_ACCENT);
+        draw_text("NEW CHOICE:", 1224, 446, 2, C_MUTED);
+        draw_text(CONTROL_BUTTONS[app->settings_selected_button], 1380, 446, 2, C_ACCENT);
         draw_text("DUALSHOCK 4", 1370, 478, 2, C_WHITE);
         /* Simple controller silhouette with individually labelled face buttons. */
         fill_rect(1300, 550, 440, 190, C_PANEL2);
         fill_rect(1270, 590, 150, 150, C_PANEL2);
         fill_rect(1620, 590, 150, 150, C_PANEL2);
-        draw_text("L1", 1320, 526, 1, C_ACCENT);
-        draw_text("R1", 1660, 526, 1, C_ACCENT);
-        draw_text("SQUARE", 1450, 580, 1, C_MUTED);
-        draw_text("TRIANGLE", 1450, 610, 1, C_MUTED);
-        draw_text("CIRCLE", 1450, 640, 1, C_MUTED);
-        draw_text("X", 1450, 670, 1, C_ACCENT);
-        draw_text("DPAD", 1320, 780, 1, C_WHITE);
-        draw_text("L3 / R3", 1510, 780, 1, C_WHITE);
+        draw_text("L1", 1320, 526, 2, C_ACCENT);
+        draw_text("R1", 1660, 526, 2, C_ACCENT);
+        draw_text("SQUARE", 1450, 580, 2, C_MUTED);
+        draw_text("TRIANGLE", 1450, 610, 2, C_MUTED);
+        draw_text("CIRCLE", 1450, 640, 2, C_MUTED);
+        draw_text("X", 1450, 670, 2, C_ACCENT);
+        draw_text("DPAD", 1320, 780, 2, C_WHITE);
+        draw_text("L3 / R3", 1510, 780, 2, C_WHITE);
         draw_text(controller_connected ? "CONTROLLER CONNECTED" : "CONTROLLER DISCONNECTED",
                   1224, 840, 1, controller_connected ? C_GREEN : C_YELLOW);
         draw_text(app->controls_saved ? "PROFILE SAVED FOR SELECTED GAME" : "UNSAVED CHANGES",
                   1224, 876, 1, app->controls_saved ? C_GREEN : C_YELLOW);
-        draw_text("SAVE: PRESS OPTIONS", 1224, 910, 1, C_ACCENT);
+        draw_text("SAVE: PRESS OPTIONS", 1224, 910, 2, C_ACCENT);
     } else if (app->settings_tab == 1) {
         draw_text("STICK SETTINGS", 410, 330, 2, C_WHITE);
-        draw_text("LEFT STICK: MOVEMENT", 410, 410, 1, C_ACCENT);
-        draw_text("RIGHT STICK: CAMERA / LOOK", 410, 460, 1, C_ACCENT);
-        draw_text("DEADZONE AND SENSITIVITY CONTROLS", 410, 540, 1, C_MUTED);
-        draw_text("COMING WITH INPUT CALIBRATION", 410, 590, 1, C_YELLOW);
+        draw_text("LEFT STICK: MOVEMENT", 410, 410, 2, C_ACCENT);
+        draw_text("RIGHT STICK: CAMERA / LOOK", 410, 460, 2, C_ACCENT);
+        draw_text("DEADZONE AND SENSITIVITY CONTROLS", 410, 540, 2, C_MUTED);
+        draw_text("COMING WITH INPUT CALIBRATION", 410, 590, 2, C_YELLOW);
     } else {
         draw_text("PER-GAME CONTROL PROFILES", 410, 330, 2, C_WHITE);
-        draw_text("SELECT A GAME IN THE LIBRARY FIRST.", 410, 410, 1, C_ACCENT);
-        draw_text("SAVE CREATES A SEPARATE PROFILE FILE.", 410, 460, 1, C_MUTED);
-        draw_text("/DATA/APEX/CONTROLS_GAME.CFG", 410, 520, 1, C_MUTED);
+        draw_text("SELECT A GAME IN THE LIBRARY FIRST.", 410, 410, 2, C_ACCENT);
+        draw_text("SAVE CREATES A SEPARATE PROFILE FILE.", 410, 460, 2, C_MUTED);
+        draw_text("/DATA/APEX/CONTROLS_GAME.CFG", 410, 520, 2, C_MUTED);
     }
-    draw_text("L1 / R1: SETTINGS TABS", 410, 972, 1, C_MUTED);
-    draw_text("X: SELECT     OPTIONS: SAVE     CIRCLE: BACK", 1040, 972, 1, C_ACCENT);
+    draw_text("L1 / R1: SETTINGS TABS", 410, 972, 2, C_MUTED);
+    draw_text("X: SELECT     OPTIONS: SAVE     CIRCLE: BACK", 1040, 972, 2, C_ACCENT);
 }
 static void run_jit_self_test(AppState *app) {
     A64Block block;
@@ -1255,18 +1255,18 @@ static void draw_cpu_lab(const AppState *app) {
     draw_text("AND / ORR / EOR  LSL / LSR", 410, 646, 2, C_ACCENT);
     draw_text("LDR / STR  BOUNDS CHECKED", 410, 694, 2, C_ACCENT);
     draw_text("B  BL  RET", 410, 742, 2, C_ACCENT);
-    draw_text("UNKNOWN IR OPS ARE REJECTED", 410, 798, 1, C_MUTED);
+    draw_text("UNKNOWN IR OPS ARE REJECTED", 410, 798, 2, C_MUTED);
 
     draw_card(1100, 454, 756, 390, C_PANEL, C_YELLOW);
     draw_text("NATIVE X86-64 JIT: IMPLEMENTED", 1134, 488, 2, C_GREEN);
-    draw_text("RW CODE BUFFER THEN RX SEAL (W^X)", 1134, 550, 1, C_WHITE);
-    draw_text("ELF64 ARM64 INSPECT + PT_LOAD STAGER: BUILT", 1134, 598, 1, C_GREEN);
-    draw_text("MULTI-MODULE ELF / RELOCATION: PARTIAL", 1134, 642, 1, C_YELLOW);
-    draw_text("GUEST BIONIC / JNI ABI: STILL INCOMPLETE", 1134, 686, 1, C_YELLOW);
-    draw_text("ANDROID VULKAN / OPENGL ES: NOT CONNECTED", 1134, 730, 1, C_YELLOW);
+    draw_text("RW CODE BUFFER THEN RX SEAL (W^X)", 1134, 550, 2, C_WHITE);
+    draw_text("ELF64 ARM64 INSPECT + PT_LOAD STAGER: BUILT", 1134, 598, 2, C_GREEN);
+    draw_text("MULTI-MODULE ELF / RELOCATION: PARTIAL", 1134, 642, 2, C_YELLOW);
+    draw_text("GUEST BIONIC / JNI ABI: STILL INCOMPLETE", 1134, 686, 2, C_YELLOW);
+    draw_text("ANDROID VULKAN / OPENGL ES: NOT CONNECTED", 1134, 730, 2, C_YELLOW);
     
     if (!app->jit_test_done) {
-        draw_text("PRESS X TO RUN NATIVE JIT SELF-TEST", 1134, 786, 1, C_ACCENT);
+        draw_text("PRESS X TO RUN NATIVE JIT SELF-TEST", 1134, 786, 2, C_ACCENT);
     } else if (app->jit_test_ok) {
         draw_text("NATIVE JIT SELF-TEST: PASSED", 1134, 786, 2, C_GREEN);
     } else {
@@ -1277,9 +1277,9 @@ static void draw_cpu_lab(const AppState *app) {
 
     draw_card(376, 874, 1480, 108, C_PANEL, C_PURPLE);
     draw_text("ELF CORE ONLY STAGES SEGMENTS; IT DOES NOT RESOLVE BIONIC IMPORTS OR START AN ANDROID APP.",
-              410, 912, 1, C_WHITE);
+              410, 912, 2, C_WHITE);
     draw_text("PRESS X IN CPU LAB TO TEST EXECUTABLE MEMORY ON THIS CONSOLE.",
-              410, 950, 1, C_MUTED);
+              410, 950, 2, C_MUTED);
 }
 
 
@@ -1306,40 +1306,40 @@ static void draw_gpu_lab(const AppState *app) {
     draw_card(376, 248, 1480, 174, C_PANEL, C_GREEN);
     draw_text("OPEN GNM ORBIS BACKEND: PINNED AND LINKED", 414, 286, 2, C_GREEN);
     draw_text("PS4 GFX7 VERTEX + PIXEL SHADERS ARE LOADED", 414, 338, 2, C_WHITE);
-    draw_text("ANDROID VULKAN / OPENGL ES TRANSLATION IS STILL PENDING", 414, 374, 1, C_YELLOW);
+    draw_text("ANDROID VULKAN / OPENGL ES TRANSLATION IS STILL PENDING", 414, 374, 2, C_YELLOW);
 
     draw_card(376, 454, 700, 390, C_PANEL, C_ACCENT);
     draw_text("GPU COMMAND TEST SEQUENCE", 410, 488, 2, C_WHITE);
-    draw_text("1  CREATE TWO LINEAR GNM RENDER TARGETS", 410, 550, 1, C_ACCENT);
-    draw_text("2  LOAD VERTEX + PIXEL SHADER BINARIES", 410, 598, 1, C_ACCENT);
-    draw_text("3  ISSUE A THREE-VERTEX TRIANGLE DRAW", 410, 646, 1, C_ACCENT);
-    draw_text("4  WAIT FOR GPU EOP BEFORE VIDEOOUT FLIP", 410, 694, 1, C_ACCENT);
-    draw_text("DRAW TARGET: THE LIVE APEX FRAMEBUFFER", 410, 768, 1, C_MUTED);
+    draw_text("1  CREATE TWO LINEAR GNM RENDER TARGETS", 410, 550, 2, C_ACCENT);
+    draw_text("2  LOAD VERTEX + PIXEL SHADER BINARIES", 410, 598, 2, C_ACCENT);
+    draw_text("3  ISSUE A THREE-VERTEX TRIANGLE DRAW", 410, 646, 2, C_ACCENT);
+    draw_text("4  WAIT FOR GPU EOP BEFORE VIDEOOUT FLIP", 410, 694, 2, C_ACCENT);
+    draw_text("DRAW TARGET: THE LIVE APEX FRAMEBUFFER", 410, 768, 2, C_MUTED);
 
     draw_card(1100, 454, 756, 390, C_PANEL, C_PURPLE);
     draw_text("HARDWARE RESULT", 1134, 488, 2, C_WHITE);
     if (!app->gpu_test_done) {
         draw_text("NOT RUN", 1134, 550, 3, C_YELLOW);
-        draw_text("PRESS X TO START REAL GPU TRIANGLE", 1134, 640, 1, C_ACCENT);
+        draw_text("PRESS X TO START REAL GPU TRIANGLE", 1134, 640, 2, C_ACCENT);
     } else if (app->gpu_test_ok) {
         draw_text("GNM RENDERER READY", 1134, 550, 2, C_GREEN);
         char bytes_text[48];
         snprintf(bytes_text, sizeof(bytes_text), "LAST DRAW CMD: %u BYTES", app->gpu_command_bytes);
-        draw_text(bytes_text, 1134, 606, 1, C_WHITE);
-        draw_text("TRIANGLE IS DRAWN BELOW", 1134, 636, 1, C_ACCENT);
+        draw_text(bytes_text, 1134, 606, 2, C_WHITE);
+        draw_text("TRIANGLE IS DRAWN BELOW", 1134, 636, 2, C_ACCENT);
     } else {
         char status_text[48];
         snprintf(status_text, sizeof(status_text), "GPU TEST ERROR: %d", app->gpu_test_result);
         draw_text(status_text, 1134, 550, 2, C_RED);
         draw_text(apex_gnm_status_string((ApexGnmStatus)app->gpu_test_result),
-                  1134, 606, 1, C_MUTED);
+                  1134, 606, 2, C_MUTED);
     }
 
     draw_card(376, 874, 1480, 108, C_PANEL, C_YELLOW);
     draw_text("REAL GNM TRIANGLE OUTPUT IS COMPOSITED OVER THE LIVE SOFTWARE UI.",
-              410, 912, 1, C_WHITE);
+              410, 912, 2, C_WHITE);
     draw_text("ANDROID GUEST GRAPHICS API TRANSLATION IS A SEPARATE NEXT MILESTONE.",
-              410, 950, 1, C_MUTED);
+              410, 950, 2, C_MUTED);
 }
 
 static int configure_orbisweb_download_path(void) {
@@ -1418,40 +1418,40 @@ static void draw_browser(const AppState *app) {
     /* This is the APEX browser hub. The current WebKit engine runs as OrbisWeb. */
     draw_card(376, 246, 1480, 112, C_PANEL2, C_PURPLE);
     fill_rect(404, 278, 52, 48, C_PANEL);
-    draw_text("WEB", 414, 294, 1, C_ACCENT);
+    draw_text("WEB", 414, 294, 2, C_ACCENT);
     draw_text("ORBISWEB", 486, 278, 2, C_WHITE);
-    draw_text("PS4 WEBKIT BROWSER", 486, 318, 1, C_MUTED);
-    draw_text("PRESS X TO OPEN", 1580, 294, 1, C_ACCENT);
+    draw_text("PS4 WEBKIT BROWSER", 486, 318, 2, C_MUTED);
+    draw_text("PRESS X TO OPEN", 1580, 294, 2, C_ACCENT);
 
     draw_card(376, 390, 920, 420, C_PANEL, C_ACCENT);
     draw_text("QUICK START", 412, 428, 2, C_WHITE);
     draw_text("1  OPEN ORBISWEB WITH X", 412, 500, 2, C_ACCENT);
-    draw_text("2  VISIT A WEBSITE OR APK DOWNLOAD PAGE", 412, 558, 1, C_WHITE);
-    draw_text("3  DOWNLOAD THE APK FILE", 412, 610, 1, C_WHITE);
-    draw_text("4  RETURN TO APEX - IT WILL SCAN THE FILE", 412, 662, 1, C_WHITE);
-    draw_text("THE BROWSER APP IS SEPARATE IN THIS BUILD.", 412, 752, 1, C_MUTED);
+    draw_text("2  VISIT A WEBSITE OR APK DOWNLOAD PAGE", 412, 558, 2, C_WHITE);
+    draw_text("3  DOWNLOAD THE APK FILE", 412, 610, 2, C_WHITE);
+    draw_text("4  RETURN TO APEX - IT WILL SCAN THE FILE", 412, 662, 2, C_WHITE);
+    draw_text("THE BROWSER APP IS SEPARATE IN THIS BUILD.", 412, 752, 2, C_MUTED);
 
     draw_card(1320, 390, 536, 420, C_PANEL, C_PURPLE);
     draw_text("DOWNLOAD LOCATION", 1356, 428, 2, C_WHITE);
     draw_text("/DATA/APKS", 1356, 504, 3, C_ACCENT);
-    draw_text("APK / XAPK FILES", 1356, 562, 1, C_MUTED);
-    draw_text("APPEAR IN MY GAMES", 1356, 598, 1, C_MUTED);
-    draw_text("AFTER DOWNLOAD COMPLETES.", 1356, 634, 1, C_MUTED);
-    draw_text("NO EXTRA COPY STEP", 1356, 716, 1, C_GREEN);
+    draw_text("APK / XAPK FILES", 1356, 562, 2, C_MUTED);
+    draw_text("APPEAR IN MY GAMES", 1356, 598, 2, C_MUTED);
+    draw_text("AFTER DOWNLOAD COMPLETES.", 1356, 634, 2, C_MUTED);
+    draw_text("NO EXTRA COPY STEP", 1356, 716, 2, C_GREEN);
 
     draw_card(376, 842, 1480, 122, C_PANEL, C_YELLOW);
     if (app->browser_launch_attempted && app->browser_settings_result != 0) {
         draw_text("DOWNLOAD FOLDER SETUP FAILED", 412, 878, 2, C_RED);
-        draw_text("CHECK /DATA/WISP SETTINGS AND STORAGE PERMISSIONS", 412, 924, 1, C_MUTED);
+        draw_text("CHECK /DATA/WISP SETTINGS AND STORAGE PERMISSIONS", 412, 924, 2, C_MUTED);
     } else if (app->browser_launch_attempted && app->browser_launch_result < 0) {
         draw_text("ORBISWEB IS NOT INSTALLED OR DID NOT START", 412, 878, 2, C_YELLOW);
-        draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 412, 924, 1, C_MUTED);
+        draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 412, 924, 2, C_MUTED);
     } else if (app->browser_launch_attempted) {
         draw_text("BROWSER LAUNCH REQUEST SENT", 412, 878, 2, C_GREEN);
-        draw_text("DOWNLOADS ARE CONFIGURED FOR /DATA/APKS", 412, 924, 1, C_MUTED);
+        draw_text("DOWNLOADS ARE CONFIGURED FOR /DATA/APKS", 412, 924, 2, C_MUTED);
     } else {
         draw_text("BROWSER READY", 412, 878, 2, C_ACCENT);
-        draw_text("PRESS X TO OPEN ORBISWEB", 412, 924, 1, C_MUTED);
+        draw_text("PRESS X TO OPEN ORBISWEB", 412, 924, 2, C_MUTED);
     }
 }
 
