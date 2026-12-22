@@ -17,6 +17,10 @@
       "notes": "CI checksum-verified candidate; not certified on every Belize CUH or firmware.",
       "pci_subsystem_ids": [
         "104d:90c8-90cf"
+      ],
+      "southbridge_ids": [
+        "20100",
+        "20200"
       ]
     },
     "aeolia": {
@@ -29,7 +33,10 @@
       ],
       "support_state": "unverified",
       "kernel_asset": null,
-      "notes": "Aeolia southbridge family; no kernel asset pinned in APEX yet."
+      "notes": "Aeolia southbridge family; no kernel asset pinned in APEX yet.",
+      "southbridge_ids": [
+        "10300"
+      ]
     },
     "baikal": {
       "aliases": [
@@ -40,7 +47,12 @@
       ],
       "support_state": "unverified",
       "kernel_asset": null,
-      "notes": "Baikal southbridge family; do not use Belize kernel."
+      "notes": "Baikal southbridge family; do not use Belize kernel.",
+      "southbridge_ids": [
+        "30100",
+        "30200",
+        "30201"
+      ]
     },
     "belize2": {
       "aliases": [
@@ -50,7 +62,10 @@
       "pci_subsystem_ids": [],
       "support_state": "unverified",
       "kernel_asset": null,
-      "notes": "Belize 2 is a distinct southbridge revision; Linux PCI identification may not distinguish it from other families. Require explicit board evidence."
+      "notes": "Belize 2 is a distinct southbridge revision; Linux PCI identification may not distinguish it from other families. Require explicit board evidence.",
+      "southbridge_ids": [
+        "40100"
+      ]
     }
   },
   "detection_sources": [
@@ -60,6 +75,7 @@
     "/sys/class/dmi/id/product_name",
     "/proc/cmdline",
     "lspci -nn",
-    "Sony southbridge PCI IDs (vendor 104d): Belize 90c8-90cf; Baikal 90d7-90de; Aeolia 908f and 909e-90a4. Belize 2 has no separate resolver mapping until validated."
+    "Sony southbridge PCI IDs (vendor 104d): Belize 90c8-90cf; Baikal 90d7-90de; Aeolia 908f and 909e-90a4. Belize 2 has no separate resolver mapping until validated.",
+    "GoldHEN/PS4 payload hw.sce_subsys_subid values: Aeolia 0x10300; Belize 0x20100/0x20200; Baikal 0x30100/0x30200/0x30201; Belize 2 0x40100. The current Linux resolver accepts this as explicit input; it does not invoke a GoldHEN payload itself."
   ]
 }
