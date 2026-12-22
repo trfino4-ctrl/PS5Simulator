@@ -17,6 +17,22 @@ static void clear_backend(ApexAndroidArtBackend *backend) {
     backend->module_handle = -1;
 }
 
+#if defined(APEX_TARGET_ORBIS)
+static void unload_module(int32_t module_handle) {
+    if (module_handle < 0) return;
+    (void)sceKernelStopUnloadModule(
+        module_handle, 0u, NULL, 0u, NULL, NULL);
+}
+
+static void unload_backend_module(ApexAndroidArtBackend *backend) {
+    int32_t module_handle;
+    if (backend == NULL) return;
+    module_handle = backend->module_handle;
+    clear_backend(backend);
+    unload_module(module_handle);
+}
+#endif
+
 ApexAndroidArtStatus apex_android_art_backend_start(
     ApexAndroidArtBackend *backend,
     const ApexAndroidArtLaunchRequest *request) {
@@ -51,7 +67,7 @@ ApexAndroidArtStatus apex_android_art_backend_start(
         result = sceKernelDlsym(module_handle, "apex_art_backend_abi_version",
                                 &symbol);
         if (result != 0 || symbol == NULL) {
-            clear_backend(backend);
+            unload_backend_module(backend);
             return APEX_ANDROID_ART_ERR_SYMBOL;
         }
         memcpy(&get_abi, &symbol, sizeof(get_abi));
@@ -60,7 +76,7 @@ ApexAndroidArtStatus apex_android_art_backend_start(
         result = sceKernelDlsym(module_handle, "apex_art_backend_start",
                                 &symbol);
         if (result != 0 || symbol == NULL) {
-            clear_backend(backend);
+            unload_backend_module(backend);
             return APEX_ANDROID_ART_ERR_SYMBOL;
         }
         memcpy(&start, &symbol, sizeof(start));
@@ -69,19 +85,19 @@ ApexAndroidArtStatus apex_android_art_backend_start(
         result = sceKernelDlsym(module_handle, "apex_art_backend_stop",
                                 &symbol);
         if (result != 0 || symbol == NULL) {
-            clear_backend(backend);
+            unload_backend_module(backend);
             return APEX_ANDROID_ART_ERR_SYMBOL;
         }
         memcpy(&stop, &symbol, sizeof(stop));
 
         if (get_abi() != APEX_ANDROID_ART_BACKEND_ABI_VERSION) {
-            clear_backend(backend);
+            unload_backend_module(backend);
             return APEX_ANDROID_ART_ERR_ABI;
         }
 
         result = start(request);
         if (result != 0) {
-            clear_backend(backend);
+            unload_backend_module(backend);
             return APEX_ANDROID_ART_ERR_START;
         }
 
@@ -101,6 +117,7 @@ void apex_android_art_backend_stop(ApexAndroidArtBackend *backend) {
     if (backend->active && backend->stop != NULL) {
         backend->stop();
     }
+    unload_module(backend->module_handle);
 #endif
     clear_backend(backend);
 }
