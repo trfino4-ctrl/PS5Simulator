@@ -23,7 +23,7 @@ def main() -> int:
             if number in seen:
                 raise ValueError(f"duplicate Southbridge ID: {value}")
             seen.add(number)
-    required = {"bzImage", "initramfs.cpio.gz", "bootargs.txt", "linux-payload.elf"}
+    required = {"bzImage", "initramfs.cpio.gz", "bootargs.txt", "linux-2048mb.bin", "ps4-mesa.tar.xz"}
     if set(data["required_boot_files"]) != required:
         raise ValueError("unexpected boot file contract")
     print(f"OK: {len(data['platforms'])} platform families, {len(seen)} IDs")
