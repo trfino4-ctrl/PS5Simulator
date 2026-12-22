@@ -18,6 +18,8 @@ static int art_field_owner_class(const ApexAndroidArtSession *session,
 
 static int art_type_is_instantiable(
     const ApexAndroidArtSession *session, uint32_t type_idx);
+static int art_class_allows_active_use(
+    const ApexAndroidArtSession *session, uint32_t class_idx);
 
 static ApexAndroidDexVmStatus art_object_operation(
     void *user_data, uint8_t operation, uint32_t object_ref,
@@ -35,7 +37,8 @@ static ApexAndroidDexVmStatus art_object_operation(
 
     switch (operation) {
         case APEX_ANDROID_DEX_OBJECT_NEW_INSTANCE:
-            if (!art_type_is_instantiable(session, member_index))
+            if (!art_type_is_instantiable(session, member_index) ||
+                !art_class_allows_active_use(session, member_index))
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
             heap_status = apex_android_art_heap_alloc_object(
                 session->heap, member_index, APEX_ANDROID_ART_HEAP_MAX_FIELDS,
@@ -147,7 +150,8 @@ static ApexAndroidDexVmStatus art_object_operation(
             uint32_t owner_class;
             if (member_index >= session->dex_info.field_ids_count ||
                 argument > APEX_ANDROID_DEX_VALUE_SHORT ||
-                !art_field_owner_class(session, member_index, &owner_class))
+                !art_field_owner_class(session, member_index, &owner_class) ||
+                !art_class_allows_active_use(session, owner_class))
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
             if (operation == APEX_ANDROID_DEX_OBJECT_STATIC_GET) {
                 heap_status = apex_android_art_heap_get_static_field_wide(
@@ -247,6 +251,20 @@ ApexAndroidArtStatus apex_android_art_session_bind_heap(
         return APEX_ANDROID_ART_ERR_ARGUMENT;
     session->heap = heap;
     return APEX_ANDROID_ART_OK;
+}
+
+/* A class is usable only after its initializer starts/completes successfully.
+ * The current runtime does not execute <clinit>; callers must arrange that
+ * transition instead of silently treating an uninitialized class as ready. */
+static int art_class_allows_active_use(
+    const ApexAndroidArtSession *session, uint32_t class_idx) {
+    ApexAndroidClassInitState state = APEX_ANDROID_CLASS_UNINITIALIZED;
+    if (session == NULL || session->heap == NULL ||
+        apex_android_art_heap_class_state(
+            session->heap, class_idx, &state) != APEX_ANDROID_ART_HEAP_OK)
+        return 0;
+    return state == APEX_ANDROID_CLASS_INITIALIZING ||
+           state == APEX_ANDROID_CLASS_INITIALIZED;
 }
 
 static int art_field_owner_class(
