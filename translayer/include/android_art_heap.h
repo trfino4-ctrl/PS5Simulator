@@ -32,7 +32,7 @@ typedef enum {
 
 typedef struct {
     uint32_t field_idx;
-    uint32_t value;
+    uint64_t value;
     uint8_t occupied;
     uint8_t reserved[3];
 } ApexAndroidArtFieldSlot;
@@ -79,6 +79,12 @@ ApexAndroidArtHeapStatus apex_android_art_heap_get_field(
 ApexAndroidArtHeapStatus apex_android_art_heap_set_field(
     ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
     uint32_t value);
+ApexAndroidArtHeapStatus apex_android_art_heap_get_field_wide(
+    const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
+    uint64_t *out_value);
+ApexAndroidArtHeapStatus apex_android_art_heap_set_field_wide(
+    ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
+    uint64_t value);
 ApexAndroidArtHeapStatus apex_android_art_heap_array_get(
     const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
     uint32_t *out_value);
