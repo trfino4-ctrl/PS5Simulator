@@ -1,4 +1,5 @@
 #include "android_dex_vm.h"
+#include "android_art.h"
 #include "android_dex.h"
 #include <zlib.h>
 
@@ -387,6 +388,24 @@ static void build_method_dex(uint8_t dex[356]) {
 }
 
 
+static void test_art_session_executes_resolved_dex_method(void) {
+    uint8_t dex[356];
+    ApexAndroidDexImage image;
+    ApexAndroidArtSession session;
+    ApexAndroidArtResult result;
+    memset(&image, 0, sizeof(image));
+    build_method_dex(dex);
+    image.data = dex;
+    image.size = sizeof(dex);
+    assert(apex_android_art_session_init(
+        &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
+    assert(apex_android_art_execute_method(
+        &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_OK);
+    assert(result.returned && !result.return_is_void);
+    assert(result.return_value == 7u);
+    assert(result.instructions_executed == 2u);
+}
+
 static void test_method_id_resolves_code_item_and_executes(void) {
     uint8_t dex[356];
     uint32_t registers[1] = {0u};
@@ -593,6 +612,7 @@ static void test_multidex_class_search_finds_secondary_dex(void) {
 }
 
 int main(void) {
+    test_art_session_executes_resolved_dex_method();
     test_invoke_static_and_range_dispatch();
     test_invoke_requires_dispatcher_and_immediate_result();
     test_const_arithmetic_return();
