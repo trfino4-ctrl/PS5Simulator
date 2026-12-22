@@ -47,6 +47,8 @@ typedef struct {
     const uint16_t *code_units;
     uint32_t code_unit_count;
     uint32_t *registers;
+    /* Optional wide-value bank, indexed by DEX register; wide ops require it. */
+    uint64_t *wide_registers;
     uint32_t register_count;
     uint32_t instruction_budget;
     /* Optional ART-facing bridge for invoke-* instructions. Arguments are
@@ -59,6 +61,7 @@ typedef struct {
 
 typedef struct {
     uint32_t return_value;
+    uint64_t return_value_wide;
     uint32_t final_pc;
     uint32_t instructions_executed;
     uint8_t returned;
@@ -70,7 +73,7 @@ typedef struct {
 } ApexAndroidDexVmResult;
 
 /*
- * Execute a deliberately bounded subset of Dalvik/DEX 32-bit instructions.
+ * Execute a deliberately bounded subset of Dalvik/DEX 32-bit instructions and selected wide-value operations.
  * Registers are caller-owned and are modified in place. Code units are the
  * little-endian 16-bit words from one already-validated DEX code_item.
  *
