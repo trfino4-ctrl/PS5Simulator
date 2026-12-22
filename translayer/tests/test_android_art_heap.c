@@ -29,6 +29,15 @@ static void test_object_fields(void) {
            APEX_ANDROID_ART_HEAP_OK);
     assert(apex_android_art_heap_set_field(&heap, handle, 13u, 3u) ==
            APEX_ANDROID_ART_HEAP_ERR_LIMIT);
+    assert(apex_android_art_heap_set_field_wide(
+        &heap, handle, 9u, UINT64_C(0x123456789abcdef0)) ==
+        APEX_ANDROID_ART_HEAP_OK);
+    {
+        uint64_t wide_value = 0u;
+        assert(apex_android_art_heap_get_field_wide(
+            &heap, handle, 9u, &wide_value) == APEX_ANDROID_ART_HEAP_OK);
+        assert(wide_value == UINT64_C(0x123456789abcdef0));
+    }
     apex_android_art_heap_reset(&heap);
     assert(heap.objects == NULL && heap.classes == NULL);
 }
