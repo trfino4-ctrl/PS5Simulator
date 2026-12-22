@@ -45,6 +45,7 @@ HOST_NATIVE_DEPS_TEST := $(INTDIR)/android_native_deps_tests
 HOST_NATIVE_LOADER_TEST := $(INTDIR)/android_native_loader_tests
 HOST_GUEST_MEMORY_TEST := $(INTDIR)/guest_memory_tests
 HOST_GUEST_CPU_TEST := $(INTDIR)/guest_cpu_tests
+HOST_ART_BACKEND_TEST := $(INTDIR)/android_art_backend_tests
 
 .PHONY: all clean pkg test
 .DELETE_ON_ERROR:
