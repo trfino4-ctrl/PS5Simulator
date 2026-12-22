@@ -32,9 +32,15 @@ typedef unsigned int u_int;
 #undef sceNetPoolCreate
 #undef sceNetPoolDestroy
 
-extern int sceNetInit(void);
-extern int sceNetPoolCreate(const char *name, int size, int flags);
-extern void sceNetPoolDestroy(int pool_id);
+#ifdef __cplusplus
+extern "C" {
+#endif
+int sceNetInit(void);
+int sceNetPoolCreate(const char *name, int size, int flags);
+void sceNetPoolDestroy(int pool_id);
+#ifdef __cplusplus
+}
+#endif
 
 /* Older OpenOrbis SDK headers omit these VideoOut enum names. */
 #ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
