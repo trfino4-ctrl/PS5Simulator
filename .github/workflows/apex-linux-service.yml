@@ -5,14 +5,16 @@ on:
     branches: [apklayer-ps4-linux]
     paths:
       - "translayer/linux/service/**"
-      - "translayer/linux/tests/test_service.py"
+      - "translayer/linux/tests/**"
+      - "translayer/linux/config/**"
       - "translayer/linux/scripts/**"
       - "translayer/linux/README.md"
       - ".github/workflows/apex-linux-service.yml"
   pull_request:
     paths:
       - "translayer/linux/service/**"
-      - "translayer/linux/tests/test_service.py"
+      - "translayer/linux/tests/**"
+      - "translayer/linux/config/**"
       - ".github/workflows/apex-linux-service.yml"
   workflow_dispatch:
 
@@ -35,4 +37,4 @@ jobs:
       - name: Validate platform registry
         run: python -m json.tool translayer/linux/config/ps4-platforms.json >/dev/null
       - name: Run Linux service tests
-        run: python -m unittest discover -s translayer/linux/tests -p "test_service.py" -v
+        run: python -m unittest discover -s translayer/linux/tests -p "test*.py" -v
