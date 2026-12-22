@@ -51,6 +51,8 @@ typedef struct {
 
 typedef struct {
     uint32_t class_idx;
+    uint32_t field_count;
+    ApexAndroidArtFieldSlot *fields;
     uint8_t state;
     uint8_t occupied;
     uint8_t reserved[2];
@@ -98,6 +100,12 @@ ApexAndroidArtHeapStatus apex_android_art_heap_array_get_wide(
     uint64_t *out_value);
 ApexAndroidArtHeapStatus apex_android_art_heap_array_set_wide(
     ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
+    uint64_t value);
+ApexAndroidArtHeapStatus apex_android_art_heap_get_static_field_wide(
+    const ApexAndroidArtHeap *heap, uint32_t class_idx, uint32_t field_idx,
+    uint64_t *out_value);
+ApexAndroidArtHeapStatus apex_android_art_heap_set_static_field_wide(
+    ApexAndroidArtHeap *heap, uint32_t class_idx, uint32_t field_idx,
     uint64_t value);
 ApexAndroidArtHeapStatus apex_android_art_heap_class_begin_init(
     ApexAndroidArtHeap *heap, uint32_t class_idx);
