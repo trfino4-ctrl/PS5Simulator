@@ -26,6 +26,8 @@ static void test_object_fields(void) {
     assert(apex_android_art_heap_set_field(&heap, handle, 11u, 1u) ==
            APEX_ANDROID_ART_HEAP_OK);
     assert(apex_android_art_heap_set_field(&heap, handle, 12u, 2u) ==
+           APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_set_field(&heap, handle, 13u, 3u) ==
            APEX_ANDROID_ART_HEAP_ERR_LIMIT);
     apex_android_art_heap_reset(&heap);
     assert(heap.objects == NULL && heap.classes == NULL);
