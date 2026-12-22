@@ -33,6 +33,7 @@ static ApexAndroidArtClassState *heap_class(ApexAndroidArtHeap *heap,
             free_slot = i;
     }
     if (!create || free_slot == UINT32_MAX) return NULL;
+    memset(&heap->classes[free_slot], 0, sizeof(heap->classes[free_slot]));
     heap->classes[free_slot].class_idx = class_idx;
     heap->classes[free_slot].state = APEX_ANDROID_CLASS_UNINITIALIZED;
     heap->classes[free_slot].occupied = 1u;
@@ -74,6 +75,10 @@ void apex_android_art_heap_reset(ApexAndroidArtHeap *heap) {
             free(heap->objects[i].fields);
             free(heap->objects[i].elements);
         }
+    }
+    if (heap->classes != NULL) {
+        for (i = 0u; i < heap->class_capacity; ++i)
+            free(heap->classes[i].fields);
     }
     free(heap->objects);
     free(heap->classes);
@@ -264,6 +269,55 @@ ApexAndroidArtHeapStatus apex_android_art_heap_array_set(
     ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
     uint32_t value) {
     return apex_android_art_heap_array_set_wide(heap, handle, index, (uint64_t)value);
+}
+
+ApexAndroidArtHeapStatus apex_android_art_heap_get_static_field_wide(
+    const ApexAndroidArtHeap *heap, uint32_t class_idx, uint32_t field_idx,
+    uint64_t *out_value) {
+    const ApexAndroidArtClassState *entry;
+    uint32_t i;
+    if (out_value != NULL) *out_value = 0u;
+    if (heap == NULL || out_value == NULL)
+        return APEX_ANDROID_ART_HEAP_ERR_ARGUMENT;
+    entry = heap_class_const(heap, class_idx);
+    if (entry == NULL || entry->fields == NULL)
+        return APEX_ANDROID_ART_HEAP_ERR_FIELD;
+    for (i = 0u; i < entry->field_count; ++i) {
+        if (entry->fields[i].occupied &&
+            entry->fields[i].field_idx == field_idx) {
+            *out_value = entry->fields[i].value;
+            return APEX_ANDROID_ART_HEAP_OK;
+        }
+    }
+    return APEX_ANDROID_ART_HEAP_ERR_FIELD;
+}
+
+ApexAndroidArtHeapStatus apex_android_art_heap_set_static_field_wide(
+    ApexAndroidArtHeap *heap, uint32_t class_idx, uint32_t field_idx,
+    uint64_t value) {
+    ApexAndroidArtClassState *entry = heap_class(heap, class_idx, 1);
+    uint32_t i, free_slot = UINT32_MAX;
+    if (entry == NULL) return APEX_ANDROID_ART_HEAP_ERR_LIMIT;
+    if (entry->fields == NULL) {
+        entry->fields = (ApexAndroidArtFieldSlot *)calloc(
+            APEX_ANDROID_ART_HEAP_MAX_FIELDS, sizeof(*entry->fields));
+        if (entry->fields == NULL) return APEX_ANDROID_ART_HEAP_ERR_MEMORY;
+        entry->field_count = APEX_ANDROID_ART_HEAP_MAX_FIELDS;
+    }
+    for (i = 0u; i < entry->field_count; ++i) {
+        if (entry->fields[i].occupied &&
+            entry->fields[i].field_idx == field_idx) {
+            entry->fields[i].value = value;
+            return APEX_ANDROID_ART_HEAP_OK;
+        }
+        if (!entry->fields[i].occupied && free_slot == UINT32_MAX)
+            free_slot = i;
+    }
+    if (free_slot == UINT32_MAX) return APEX_ANDROID_ART_HEAP_ERR_LIMIT;
+    entry->fields[free_slot].field_idx = field_idx;
+    entry->fields[free_slot].value = value;
+    entry->fields[free_slot].occupied = 1u;
+    return APEX_ANDROID_ART_HEAP_OK;
 }
 
 ApexAndroidArtHeapStatus apex_android_art_heap_class_begin_init(
