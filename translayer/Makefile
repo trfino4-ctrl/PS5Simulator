@@ -1,6 +1,6 @@
 # APEX TransLayer - OpenOrbis PS4 package build
 TITLE       := APEX TransLayer
-VERSION     := 0.7.20
+VERSION     := 0.7.21
 TITLE_ID    := APTL00001
 CONTENT_ID  := IV0000-APTL00001_00-APEXTRANS0000000
 
@@ -15,8 +15,9 @@ ZLIB_PS4_OBJECTS := $(addprefix $(ZLIB_PS4_DIR)/,$(ZLIB_PARTIAL_SOURCES:.c=.o))
 ZLIB_PS4_OBJECT := $(ZLIB_PS4_DIR)/zlib_combined.o
 CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
+ART_BACKEND_MODULES := $(wildcard sce_module/*.prx)
 
-CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
+CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 -DAPEX_TARGET_ORBIS=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
@@ -55,7 +56,7 @@ all: $(CONTENT_ID).pkg
 $(INTDIR):
 	mkdir -p $(INTDIR)
 
-$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_boot.h include/android_dex.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
+$(INTDIR)/%.o: src/%.c Makefile include/a64_translate.h include/a64_jit.h include/android_elf.h include/apex_controls.h include/android_jni.h include/android_runtime.h include/android_boot.h include/android_art_backend.h include/android_dex.h include/android_manifest.h include/android_properties.h include/android_log.h include/android_assets.h include/android_aasset_compat.h include/bionic_properties_compat.h include/bionic_log_compat.h include/android_zip.h include/android_native_libs.h include/android_native_deps.h include/android_native_loader.h include/guest_memory.h include/guest_cpu.h include/graphics_gnm.h $(ZLIB_SOURCE_DIR)/include/zlib.h | $(INTDIR)
 	clang $(CFLAGS) -o $@ $<
 
 $(HOST_TRANSLATE_TEST): src/a64_translate.c tests/test_a64_translate.c include/a64_translate.h | $(INTDIR)
@@ -73,8 +74,11 @@ $(HOST_CONTROL_TEST): src/apex_controls.c tests/test_apex_controls.c include/ape
 $(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android_package.c include/android_package.h include/android_zip.h include/android_manifest.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c tests/test_android_package.c -lz -o $@
 
-$(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h include/android_dex.h include/android_boot.h include/android_runtime.h | $(INTDIR)
+$(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_art_backend.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h include/android_dex.h include/android_boot.h include/android_runtime.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_runtime.c src/android_jni.c tests/test_android_package_manifest.c -lz -o $@
+
+$(HOST_ART_BACKEND_TEST): src/android_art_backend.c tests/test_android_art_backend.c include/android_art_backend.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_art_backend.c tests/test_android_art_backend.c -o $@
 
 $(HOST_JNI_TEST): src/android_jni.c tests/test_android_jni.c include/android_jni.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_jni.c tests/test_android_jni.c -o $@
@@ -127,7 +131,7 @@ $(HOST_GUEST_MEMORY_TEST): src/guest_memory.c src/a64_translate.c src/a64_jit.c 
 $(HOST_GUEST_CPU_TEST): src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_cpu.c include/guest_cpu.h include/guest_memory.h include/a64_translate.h include/a64_jit.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/guest_cpu.c src/guest_memory.c src/a64_translate.c src/a64_jit.c src/a64_jit_memory.c tests/test_guest_cpu.c -o $@
 
-test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST) $(HOST_NATIVE_LOADER_TEST) $(HOST_GUEST_MEMORY_TEST) $(HOST_GUEST_CPU_TEST)
+test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TEST) $(HOST_PACKAGE_TEST) $(HOST_PACKAGE_MANIFEST_TEST) $(HOST_JNI_TEST) $(HOST_RUNTIME_TEST) $(HOST_MANIFEST_TEST) $(HOST_PROPERTIES_TEST) $(HOST_LOG_TEST) $(HOST_ASSETS_TEST) $(HOST_AASSET_TEST) $(HOST_AASSET_ZIP_TEST) $(HOST_PROPERTY_COMPAT_TEST) $(HOST_BIONIC_LOG_TEST) $(HOST_ZIP_TEST) $(HOST_LINKER_TEST) $(HOST_NATIVE_LIB_TEST) $(HOST_NATIVE_DEPS_TEST) $(HOST_NATIVE_LOADER_TEST) $(HOST_GUEST_MEMORY_TEST) $(HOST_GUEST_CPU_TEST) $(HOST_ART_BACKEND_TEST)
 	./$(HOST_TRANSLATE_TEST)
 	./$(HOST_JIT_TEST)
 	./$(HOST_ELF_TEST)
@@ -151,6 +155,7 @@ test: $(HOST_TRANSLATE_TEST) $(HOST_JIT_TEST) $(HOST_ELF_TEST) $(HOST_CONTROL_TE
 	./$(HOST_NATIVE_LOADER_TEST)
 	./$(HOST_GUEST_MEMORY_TEST)
 	./$(HOST_GUEST_CPU_TEST)
+	./$(HOST_ART_BACKEND_TEST)
 
 $(ZLIB_PS4_DIR):
 	mkdir -p $@
@@ -183,7 +188,7 @@ sce_sys/icon0.png: package-assets/icon0.png
 	mkdir -p sce_sys
 	cp $< $@
 
-pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb
+pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES)
 	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb"
 
 $(CONTENT_ID).pkg: pkg.gp4
