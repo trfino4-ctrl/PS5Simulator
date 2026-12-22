@@ -562,36 +562,71 @@ static void add_package(AppState *app, const char *directory, const char *name) 
     inspect_zip(item);
     {
         ApexPackageInfo package_info;
-        if (apex_package_inspect_path(item->path, &package_info) == APEX_PACKAGE_OK) {
-            item->zip_valid = package_info.zip_valid;
-            item->zip_entries = (uint16_t)(package_info.container_entries > UINT16_MAX ?
-                                            UINT16_MAX : package_info.container_entries);
-            item->nested_apks = (uint16_t)(package_info.nested_apk_count > UINT16_MAX ?
-                                            UINT16_MAX : package_info.nested_apk_count);
-            item->arm64_libs = (uint16_t)(package_info.arm64_library_count > UINT16_MAX ?
-                                           UINT16_MAX : package_info.arm64_library_count);
-            item->x86_64_libs = (uint16_t)(package_info.x86_64_library_count > UINT16_MAX ?
-                                            UINT16_MAX : package_info.x86_64_library_count);
-            item->armv7_libs = (uint16_t)(package_info.armv7_library_count > UINT16_MAX ?
-                                           UINT16_MAX : package_info.armv7_library_count);
-            item->inspected_apks = (uint16_t)(package_info.inspected_apk_count > UINT16_MAX ?
-                                               UINT16_MAX : package_info.inspected_apk_count);
-            item->skipped_apks = (uint16_t)(package_info.skipped_apk_count > UINT16_MAX ?
-                                             UINT16_MAX : package_info.skipped_apk_count);
-            item->asset_files = (uint16_t)(package_info.asset_file_count > UINT16_MAX ?
-                                            UINT16_MAX : package_info.asset_file_count);
-            item->packed_asset_files = (uint16_t)(package_info.packed_asset_count > UINT16_MAX ?
-                                                   UINT16_MAX : package_info.packed_asset_count);
-            item->native_library_bytes = package_info.native_library_bytes;
-            item->asset_bytes = package_info.asset_bytes;
-            item->has_manifest = package_info.has_manifest;
-            item->has_dex = package_info.has_dex;
-            item->manifest_parsed = package_info.manifest_parsed;
-            if (package_info.manifest_parsed)
-                item->manifest = package_info.manifest;
+        ApexPackageStatus package_status =
+            apex_package_inspect_path(item->path, &package_info);
+
+        /* Never publish a filename-only entry: the archive must pass the
+         * package inspector and contain a usable base APK/manifest. */
+        if (package_status != APEX_PACKAGE_OK) {
+            scan_log("PACKAGE_REJECT_INSPECT path=%s status=%d reason=%s",
+                     item->path, (int)package_status,
+                     apex_package_status_string(package_status));
+            return;
+        }
+        if (!package_info.zip_valid) {
+            scan_log("PACKAGE_REJECT_INVALID_ZIP path=%s", item->path);
+            return;
+        }
+        if (!package_info.has_manifest) {
+            scan_log("PACKAGE_REJECT_NO_MANIFEST path=%s", item->path);
+            return;
+        }
+        if (item->is_xapk &&
+            (package_info.base_apk_count == 0u ||
+             package_info.inspected_apk_count == 0u)) {
+            scan_log("PACKAGE_REJECT_XAPK_NO_BASE path=%s nested=%u inspected=%u",
+                     item->path, (unsigned)package_info.nested_apk_count,
+                     (unsigned)package_info.inspected_apk_count);
+            return;
+        }
+
+        item->zip_valid = package_info.zip_valid;
+        item->zip_entries = (uint16_t)(package_info.container_entries > UINT16_MAX ?
+                                        UINT16_MAX : package_info.container_entries);
+        item->nested_apks = (uint16_t)(package_info.nested_apk_count > UINT16_MAX ?
+                                        UINT16_MAX : package_info.nested_apk_count);
+        item->arm64_libs = (uint16_t)(package_info.arm64_library_count > UINT16_MAX ?
+                                       UINT16_MAX : package_info.arm64_library_count);
+        item->x86_64_libs = (uint16_t)(package_info.x86_64_library_count > UINT16_MAX ?
+                                        UINT16_MAX : package_info.x86_64_library_count);
+        item->armv7_libs = (uint16_t)(package_info.armv7_library_count > UINT16_MAX ?
+                                       UINT16_MAX : package_info.armv7_library_count);
+        item->inspected_apks = (uint16_t)(package_info.inspected_apk_count > UINT16_MAX ?
+                                           UINT16_MAX : package_info.inspected_apk_count);
+        item->skipped_apks = (uint16_t)(package_info.skipped_apk_count > UINT16_MAX ?
+                                         UINT16_MAX : package_info.skipped_apk_count);
+        item->asset_files = (uint16_t)(package_info.asset_file_count > UINT16_MAX ?
+                                        UINT16_MAX : package_info.asset_file_count);
+        item->packed_asset_files = (uint16_t)(package_info.packed_asset_count > UINT16_MAX ?
+                                               UINT16_MAX : package_info.packed_asset_count);
+        item->native_library_bytes = package_info.native_library_bytes;
+        item->asset_bytes = package_info.asset_bytes;
+        item->has_manifest = package_info.has_manifest;
+        item->has_dex = package_info.has_dex;
+        item->manifest_parsed = package_info.manifest_parsed;
+        if (package_info.manifest_parsed) {
+            item->manifest = package_info.manifest;
+        } else {
+            /* Keep a structurally valid APK visible, but do not claim that
+             * its Android runtime can be configured from an unreadable manifest. */
+            scan_log("PACKAGE_MANIFEST_UNPARSED path=%s manifest_status=%d",
+                     item->path, (int)package_info.manifest_status);
         }
     }
     app->package_count++;
+    scan_log("PACKAGE_ACCEPTED path=%s size=%llu manifest_parsed=%u dex=%u",
+             item->path, (unsigned long long)item->size,
+             (unsigned)item->manifest_parsed, (unsigned)item->has_dex);
 }
 
 static void load_control_assignments(AppState *app);
