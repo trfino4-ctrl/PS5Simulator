@@ -822,11 +822,11 @@ static void draw_sidebar(const AppState *app) {
 
 static void draw_footer(void) {
     fill_rect(36, 1040, 1848, 2, C_BORDER);
-    draw_text("D-PAD LEFT / RIGHT  PAGE", 52, 1054, 2, C_MUTED);
-    draw_text("X  SELECT", 420, 1054, 2, C_ACCENT);
+    draw_text("D-PAD  MOVE IN TAB", 52, 1054, 2, C_MUTED);
+    draw_text("X  OPEN / BOOT", 420, 1054, 2, C_ACCENT);
     draw_text("O  BACK", 610, 1054, 2, C_MUTED);
     draw_text("TRIANGLE  RESCAN", 780, 1054, 2, C_MUTED);
-    draw_text("L1 / R1  SWITCH PAGE", 1080, 1054, 2, C_MUTED);
+    draw_text("L1 / R1  CHANGE TAB", 1080, 1054, 2, C_MUTED);
     draw_text("L3  FPS COUNTER", 1450, 1054, 2, C_ACCENT);
 }
 
@@ -957,13 +957,13 @@ static void draw_library(const AppState *app) {
         draw_text("RUNTIME", 1342, 784, 1, C_MUTED);
         draw_text(app->runtime_configured ? "PREPARED" : "NOT READY",
                   1592, 784, 1, app->runtime_configured ? C_GREEN : C_YELLOW);
-        draw_text("X  ANALYZE PACKAGE", 1342, 856, 1, C_ACCENT);
+        draw_text("X  BOOT SELECTED GAME", 1342, 856, 1, C_ACCENT);
     } else {
         draw_text("SELECT A GAME", 1342, 490, 2, C_MUTED);
     }
 
     draw_card(1310, 932, 546, 46, C_PANEL2, C_ACCENT);
-    draw_text("UP / DOWN  SELECT     X  DETAILS", 1330, 950, 1, C_WHITE);
+    draw_text("D-PAD MOVE   X BOOT GAME", 1330, 950, 1, C_WHITE);
 }
 
 static void draw_analyzer(const AppState *app) {
@@ -1499,16 +1499,50 @@ static int should_repeat_button(uint32_t pressed, uint32_t buttons,
     return (buttons & mask) && interval > 0 && (frame_id % interval) == 0;
 }
 
-static void move_selection(AppState *app, int delta) {
-    if (app->package_count <= 0) return;
-    app->selected_package += delta;
-    if (app->selected_package < 0) app->selected_package = 0;
-    if (app->selected_package >= app->package_count)
-        app->selected_package = app->package_count - 1;
-    if (app->selected_package < app->scroll) app->scroll = app->selected_package;
-    if (app->selected_package >= app->scroll + MAX_VISIBLE)
-        app->scroll = app->selected_package - MAX_VISIBLE + 1;
+static void move_selection_grid(AppState *app, int dx, int dy,
+                                 int columns, int visible_limit) {
+    int count, current, row, column, max_row, next;
+    if (!app || app->package_count <= 0 || columns <= 0) return;
+    count = app->package_count;
+    if (visible_limit > 0 && count > visible_limit) count = visible_limit;
+    current = app->selected_package;
+    if (current < 0 || current >= count) current = 0;
+    row = current / columns;
+    column = current % columns;
+    max_row = (count - 1) / columns;
+    if (dx != 0) {
+        column += dx;
+        if (column < 0) column = 0;
+        if (column >= columns) column = columns - 1;
+    }
+    if (dy != 0) {
+        row += dy;
+        if (row < 0) row = 0;
+        if (row > max_row) row = max_row;
+    }
+    next = row * columns + column;
+    if (next >= count) next = count - 1;
+    if (next == app->selected_package) return;
+    app->selected_package = next;
+    if (visible_limit <= 0) {
+        /* Keep the two-column library viewport aligned to complete rows. */
+        if (app->selected_package < app->scroll)
+            app->scroll = app->selected_package & ~1;
+        else if (app->selected_package >= app->scroll + MAX_VISIBLE)
+            app->scroll = (app->selected_package & ~1) - 4;
+        if (app->scroll < 0) app->scroll = 0;
+        app->scroll &= ~1;
+    }
     refresh_selected_runtime(app);
+}
+
+static void boot_selected_package(AppState *app) {
+    if (!app || app->package_count <= 0 ||
+        app->selected_package < 0 ||
+        app->selected_package >= app->package_count) return;
+    (void)apex_android_boot_prepare(
+        &app->boot_session, app->packages[app->selected_package].path);
+    app->boot_attempted = 1u;
 }
 
 int main(void) {
@@ -1608,20 +1642,30 @@ int main(void) {
                 }
             }
         } else {
-            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 16))
-                change_page(&app, -1);
-            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
-                change_page(&app, 1);
+            /* Main workspace tabs are changed only with L1 / R1. */
             if (pressed & ORBIS_PAD_BUTTON_L1) change_page(&app, -1);
             if (pressed & ORBIS_PAD_BUTTON_R1) change_page(&app, 1);
         }
         if (pressed & ORBIS_PAD_BUTTON_L3) app.fps_visible = (uint8_t)!app.fps_visible;
-        if (app.page == 1 &&
-            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
-            move_selection(&app, -1);
-        if (app.page == 1 &&
-            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
-            move_selection(&app, 1);
+        if (app.page == 0) {
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 8))
+                move_selection_grid(&app, -1, 0, 3, 6);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 8))
+                move_selection_grid(&app, 1, 0, 3, 6);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
+                move_selection_grid(&app, 0, -1, 3, 6);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
+                move_selection_grid(&app, 0, 1, 3, 6);
+        } else if (app.page == 1) {
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 8))
+                move_selection_grid(&app, -1, 0, 2, 0);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 8))
+                move_selection_grid(&app, 1, 0, 2, 0);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
+                move_selection_grid(&app, 0, -1, 2, 0);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
+                move_selection_grid(&app, 0, 1, 2, 0);
+        }
         if (pressed & ORBIS_PAD_BUTTON_OPTIONS) {
             if (app.page == 3) save_control_assignments(&app);
             else scan_packages(&app);
@@ -1629,20 +1673,16 @@ int main(void) {
         if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) && app.page != 3)
             scan_packages(&app);
         if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
-        if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2 &&
-            app.package_count > 0 &&
-            app.selected_package >= 0 &&
-            app.selected_package < app.package_count) {
-            const PackageInfo *selected = &app.packages[app.selected_package];
-            (void)apex_android_boot_prepare(&app.boot_session, selected->path);
-            app.boot_attempted = 1u;
-        }
+        if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2)
+            boot_selected_package(&app);
 
         if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-            if (app.page == 0) app.page = 1;
-            else if (app.page == 1 && app.package_count > 0) app.page = 2;
-            else if (app.page == 2) app.page = 1;
-            else if (app.page == 4) run_jit_self_test(&app);
+            if (app.page == 0 || app.page == 1) {
+                if (app.package_count > 0)
+                    boot_selected_package(&app);
+                else if (app.page == 0)
+                    app.page = 1;
+            } else if (app.page == 4) run_jit_self_test(&app);
             else if (app.page == 5) run_gnm_gpu_smoke(&app);
             else if (app.page == 6) launch_orbisweb(&app, user_id);
         }
