@@ -157,6 +157,17 @@ ApexAndroidStatus apex_android_runtime_register_natives(
     return status == APEX_JNI_OK ? APEX_ANDROID_OK : APEX_ANDROID_ERR_ARGUMENT;
 }
 
+ApexAndroidStatus apex_android_runtime_unregister_natives(
+    ApexAndroidRuntime *runtime, const char *class_name) {
+    ApexJniStatus status;
+    if (runtime == NULL || class_name == NULL)
+        return APEX_ANDROID_ERR_ARGUMENT;
+    if (!state_allows_native_lookup(runtime->state))
+        return APEX_ANDROID_ERR_STATE;
+    status = apex_jni_unregister_natives(&runtime->jni_registry, class_name);
+    return status == APEX_JNI_OK ? APEX_ANDROID_OK : APEX_ANDROID_ERR_ARGUMENT;
+}
+
 ApexAndroidStatus apex_android_runtime_lookup_native(
     const ApexAndroidRuntime *runtime, const char *class_name,
     const char *method_name, const char *signature,

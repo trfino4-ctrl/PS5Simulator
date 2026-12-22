@@ -90,6 +90,8 @@ ApexAndroidStatus apex_android_runtime_finish_native_load(
 ApexAndroidStatus apex_android_runtime_register_natives(
     ApexAndroidRuntime *runtime, const char *class_name,
     const ApexJniNativeMethod *methods, uint32_t method_count);
+ApexAndroidStatus apex_android_runtime_unregister_natives(
+    ApexAndroidRuntime *runtime, const char *class_name);
 ApexAndroidStatus apex_android_runtime_lookup_native(
     const ApexAndroidRuntime *runtime, const char *class_name,
     const char *method_name, const char *signature,

@@ -6,12 +6,14 @@ on:
     branches:
       - translayer-foundation
       - 'integration/**'
+      - 'fix/**'
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"
   pull_request:
     branches:
       - translayer-foundation
+      - 'integration/**'
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"
@@ -370,3 +372,5 @@ jobs:
           path: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
           if-no-files-found: error
           retention-days: 30
+
+# APK scan fix build trigger: 08a6f4502fef1396ff063ee4cd948df11e817e03

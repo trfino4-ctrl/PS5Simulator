@@ -1,4 +1,5 @@
 #include "android_dex_vm.h"
+#include "android_art.h"
 #include "android_dex.h"
 #include <zlib.h>
 
@@ -15,10 +16,14 @@ static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
     config.code_units = code;
     config.code_unit_count = code_count;
     config.registers = registers;
+    config.wide_registers = NULL;
     config.register_count = register_count;
     config.instruction_budget = budget;
     config.invoke_callback = NULL;
     config.invoke_user_data = NULL;
+    config.shared_budget_remaining = NULL;
+    config.object_callback = NULL;
+    config.object_user_data = NULL;
     return apex_android_dex_vm_execute(&config, result);
 }
 
@@ -28,13 +33,16 @@ typedef struct {
     uint32_t expected_count;
     uint32_t expected_arguments[5];
     uint32_t return_value;
+    uint64_t return_value_wide;
+    uint8_t return_is_wide;
     uint32_t calls;
 } InvokeFixture;
 
 static ApexAndroidDexVmStatus test_invoke_callback(
     void *user_data, uint8_t opcode, uint32_t method_idx,
     const uint32_t *arguments, uint32_t argument_count,
-    uint32_t *out_return_value, uint8_t *out_return_is_void) {
+    uint32_t *out_return_value, uint64_t *out_return_value_wide,
+    uint8_t *out_return_is_void, uint8_t *out_return_is_wide) {
     InvokeFixture *fixture = (InvokeFixture *)user_data;
     uint32_t i;
     assert(fixture != NULL);
@@ -45,8 +53,39 @@ static ApexAndroidDexVmStatus test_invoke_callback(
         assert(arguments[i] == fixture->expected_arguments[i]);
     ++fixture->calls;
     *out_return_value = fixture->return_value;
+    *out_return_value_wide = fixture->return_value_wide;
     *out_return_is_void = 0u;
+    *out_return_is_wide = fixture->return_is_wide;
     return APEX_ANDROID_DEX_VM_OK;
+}
+
+
+static void test_invoke_move_result_wide(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0071), UINT16_C(0x0008), UINT16_C(0x0000),
+        UINT16_C(0x000b), /* move-result-wide v0 */
+        UINT16_C(0x0010)  /* return-wide v0 */
+    };
+    uint32_t registers[2] = {0u, 0u};
+    uint64_t wide[2] = {0u, 0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    InvokeFixture fixture = {8u, 0u, {0u,0u,0u,0u,0u}, 0u,
+                             UINT64_C(0x123456789abcdef0), 1u, 0u};
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.wide_registers = wide;
+    config.register_count = 2u;
+    config.instruction_budget = 16u;
+    config.invoke_callback = test_invoke_callback;
+    config.invoke_user_data = &fixture;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_is_wide);
+    assert(result.return_value_wide == UINT64_C(0x123456789abcdef0));
+    assert(wide[0] == UINT64_C(0x123456789abcdef0));
+    assert(fixture.calls == 1u);
 }
 
 static void test_invoke_static_and_range_dispatch(void) {
@@ -65,7 +104,7 @@ static void test_invoke_static_and_range_dispatch(void) {
     uint32_t registers[3] = {0u, 4u, 9u};
     ApexAndroidDexVmConfig config;
     ApexAndroidDexVmResult result;
-    InvokeFixture fixture = {3u, 2u, {4u, 9u, 0u, 0u, 0u}, 13u, 0u};
+    InvokeFixture fixture = {3u, 2u, {4u, 9u, 0u, 0u, 0u}, 13u, 0u, 0u, 0u};
 
     memset(&config, 0, sizeof(config));
     config.code_units = short_code;
@@ -105,6 +144,123 @@ static void test_invoke_requires_dispatcher_and_immediate_result(void) {
            APEX_ANDROID_DEX_VM_ERR_INVOKE);
 }
 
+typedef struct {
+    uint32_t calls;
+    uint64_t static_value;
+} ObjectFixture;
+
+static ApexAndroidDexVmStatus test_object_callback(
+    void *user_data, uint8_t operation, uint32_t object_ref,
+    uint32_t member_index, uint32_t argument, uint64_t value,
+    uint64_t *out_value) {
+    ObjectFixture *fixture = (ObjectFixture *)user_data;
+    assert(fixture != NULL && out_value != NULL);
+    ++fixture->calls;
+    switch (operation) {
+        case APEX_ANDROID_DEX_OBJECT_NEW_INSTANCE:
+            assert(object_ref == 0u && member_index == 7u);
+            *out_value = 100u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_NEW_ARRAY:
+            assert(object_ref == 0u && member_index == 9u && argument == 3u);
+            *out_value = 200u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_SET:
+            assert(object_ref == 200u && member_index == 2u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT && value == 13u);
+            *out_value = 0u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_GET:
+            assert(object_ref == 200u && member_index == 2u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            *out_value = 13u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_LENGTH:
+            assert(object_ref == 200u);
+            *out_value = 3u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_INSTANCE_SET:
+            assert(object_ref == 100u && member_index == 11u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT && value == 13u);
+            *out_value = 0u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_INSTANCE_GET:
+            assert(object_ref == 100u && member_index == 11u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            *out_value = 13u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_STATIC_SET:
+            assert(object_ref == 0u && member_index == 4u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            fixture->static_value = value;
+            *out_value = 0u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_STATIC_GET:
+            assert(object_ref == 0u && member_index == 4u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            *out_value = fixture->static_value;
+            return APEX_ANDROID_DEX_VM_OK;
+        default:
+            return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+    }
+}
+
+static void test_object_array_and_instance_field_callbacks(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0213), UINT16_C(0x0003), /* const/16 v2, 3 */
+        UINT16_C(0x0313), UINT16_C(0x000d), /* const/16 v3, 13 */
+        UINT16_C(0x0513), UINT16_C(0x0002), /* const/16 v5, 2 (array index) */
+        UINT16_C(0x0022), UINT16_C(0x0007), /* new-instance v0, type@7 */
+        UINT16_C(0x2123), UINT16_C(0x0009), /* new-array v1, v2, type@9 */
+        UINT16_C(0x034b), UINT16_C(0x0501), /* aput v3, v1, v5 */
+        UINT16_C(0x0644), UINT16_C(0x0501), /* aget v6, v1, v5 */
+        UINT16_C(0x1421),                   /* array-length v4, v1 */
+        UINT16_C(0x0359), UINT16_C(0x000b), /* iput v3, v0, field@11 */
+        UINT16_C(0x0752), UINT16_C(0x000b), /* iget v7, v0, field@11 */
+        UINT16_C(0x070f)                    /* return v7 */
+    };
+    uint32_t registers[8] = {0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    ObjectFixture fixture = {0u};
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.register_count = 8u;
+    config.instruction_budget = 32u;
+    config.object_callback = test_object_callback;
+    config.object_user_data = &fixture;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == 13u);
+    assert(registers[6] == 13u && registers[7] == 13u);
+    assert(fixture.calls == 7u);
+}
+
+static void test_static_field_opcode_callbacks(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0167), UINT16_C(0x0004), /* sput v1, field@4 */
+        UINT16_C(0x0260), UINT16_C(0x0004), /* sget v2, field@4 */
+        UINT16_C(0x020f)                    /* return v2 */
+    };
+    uint32_t registers[3] = {0u, UINT32_C(0x12345678), 0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    ObjectFixture fixture = {0u, 0u};
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.register_count = 3u;
+    config.instruction_budget = 16u;
+    config.object_callback = test_object_callback;
+    config.object_user_data = &fixture;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == UINT32_C(0x12345678));
+    assert(fixture.static_value == UINT32_C(0x12345678));
+    assert(fixture.calls == 2u);
+}
+
 static void test_const_arithmetic_return(void) {
     const uint16_t code[] = {
         UINT16_C(0x7012), /* const/4 v0, #7 */
@@ -133,6 +289,95 @@ static void test_move_formats_and_const16(void) {
     assert(run(code, (uint32_t)(sizeof(code) / sizeof(code[0])),
         registers, 3u, 32u, &result) == APEX_ANDROID_DEX_VM_OK);
     assert(result.return_value == UINT32_C(0x1234));
+}
+
+
+static void test_wide_constants_moves_and_return(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0016), UINT16_C(0xfffe), /* const-wide/16 v0, -2 */
+        UINT16_C(0x0204),                  /* move-wide v2, v0 */
+        UINT16_C(0x0210)                   /* return-wide v2 */
+    };
+    const uint16_t full_code[] = {
+        UINT16_C(0x0018), UINT16_C(0xdef0), UINT16_C(0x9abc),
+        UINT16_C(0x5678), UINT16_C(0x1234), /* const-wide v0, 0x123456789abcdef0 */
+        UINT16_C(0x0010)                    /* return-wide v0 */
+    };
+    const uint16_t wide32_code[] = {
+        UINT16_C(0x0017), UINT16_C(0xcdef), UINT16_C(0x89ab),
+        UINT16_C(0x0010)
+    };
+    const uint16_t high16_code[] = {
+        UINT16_C(0x0019), UINT16_C(0x8000),
+        UINT16_C(0x0010)
+    };
+    const uint16_t long_binary_code[] = {
+        UINT16_C(0x0016), UINT16_C(0x0014), /* const-wide/16 v0, 20 */
+        UINT16_C(0x0216), UINT16_C(0x0016), /* const-wide/16 v2, 22 */
+        UINT16_C(0x049b), UINT16_C(0x0200), /* add-long v4, v0, v2 */
+        UINT16_C(0x0410)
+    };
+    const uint16_t long_2addr_code[] = {
+        UINT16_C(0x0016), UINT16_C(0x0014),
+        UINT16_C(0x0216), UINT16_C(0x0016),
+        UINT16_C(0x20bb), /* add-long/2addr v0, v2 */
+        UINT16_C(0x0010)
+    };
+    const uint16_t long_shift_code[] = {
+        UINT16_C(0x0019), UINT16_C(0x8000), /* const-wide/high16 v0, MIN */
+        UINT16_C(0x1212),                  /* const/4 v2, #1 */
+        UINT16_C(0x04a4), UINT16_C(0x0200), /* shr-long v4, v0, v2 */
+        UINT16_C(0x0410)
+    };
+    uint32_t registers[6] = {0u, 0u, 0u, 0u, 0u, 0u};
+    uint64_t wide[6] = {0u, 0u, 0u, 0u, 0u, 0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.wide_registers = wide;
+    config.register_count = 6u;
+    config.instruction_budget = 16u;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && !result.return_is_void);
+    assert(result.return_value_wide == UINT64_C(0xfffffffffffffffe));
+    assert(wide[2] == UINT64_C(0xfffffffffffffffe));
+
+    config.code_units = full_code;
+    config.code_unit_count = (uint32_t)(sizeof(full_code) / sizeof(full_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(0x123456789abcdef0));
+
+    config.code_units = wide32_code;
+    config.code_unit_count = (uint32_t)(sizeof(wide32_code) / sizeof(wide32_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(0xffffffff89abcdef));
+
+    config.code_units = high16_code;
+    config.code_unit_count = (uint32_t)(sizeof(high16_code) / sizeof(high16_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(0x8000000000000000));
+
+    config.code_units = long_binary_code;
+    config.code_unit_count = (uint32_t)(sizeof(long_binary_code) / sizeof(long_binary_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(42));
+
+    config.code_units = long_2addr_code;
+    config.code_unit_count = (uint32_t)(sizeof(long_2addr_code) / sizeof(long_2addr_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(42));
+
+    config.code_units = long_shift_code;
+    config.code_unit_count = (uint32_t)(sizeof(long_shift_code) / sizeof(long_shift_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(0xc000000000000000));
+
+    config.wide_registers = NULL;
+    assert(apex_android_dex_vm_execute(&config, &result) ==
+           APEX_ANDROID_DEX_VM_ERR_REGISTER);
 }
 
 static void test_conditional_branch_taken_and_not_taken(void) {
@@ -363,7 +608,7 @@ static void build_method_dex(uint8_t dex[356]) {
     dex[300u] = 0u; dex[301u] = 0u;
     dex[302u] = 1u; dex[303u] = 0u;
     dex[304u] = 0u; /* method_idx_diff = 0 */
-    dex[305u] = 1u; /* public */
+    dex[305u] = 9u; /* public static: no receiver word */
     dex[306u] = 0xd0u; dex[307u] = 0x02u; /* code_off = 336 */
 
     dex[308u] = (uint8_t)(sizeof(descriptor) - 1u);
@@ -387,6 +632,189 @@ static void build_method_dex(uint8_t dex[356]) {
 }
 
 
+static void build_wide_argument_dex(uint8_t dex[382]) {
+    const char descriptor[] = "Lcom/example/Test;";
+    const char method_name[] = "run";
+    const struct { uint16_t type; uint32_t count; uint32_t offset; } map_items[] = {
+        {UINT16_C(0x0000),1u,0u}, {UINT16_C(0x0001),3u,112u},
+        {UINT16_C(0x0002),2u,124u}, {UINT16_C(0x0003),1u,132u},
+        {UINT16_C(0x0005),1u,144u}, {UINT16_C(0x0006),1u,152u},
+        {UINT16_C(0x1000),1u,184u}, {UINT16_C(0x2000),1u,320u},
+        {UINT16_C(0x1001),1u,328u}, {UINT16_C(0x2002),3u,336u},
+        {UINT16_C(0x2001),1u,364u}
+    };
+    size_t i;
+    uint32_t checksum;
+    memset(dex,0,382u);
+    memcpy(dex,"dex\n035\0",8u);
+    put32(dex+32u,382u); put32(dex+36u,112u);
+    put32(dex+40u,UINT32_C(0x12345678)); put32(dex+52u,184u);
+    put32(dex+56u,3u); put32(dex+60u,112u);
+    put32(dex+64u,2u); put32(dex+68u,124u);
+    put32(dex+72u,1u); put32(dex+76u,132u);
+    put32(dex+88u,1u); put32(dex+92u,144u);
+    put32(dex+96u,1u); put32(dex+100u,152u);
+    put32(dex+104u,198u); put32(dex+108u,184u);
+    put32(dex+112u,336u); put32(dex+116u,356u); put32(dex+120u,361u);
+    put32(dex+124u,0u); put32(dex+128u,2u);
+    put32(dex+132u,2u); put32(dex+136u,0u); put32(dex+140u,328u);
+    put16(dex+144u,0u); put16(dex+146u,0u); put32(dex+148u,1u);
+    put32(dex+152u,0u); put32(dex+156u,9u);
+    put32(dex+160u,UINT32_MAX); put32(dex+164u,0u);
+    put32(dex+168u,UINT32_MAX); put32(dex+172u,0u);
+    put32(dex+176u,320u); put32(dex+180u,0u);
+    put32(dex+184u,(uint32_t)(sizeof(map_items)/sizeof(map_items[0])));
+    for(i=0u;i<sizeof(map_items)/sizeof(map_items[0]);++i) {
+        uint8_t *item=dex+188u+i*12u;
+        put16(item,map_items[i].type); put16(item+2u,0u);
+        put32(item+4u,map_items[i].count); put32(item+8u,map_items[i].offset);
+    }
+    /* static method, one J parameter; code_item begins at 364 (ULEB 0x16c). */
+    dex[320u]=0u; dex[321u]=0u; dex[322u]=1u; dex[323u]=0u;
+    dex[324u]=0u; dex[325u]=9u; dex[326u]=0xecu; dex[327u]=0x02u;
+    put32(dex+328u,1u); put16(dex+332u,1u);
+    dex[336u]=(uint8_t)(sizeof(descriptor)-1u);
+    memcpy(dex+337u,descriptor,sizeof(descriptor)-1u); dex[355u]=0u;
+    dex[356u]=(uint8_t)(sizeof(method_name)-1u);
+    memcpy(dex+357u,method_name,sizeof(method_name)-1u); dex[360u]=0u;
+    dex[361u]=1u; dex[362u]='J'; dex[363u]=0u;
+    put16(dex+364u,2u); put16(dex+366u,2u);
+    put16(dex+368u,0u); put16(dex+370u,0u);
+    put32(dex+372u,0u); put32(dex+376u,1u);
+    put16(dex+380u,UINT16_C(0x0010)); /* return-wide v0 */
+    checksum=(uint32_t)adler32(0L,Z_NULL,0);
+    checksum=(uint32_t)adler32(checksum,dex+12u,370u);
+    put32(dex+8u,checksum);
+}
+
+static void test_art_session_binds_heap_and_executes_new_instance(void) {
+    uint8_t seed[356], dex[358];
+    uint32_t checksum;
+    ApexAndroidDexImage image;
+    ApexAndroidArtSession session;
+    ApexAndroidArtHeap heap;
+    ApexAndroidArtResult result;
+
+    build_method_dex(seed);
+    memcpy(dex, seed, sizeof(seed));
+    memset(dex + sizeof(seed), 0, sizeof(dex) - sizeof(seed));
+    put32(dex + 32u, (uint32_t)sizeof(dex));
+    put32(dex + 104u, 182u); /* data_size grows with the extra code unit */
+    put32(dex + 348u, 3u);    /* three code units */
+    put16(dex + 352u, UINT16_C(0x0022)); /* new-instance v0, type@0 */
+    put16(dex + 354u, 0u);
+    put16(dex + 356u, UINT16_C(0x0011)); /* return-object v0 */
+    checksum = (uint32_t)adler32(0L, Z_NULL, 0);
+    checksum = (uint32_t)adler32(checksum, dex + 12u,
+                                 (uInt)(sizeof(dex) - 12u));
+    put32(dex + 8u, checksum);
+
+    memset(&image, 0, sizeof(image));
+    image.data = dex;
+    image.size = sizeof(dex);
+    apex_android_art_heap_init(&heap);
+    assert(heap.objects != NULL && heap.classes != NULL);
+    assert(apex_android_art_session_init(
+        &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
+    assert(apex_android_art_session_bind_heap(
+        &session, &heap) == APEX_ANDROID_ART_OK);
+    /* <clinit> is not interpreted yet; model a successfully completed
+       class-initialization transition before the new-instance opcode. */
+    assert(apex_android_art_heap_class_begin_init(
+        &heap, 0u) == APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_heap_class_finish_init(
+        &heap, 0u, 1) == APEX_ANDROID_ART_HEAP_OK);
+    assert(apex_android_art_execute_method(
+        &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_OK);
+    assert(result.returned && !result.return_is_void);
+    assert(result.return_value != 0u);
+    assert(heap.object_count == 1u);
+    apex_android_art_heap_reset(&heap);
+}
+
+static void test_art_rejects_abstract_and_interface_instantiation(void) {
+    const uint32_t invalid_flags[] = {UINT32_C(0x0401), UINT32_C(0x0201)};
+    uint32_t i;
+    for (i = 0u; i < (uint32_t)(sizeof(invalid_flags) /
+                                 sizeof(invalid_flags[0])); ++i) {
+        uint8_t seed[356], dex[358];
+        uint32_t checksum;
+        ApexAndroidDexImage image;
+        ApexAndroidArtSession session;
+        ApexAndroidArtHeap heap;
+        ApexAndroidArtResult result;
+
+        build_method_dex(seed);
+        memcpy(dex, seed, sizeof(seed));
+        memset(dex + sizeof(seed), 0, sizeof(dex) - sizeof(seed));
+        put32(dex + 32u, (uint32_t)sizeof(dex));
+        put32(dex + 104u, 182u);
+        put32(dex + 148u, invalid_flags[i]); /* abstract class or interface */
+        put32(dex + 348u, 3u);
+        put16(dex + 352u, UINT16_C(0x0022)); /* new-instance v0, type@0 */
+        put16(dex + 354u, 0u);
+        put16(dex + 356u, UINT16_C(0x0011)); /* return-object v0 */
+        checksum = (uint32_t)adler32(0L, Z_NULL, 0);
+        checksum = (uint32_t)adler32(checksum, dex + 12u,
+                                     (uInt)(sizeof(dex) - 12u));
+        put32(dex + 8u, checksum);
+
+        memset(&image, 0, sizeof(image));
+        image.data = dex;
+        image.size = sizeof(dex);
+        apex_android_art_heap_init(&heap);
+        assert(heap.objects != NULL && heap.classes != NULL);
+        assert(apex_android_art_session_init(
+            &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
+        assert(apex_android_art_session_bind_heap(
+            &session, &heap) == APEX_ANDROID_ART_OK);
+        assert(apex_android_art_execute_method(
+            &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_ERR_VM);
+        assert(heap.object_count == 0u);
+        apex_android_art_heap_reset(&heap);
+    }
+}
+
+static void test_art_maps_wide_parameter_words(void) {
+    uint8_t dex[382];
+    const uint32_t args[2]={UINT32_C(0x9abcdef0),UINT32_C(0x12345678)};
+    ApexAndroidDexImage image;
+    ApexAndroidArtSession session;
+    ApexAndroidArtResult result;
+    memset(&image,0,sizeof(image));
+    build_wide_argument_dex(dex);
+    image.data=dex; image.size=sizeof(dex);
+    assert(apex_android_art_session_init(&session,&image,64u,4u)==APEX_ANDROID_ART_OK);
+    assert(apex_android_art_execute_method(&session,0u,args,2u,&result)==APEX_ANDROID_ART_OK);
+    assert(result.returned && result.return_is_wide);
+    assert(result.return_value_wide==UINT64_C(0x123456789abcdef0));
+}
+
+
+static void test_art_session_executes_resolved_dex_method(void) {
+    uint8_t dex[356];
+    ApexAndroidDexImage image;
+    ApexAndroidArtSession session;
+    ApexAndroidArtResult result;
+    memset(&image, 0, sizeof(image));
+    build_method_dex(dex);
+    image.data = dex;
+    image.size = sizeof(dex);
+    assert(apex_android_art_session_init(
+        &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
+    {
+        const uint32_t unexpected_argument = 0x1234u;
+        assert(apex_android_art_execute_method(
+            &session, 0u, &unexpected_argument, 1u, &result) ==
+            APEX_ANDROID_ART_ERR_ARGUMENT_WORDS);
+    }
+    assert(apex_android_art_execute_method(
+        &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_OK);
+    assert(result.returned && !result.return_is_void);
+    assert(result.return_value == 7u);
+    assert(result.instructions_executed == 2u);
+}
+
 static void test_method_id_resolves_code_item_and_executes(void) {
     uint8_t dex[356];
     uint32_t registers[1] = {0u};
@@ -398,7 +826,7 @@ static void test_method_id_resolves_code_item_and_executes(void) {
         dex, sizeof(dex), 0u, &method) == APEX_ANDROID_DEX_OK);
     assert(method.method_idx == 0u && method.class_idx == 0u);
     assert(method.proto_idx == 0u && method.name_idx == 1u);
-    assert(method.access_flags == 1u && method.is_direct == 1u);
+    assert(method.access_flags == 9u && method.is_direct == 1u);
     assert(method.code_offset == 336u);
     assert(apex_android_dex_vm_execute_code_item(
         dex, sizeof(dex), method.code_offset, registers, 1u, 16u,
@@ -593,10 +1021,18 @@ static void test_multidex_class_search_finds_secondary_dex(void) {
 }
 
 int main(void) {
+    test_art_session_executes_resolved_dex_method();
+    test_art_session_binds_heap_and_executes_new_instance();
+    test_art_rejects_abstract_and_interface_instantiation();
+    test_art_maps_wide_parameter_words();
     test_invoke_static_and_range_dispatch();
+    test_invoke_move_result_wide();
     test_invoke_requires_dispatcher_and_immediate_result();
     test_const_arithmetic_return();
+    test_object_array_and_instance_field_callbacks();
+    test_static_field_opcode_callbacks();
     test_move_formats_and_const16();
+    test_wide_constants_moves_and_return();
     test_conditional_branch_taken_and_not_taken();
     test_literal_arithmetic_and_signed_shift();
     test_division_by_zero_and_register_bounds();

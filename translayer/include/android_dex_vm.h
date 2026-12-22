@@ -24,7 +24,8 @@ typedef enum {
     APEX_ANDROID_DEX_VM_ERR_NO_RETURN = -1807,
     APEX_ANDROID_DEX_VM_ERR_CODE_ITEM = -1808,
     APEX_ANDROID_DEX_VM_ERR_TRY_CATCH = -1809,
-    APEX_ANDROID_DEX_VM_ERR_INVOKE = -1810
+    APEX_ANDROID_DEX_VM_ERR_INVOKE = -1810,
+    APEX_ANDROID_DEX_VM_ERR_OBJECT = -1811
 } ApexAndroidDexVmStatus;
 
 typedef struct {
@@ -41,26 +42,67 @@ typedef struct {
 typedef ApexAndroidDexVmStatus (*ApexAndroidDexInvokeCallback)(
     void *user_data, uint8_t invoke_opcode, uint32_t method_idx,
     const uint32_t *arguments, uint32_t argument_count,
-    uint32_t *out_return_value, uint8_t *out_return_is_void);
+    uint32_t *out_return_value, uint64_t *out_return_value_wide,
+    uint8_t *out_return_is_void, uint8_t *out_return_is_wide);
+
+typedef enum {
+    APEX_ANDROID_DEX_OBJECT_NEW_INSTANCE = 1,
+    APEX_ANDROID_DEX_OBJECT_NEW_ARRAY,
+    APEX_ANDROID_DEX_OBJECT_ARRAY_LENGTH,
+    APEX_ANDROID_DEX_OBJECT_ARRAY_GET,
+    APEX_ANDROID_DEX_OBJECT_ARRAY_SET,
+    APEX_ANDROID_DEX_OBJECT_INSTANCE_GET,
+    APEX_ANDROID_DEX_OBJECT_INSTANCE_SET,
+    APEX_ANDROID_DEX_OBJECT_STATIC_GET,
+    APEX_ANDROID_DEX_OBJECT_STATIC_SET
+} ApexAndroidDexObjectOperation;
+
+typedef enum {
+    APEX_ANDROID_DEX_VALUE_INT = 0,
+    APEX_ANDROID_DEX_VALUE_WIDE = 1,
+    APEX_ANDROID_DEX_VALUE_OBJECT = 2,
+    APEX_ANDROID_DEX_VALUE_BOOLEAN = 3,
+    APEX_ANDROID_DEX_VALUE_BYTE = 4,
+    APEX_ANDROID_DEX_VALUE_CHAR = 5,
+    APEX_ANDROID_DEX_VALUE_SHORT = 6
+} ApexAndroidDexValueKind;
+
+/* Object callbacks own type checks and heap semantics. For NEW_INSTANCE and
+ * NEW_ARRAY, member_index is a DEX type_idx and argument is array length.
+ * For ARRAY_* and INSTANCE_*, object_ref is the receiver, member_index is the
+ * element/field index and argument is ApexAndroidDexValueKind. */
+typedef ApexAndroidDexVmStatus (*ApexAndroidDexObjectCallback)(
+    void *user_data, uint8_t operation, uint32_t object_ref,
+    uint32_t member_index, uint32_t argument, uint64_t value,
+    uint64_t *out_value);
 
 typedef struct {
     const uint16_t *code_units;
     uint32_t code_unit_count;
     uint32_t *registers;
+    /* Optional wide-value bank, indexed by DEX register; wide ops require it. */
+    uint64_t *wide_registers;
     uint32_t register_count;
     uint32_t instruction_budget;
     /* Optional ART-facing bridge for invoke-* instructions. Arguments are
      * 32-bit DEX register words in declaration order. */
     ApexAndroidDexInvokeCallback invoke_callback;
     void *invoke_user_data;
+    /* Optional shared budget consumed across nested method invocations. */
+    uint32_t *shared_budget_remaining;
+    /* Optional ART heap bridge for object, instance-field and array opcodes. */
+    ApexAndroidDexObjectCallback object_callback;
+    void *object_user_data;
 } ApexAndroidDexVmConfig;
 
 typedef struct {
     uint32_t return_value;
+    uint64_t return_value_wide;
     uint32_t final_pc;
     uint32_t instructions_executed;
     uint8_t returned;
     uint8_t return_is_void;
+    uint8_t return_is_wide;
     uint8_t reserved[2];
     uint8_t unsupported_opcode;
     uint8_t reserved_opcode[3];
@@ -68,14 +110,16 @@ typedef struct {
 } ApexAndroidDexVmResult;
 
 /*
- * Execute a deliberately bounded subset of Dalvik/DEX 32-bit instructions.
+ * Execute a deliberately bounded subset of Dalvik/DEX 32-bit instructions and selected wide-value operations.
  * Registers are caller-owned and are modified in place. Code units are the
  * little-endian 16-bit words from one already-validated DEX code_item.
  *
  * This first interpreter slice supports integer moves/constants, integer
  * arithmetic, selected literal forms, conditional branches and returns.
- * Object/array operations, invokes, exceptions, monitor operations, wide and
- * floating-point values require the ART object/runtime layer and fail closed.
+ *  * Object/array and instance-field operations are delegated through an
+ * optional ART heap callback. Exceptions, monitor operations, static fields
+ * and floating-point values still fail closed. Invoke
+ * callbacks can return either a 32-bit or wide value.
  * invoke-* instructions are delegated through the optional callback; a
  * following move-result/move-result-object consumes its 32-bit return word.
  */

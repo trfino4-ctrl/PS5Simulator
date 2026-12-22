@@ -37,6 +37,15 @@ static void test_runtime_lifecycle_and_jni(void) {
     assert(apex_android_runtime_finish_native_load(&runtime, 1, 0) ==
            APEX_ANDROID_OK);
     assert(runtime.state == APEX_ANDROID_STATE_NATIVE_READY);
+    assert(apex_android_runtime_unregister_natives(&runtime,
+        "com/apex/payback/GameActivity") == APEX_ANDROID_OK);
+    address = UINT64_C(0xFFFF);
+    assert(apex_android_runtime_lookup_native(&runtime,
+        "com/apex/payback/GameActivity", "nativeOnFrame", "(J)Z",
+        &address) == APEX_ANDROID_ERR_ARGUMENT);
+    assert(address == 0u);
+    /* Unregistering one class leaves the runtime lifecycle intact. */
+    assert(runtime.state == APEX_ANDROID_STATE_NATIVE_READY);
 
     /* JNI registration is closed after the native load phase. */
     assert(apex_android_runtime_register_natives(&runtime,

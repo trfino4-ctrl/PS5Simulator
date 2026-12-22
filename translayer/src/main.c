@@ -6,9 +6,11 @@
 #include <string.h>
 #include <ctype.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <stdarg.h>
 
 /* The bundled OpenOrbis headers use BSD aliases hidden by this SDK sysroot. */
 typedef unsigned short u_short;
@@ -88,6 +90,9 @@ typedef struct {
     int package_count;
     int last_scan_ok;
     int scan_complete;
+    int scan_primary_errno;
+    int scan_candidate_count;
+    int scan_invalid_count;
     int jit_test_done;
     int jit_test_ok;
     int jit_test_result;
@@ -145,6 +150,18 @@ extern "C" int apex_sceSystemServiceLaunchApp(const char *title_id,
                                                const char *argv[],
                                                ApexLncAppParam *parameters)
     __asm__("sceSystemServiceLaunchApp");
+
+static FILE *g_scan_log = NULL;
+
+static void scan_log(const char *format, ...) {
+    if (!g_scan_log || !format) return;
+    va_list args;
+    va_start(args, format);
+    vfprintf(g_scan_log, format, args);
+    va_end(args);
+    fputc('\n', g_scan_log);
+    fflush(g_scan_log);
+}
 
 static int g_video = -1;
 static void *g_video_mem = NULL;
@@ -500,51 +517,108 @@ static void add_package(AppState *app, const char *directory, const char *name) 
     item->is_xapk = has_suffix_ci(name, ".xapk") ? 1 : 0;
 
     {
-        struct stat st;
-        /* Never follow symbolic links from removable or user-managed storage. */
-        if (lstat(item->path, &st) != 0 || !S_ISREG(st.st_mode) ||
-            st.st_size <= 0) return;
-        item->size = (uint64_t)st.st_size;
+        /* Do not trust OpenOrbis' struct stat layout here: on hardware the
+         * st_mode field was populated with a timestamp-like value, causing
+         * genuine APK files to be rejected as non-regular. A successful
+         * binary fopen plus a positive seek length is sufficient for this
+         * read-only ZIP inventory pass. */
+        FILE *probe = fopen(item->path, "rb");
+        long file_size;
+        if (!probe) {
+            scan_log("PACKAGE_OPEN_FAIL path=%s errno=%d", item->path,
+                     errno ? errno : EIO);
+            return;
+        }
+        if (fseek(probe, 0, SEEK_END) != 0) {
+            fclose(probe);
+            scan_log("PACKAGE_SEEK_FAIL path=%s", item->path);
+            return;
+        }
+        file_size = ftell(probe);
+        fclose(probe);
+        if (file_size <= 0) {
+            scan_log("PACKAGE_REJECT_EMPTY path=%s size=%ld", item->path, file_size);
+            return;
+        }
+        item->size = (uint64_t)file_size;
     }
     inspect_zip(item);
     {
         ApexPackageInfo package_info;
-        if (apex_package_inspect_path(item->path, &package_info) == APEX_PACKAGE_OK) {
-            item->zip_valid = package_info.zip_valid;
-            item->zip_entries = (uint16_t)(package_info.container_entries > UINT16_MAX ?
-                                            UINT16_MAX : package_info.container_entries);
-            item->nested_apks = (uint16_t)(package_info.nested_apk_count > UINT16_MAX ?
-                                            UINT16_MAX : package_info.nested_apk_count);
-            item->arm64_libs = (uint16_t)(package_info.arm64_library_count > UINT16_MAX ?
-                                           UINT16_MAX : package_info.arm64_library_count);
-            item->x86_64_libs = (uint16_t)(package_info.x86_64_library_count > UINT16_MAX ?
-                                            UINT16_MAX : package_info.x86_64_library_count);
-            item->armv7_libs = (uint16_t)(package_info.armv7_library_count > UINT16_MAX ?
-                                           UINT16_MAX : package_info.armv7_library_count);
-            item->inspected_apks = (uint16_t)(package_info.inspected_apk_count > UINT16_MAX ?
-                                               UINT16_MAX : package_info.inspected_apk_count);
-            item->skipped_apks = (uint16_t)(package_info.skipped_apk_count > UINT16_MAX ?
-                                             UINT16_MAX : package_info.skipped_apk_count);
-            item->asset_files = (uint16_t)(package_info.asset_file_count > UINT16_MAX ?
-                                            UINT16_MAX : package_info.asset_file_count);
-            item->packed_asset_files = (uint16_t)(package_info.packed_asset_count > UINT16_MAX ?
-                                                   UINT16_MAX : package_info.packed_asset_count);
-            item->native_library_bytes = package_info.native_library_bytes;
-            item->asset_bytes = package_info.asset_bytes;
-            item->has_manifest = package_info.has_manifest;
-            item->has_dex = package_info.has_dex;
-            item->manifest_parsed = package_info.manifest_parsed;
-            if (package_info.manifest_parsed)
-                item->manifest = package_info.manifest;
+        ApexPackageStatus package_status =
+            apex_package_inspect_path(item->path, &package_info);
+
+        /* Never publish a filename-only entry: the archive must pass the
+         * package inspector and contain a usable base APK/manifest. */
+        if (package_status != APEX_PACKAGE_OK) {
+            scan_log("PACKAGE_REJECT_INSPECT path=%s status=%d reason=%s",
+                     item->path, (int)package_status,
+                     apex_package_status_string(package_status));
+            return;
+        }
+        if (!package_info.zip_valid) {
+            scan_log("PACKAGE_REJECT_INVALID_ZIP path=%s", item->path);
+            return;
+        }
+        if (!package_info.has_manifest) {
+            scan_log("PACKAGE_REJECT_NO_MANIFEST path=%s", item->path);
+            return;
+        }
+        if (item->is_xapk &&
+            (package_info.base_apk_count == 0u ||
+             package_info.inspected_apk_count == 0u)) {
+            scan_log("PACKAGE_REJECT_XAPK_NO_BASE path=%s nested=%u inspected=%u",
+                     item->path, (unsigned)package_info.nested_apk_count,
+                     (unsigned)package_info.inspected_apk_count);
+            return;
+        }
+
+        item->zip_valid = package_info.zip_valid;
+        item->zip_entries = (uint16_t)(package_info.container_entries > UINT16_MAX ?
+                                        UINT16_MAX : package_info.container_entries);
+        item->nested_apks = (uint16_t)(package_info.nested_apk_count > UINT16_MAX ?
+                                        UINT16_MAX : package_info.nested_apk_count);
+        item->arm64_libs = (uint16_t)(package_info.arm64_library_count > UINT16_MAX ?
+                                       UINT16_MAX : package_info.arm64_library_count);
+        item->x86_64_libs = (uint16_t)(package_info.x86_64_library_count > UINT16_MAX ?
+                                        UINT16_MAX : package_info.x86_64_library_count);
+        item->armv7_libs = (uint16_t)(package_info.armv7_library_count > UINT16_MAX ?
+                                       UINT16_MAX : package_info.armv7_library_count);
+        item->inspected_apks = (uint16_t)(package_info.inspected_apk_count > UINT16_MAX ?
+                                           UINT16_MAX : package_info.inspected_apk_count);
+        item->skipped_apks = (uint16_t)(package_info.skipped_apk_count > UINT16_MAX ?
+                                         UINT16_MAX : package_info.skipped_apk_count);
+        item->asset_files = (uint16_t)(package_info.asset_file_count > UINT16_MAX ?
+                                        UINT16_MAX : package_info.asset_file_count);
+        item->packed_asset_files = (uint16_t)(package_info.packed_asset_count > UINT16_MAX ?
+                                               UINT16_MAX : package_info.packed_asset_count);
+        item->native_library_bytes = package_info.native_library_bytes;
+        item->asset_bytes = package_info.asset_bytes;
+        item->has_manifest = package_info.has_manifest;
+        item->has_dex = package_info.has_dex;
+        item->manifest_parsed = package_info.manifest_parsed;
+        if (package_info.manifest_parsed) {
+            item->manifest = package_info.manifest;
+        } else {
+            /* Keep a structurally valid APK visible, but do not claim that
+             * its Android runtime can be configured from an unreadable manifest. */
+            scan_log("PACKAGE_MANIFEST_UNPARSED path=%s manifest_status=%d",
+                     item->path, (int)package_info.manifest_status);
         }
     }
     app->package_count++;
+    scan_log("PACKAGE_ACCEPTED path=%s size=%llu manifest_parsed=%u dex=%u",
+             item->path, (unsigned long long)item->size,
+             (unsigned)item->manifest_parsed, (unsigned)item->has_dex);
 }
+
+static void load_control_assignments(AppState *app);
 
 static void refresh_selected_runtime(AppState *app) {
     const PackageInfo *item;
 
     if (app == NULL) return;
+    load_control_assignments(app);
     apex_android_runtime_reset(&app->selected_runtime);
     apex_android_boot_reset(&app->boot_session);
     app->boot_attempted = 0u;
@@ -567,26 +641,73 @@ static void refresh_selected_runtime(AppState *app) {
 static void scan_directory(AppState *app, const char *path, unsigned depth) {
     DIR *dir;
     struct dirent *entry;
+    unsigned entries_seen = 0;
+    int read_errno = 0;
     if (!app || !path || depth > 3u || app->package_count >= MAX_PACKAGES)
         return;
+    errno = 0;
     dir = opendir(path);
-    if (!dir) return;
-    while ((entry = readdir(dir)) != NULL) {
+    if (!dir) {
+        int error_code = errno ? errno : EIO;
+        scan_log("OPENDIR_FAIL path=%s errno=%d", path, error_code);
+        if (strcmp(path, "/data/apks") == 0) app->scan_primary_errno = error_code;
+        return;
+    }
+    scan_log("OPENDIR_OK path=%s depth=%u", path, depth);
+    for (;;) {
+        errno = 0;
+        entry = readdir(dir);
+        if (!entry) {
+            read_errno = errno;
+            break;
+        }
+        entries_seen++;
+        if (entry->d_name[0] == '.') continue;
         char child[MAX_PATH_LEN];
         struct stat st;
-        int written;
-        if (entry->d_name[0] == '.') continue;
-        written = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
-        if (written < 0 || (size_t)written >= sizeof(child)) continue;
-        /* lstat prevents a user-controlled symlink from escaping the import root. */
-        if (lstat(child, &st) != 0) continue;
-        if (S_ISREG(st.st_mode)) {
-            add_package(app, path, entry->d_name);
-        } else if (S_ISDIR(st.st_mode) && depth < 3u) {
-            scan_directory(app, child, depth + 1u);
+        int written = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+        if (written < 0 || (size_t)written >= sizeof(child)) {
+            scan_log("PATH_TOO_LONG parent=%s name=%s", path, entry->d_name);
+            continue;
         }
-        if (app->package_count >= MAX_PACKAGES) break;
+        if (has_suffix_ci(entry->d_name, ".apk") || has_suffix_ci(entry->d_name, ".xapk")) {
+            int before = app->package_count;
+            app->scan_candidate_count++;
+            scan_log("CANDIDATE path=%s", child);
+            add_package(app, path, entry->d_name);
+            if (app->package_count == before) {
+                app->scan_invalid_count++;
+                scan_log("REJECTED path=%s (not indexed; inspect add_package checks)", child);
+            } else {
+                const PackageInfo *item = &app->packages[app->package_count - 1];
+                scan_log("INDEXED path=%s size=%llu zip_valid=%u manifest=%u dex=%u",
+                         item->path, (unsigned long long)item->size,
+                         (unsigned)item->zip_valid, (unsigned)item->has_manifest,
+                         (unsigned)item->has_dex);
+            }
+        } else {
+            /* Probe directories with opendir rather than struct stat. This
+             * avoids the same PS4 libc stat-layout issue for traversal. */
+            DIR *subdir = opendir(child);
+            if (subdir) {
+                closedir(subdir);
+                if (depth < 3u) {
+                    scan_log("SUBDIR path=%s", child);
+                    scan_directory(app, child, depth + 1u);
+                } else {
+                    scan_log("SKIP_DEPTH path=%s depth=%u", child, depth);
+                }
+            }
+        }
+        if (app->package_count >= MAX_PACKAGES) {
+            scan_log("PACKAGE_LIMIT reached=%d", MAX_PACKAGES);
+            break;
+        }
     }
+    if (read_errno != 0)
+        scan_log("READDIR_FAIL path=%s errno=%d", path, read_errno);
+    scan_log("DIRECTORY_DONE path=%s entries=%u candidates_total=%d indexed_total=%d",
+             path, entries_seen, app->scan_candidate_count, app->package_count);
     closedir(dir);
 }
 
@@ -599,12 +720,27 @@ static void scan_packages(AppState *app) {
                  app->packages[previous_selection].path);
 
     /* /data/apks is the user-facing drop folder on the PS4. */
+    (void)mkdir("/data/apex", 0777);
     (void)mkdir("/data/apks", 0777);
     (void)mkdir("/data/TransLayer", 0777);
     (void)mkdir("/data/TransLayer/APKs", 0777);
     (void)mkdir("/data/TransLayer/imports", 0777);
 
+    if (g_scan_log) { fclose(g_scan_log); g_scan_log = NULL; }
+    g_scan_log = fopen("/data/apex/scan.log", "w");
+    if (g_scan_log) {
+        struct timeval scan_now;
+        if (gettimeofday(&scan_now, NULL) == 0)
+            scan_log("SCAN_START time=%lld.%06ld root=/data/apks",
+                     (long long)scan_now.tv_sec, (long)scan_now.tv_usec);
+        else
+            scan_log("SCAN_START root=/data/apks");
+    }
+
     app->package_count = 0;
+    app->scan_primary_errno = 0;
+    app->scan_candidate_count = 0;
+    app->scan_invalid_count = 0;
     app->selected_package = 0;
     app->scroll = 0;
     scan_directory(app, "/data/apks", 0u);
@@ -613,6 +749,9 @@ static void scan_packages(AppState *app) {
     scan_directory(app, "/data/TransLayer/imports", 0u);
     scan_directory(app, "/mnt/usb0", 0u);
     scan_directory(app, "/mnt/usb1", 0u);
+    scan_log("SCAN_SUMMARY primary_errno=%d candidates=%d invalid=%d indexed=%d",
+             app->scan_primary_errno, app->scan_candidate_count,
+             app->scan_invalid_count, app->package_count);
 
     /* Keep the current selection stable while the background scan refreshes. */
     if (previous_path[0] != '\0') {
@@ -625,9 +764,20 @@ static void scan_packages(AppState *app) {
     }
     refresh_selected_runtime(app);
     app->scan_complete = 1;
-    app->last_scan_ok = 1;
-    snprintf(app->scan_message, sizeof(app->scan_message),
-             "%d APK / XAPK FILES INDEXED", app->package_count);
+    app->last_scan_ok = (app->scan_primary_errno == 0);
+    if (app->scan_primary_errno != 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "CANNOT READ /DATA/APKS (ERR %d)", app->scan_primary_errno);
+    } else if (app->scan_candidate_count == 0) {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "NO APK / XAPK FOUND IN /DATA/APKS");
+    } else {
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "%d INDEXED / %d INVALID APK FILES",
+                 app->package_count, app->scan_invalid_count);
+    }
+    scan_log("SCAN_END message=%s", app->scan_message);
+    if (g_scan_log) { fclose(g_scan_log); g_scan_log = NULL; }
 }
 
 static uint64_t format_size_mb(uint64_t bytes) { return bytes / (1024u * 1024u); }
@@ -664,7 +814,7 @@ static void draw_sidebar(const AppState *app) {
         if (app->page == i) fill_rect(270, y + 3, 8, 8, C_ACCENT);
     }
 
-    fill_rect(58, 880, 242, 1, C_BORDER);
+    fill_rect(58, 880, 242, 2, C_BORDER);
     draw_text("TARGET", 64, 906, 2, C_MUTED);
     draw_text("PLAYSTATION 4", 64, 932, 2, C_WHITE);
     draw_text("ORBIS / X86-64", 64, 966, 2, C_ACCENT);
@@ -672,11 +822,11 @@ static void draw_sidebar(const AppState *app) {
 
 static void draw_footer(void) {
     fill_rect(36, 1040, 1848, 2, C_BORDER);
-    draw_text("D-PAD LEFT / RIGHT  PAGE", 52, 1054, 2, C_MUTED);
-    draw_text("X  SELECT", 420, 1054, 2, C_ACCENT);
+    draw_text("D-PAD  MOVE IN TAB", 52, 1054, 2, C_MUTED);
+    draw_text("X  OPEN / BOOT", 420, 1054, 2, C_ACCENT);
     draw_text("O  BACK", 610, 1054, 2, C_MUTED);
     draw_text("TRIANGLE  RESCAN", 780, 1054, 2, C_MUTED);
-    draw_text("L1 / R1  SWITCH PAGE", 1080, 1054, 2, C_MUTED);
+    draw_text("L1 / R1  CHANGE TAB", 1080, 1054, 2, C_MUTED);
     draw_text("L3  FPS COUNTER", 1450, 1054, 2, C_ACCENT);
 }
 
@@ -701,31 +851,41 @@ static void draw_overview(const AppState *app, int controller_connected) {
     draw_text("CONTROLLER", 892, 558, 2, C_MUTED);
     draw_text(controller_connected ? "CONNECTED" : "WAITING", 892, 594, 3,
               controller_connected ? C_GREEN : C_YELLOW);
-    draw_text("DUALSHOCK 4", 892, 638, 1, C_MUTED);
+    draw_text("DUALSHOCK 4", 892, 638, 2, C_MUTED);
 
     draw_card(1344, 526, 512, 142, C_PANEL, C_YELLOW);
     draw_text("STORAGE", 1376, 558, 2, C_MUTED);
     draw_text("/DATA/APKS", 1376, 598, 3, C_ACCENT);
-    draw_text("AUTO SCAN ON", 1376, 640, 1, C_GREEN);
+    draw_text("AUTO SCAN ON", 1376, 640, 2, C_GREEN);
 
-    draw_text("RECENTLY ADDED", 378, 716, 2, C_WHITE);
+    draw_text("YOUR APK LIBRARY", 378, 716, 2, C_WHITE);
     if (app->package_count == 0) {
         draw_card(376, 758, 1480, 202, C_PANEL, C_BORDER);
         draw_text("YOUR LIBRARY IS EMPTY", 420, 806, 3, C_WHITE);
-        draw_text("NO GAME ART IS SHOWN UNTIL YOU ADD AN APK.", 420, 866, 2, C_MUTED);
-        draw_text("PRESS R1 TO OPEN THE LIBRARY AFTER COPYING A FILE.", 420, 912, 1, C_ACCENT);
+        draw_text("COPY AN APK OR XAPK INTO /DATA/APKS.", 420, 866, 2, C_MUTED);
+        draw_text("APEX RESCANS AUTOMATICALLY - TRIANGLE ALSO RESCANS.", 420, 912, 2, C_ACCENT);
     } else {
-        for (int i = 0; i < app->package_count && i < 3; ++i) {
-            int x = 376 + i * 496;
+        /* Show up to six discovered packages directly on Home. The full,
+           scrollable collection remains available in My Games. */
+        int visible_count = app->package_count < 6 ? app->package_count : 6;
+        for (int i = 0; i < visible_count; ++i) {
+            int col = i % 3;
+            int row = i / 3;
+            int x = 376 + col * 496;
+            int y = 752 + row * 104;
             const PackageInfo *item = &app->packages[i];
             (void)ensure_package_icon(item, i);
-            draw_card(x, 758, 472, 202, C_PANEL, i == 0 ? C_ACCENT : C_PURPLE);
-            draw_package_icon(i, x + 24, 798, 104);
-            draw_text_limited(item->name, x + 154, 812, 2, C_WHITE, 34);
+            draw_card(x, y, 472, 94, C_PANEL,
+                      i == app->selected_package ? C_ACCENT : C_PURPLE);
+            draw_package_icon(i, x + 14, y + 15, 64);
+            draw_text_limited(item->name, x + 94, y + 22, 2,
+                              i == app->selected_package ? C_WHITE : C_MUTED, 26);
             draw_text(item->is_xapk ? "XAPK PACKAGE" : "APK PACKAGE",
-                      x + 154, 864, 1, C_MUTED);
-            draw_text("OPEN LIBRARY FOR DETAILS", x + 154, 912, 1, C_ACCENT);
+                      x + 94, y + 58, 1, item->is_xapk ? C_PURPLE : C_ACCENT);
         }
+        if (app->package_count > 6)
+            draw_text("OPEN MY GAMES TO VIEW ALL PACKAGES",
+                      1370, 966, 2, C_MUTED);
     }
 }
 
@@ -746,9 +906,9 @@ static void draw_library(const AppState *app) {
         draw_text("DESTINATION: /DATA/APKS", 420, 644, 2, C_WHITE);
         draw_card(1340, 386, 516, 560, C_PANEL, C_PURPLE);
         draw_text("YOUR GAME ART", 1374, 430, 2, C_WHITE);
-        draw_text("NO PLACEHOLDER GAME IMAGES.", 1374, 504, 1, C_MUTED);
-        draw_text("AN APP ICON APPEARS WHEN", 1374, 556, 1, C_MUTED);
-        draw_text("A SUPPORTED APK ICON IS FOUND.", 1374, 588, 1, C_MUTED);
+        draw_text("NO PLACEHOLDER GAME IMAGES.", 1374, 504, 2, C_MUTED);
+        draw_text("AN APP ICON APPEARS WHEN", 1374, 556, 2, C_MUTED);
+        draw_text("A SUPPORTED APK ICON IS FOUND.", 1374, 588, 2, C_MUTED);
         return;
     }
 
@@ -773,7 +933,7 @@ static void draw_library(const AppState *app) {
         char size_text[32];
         snprintf(size_text, sizeof(size_text), "%llu MB",
                  (unsigned long long)format_size_mb(item->size));
-        draw_text(size_text, x + 134, y + 116, 1, C_MUTED);
+        draw_text(size_text, x + 134, y + 116, 2, C_MUTED);
     }
 
     draw_card(1310, 386, 546, 528, C_PANEL, C_PURPLE);
@@ -784,26 +944,32 @@ static void draw_library(const AppState *app) {
         draw_package_icon(app->selected_package, 1342, 472, 124);
         draw_text_limited(item->name, 1492, 490, 2, C_WHITE, 42);
         draw_text(item->is_xapk ? "ANDROID XAPK" : "ANDROID APK",
-                  1492, 542, 1, C_ACCENT);
-        draw_text("PACKAGE CHECK", 1342, 634, 1, C_MUTED);
+                  1492, 542, 2, C_ACCENT);
+        draw_text("PACKAGE CHECK", 1342, 634, 2, C_MUTED);
         draw_text(item->zip_valid ? "VALID ZIP" : "UNKNOWN",
                   1592, 634, 1, item->zip_valid ? C_GREEN : C_YELLOW);
-        draw_text("MANIFEST", 1342, 684, 1, C_MUTED);
+        draw_text("MANIFEST", 1342, 684, 2, C_MUTED);
         draw_text(item->has_manifest ? "FOUND" : "MISSING",
                   1592, 684, 1, item->has_manifest ? C_GREEN : C_YELLOW);
-        draw_text("DEX CODE", 1342, 734, 1, C_MUTED);
+        draw_text("DEX CODE", 1342, 734, 2, C_MUTED);
         draw_text(item->has_dex ? "FOUND" : "MISSING",
                   1592, 734, 1, item->has_dex ? C_GREEN : C_YELLOW);
-        draw_text("RUNTIME", 1342, 784, 1, C_MUTED);
+        draw_text("RUNTIME", 1342, 784, 2, C_MUTED);
         draw_text(app->runtime_configured ? "PREPARED" : "NOT READY",
                   1592, 784, 1, app->runtime_configured ? C_GREEN : C_YELLOW);
-        draw_text("X  ANALYZE PACKAGE", 1342, 856, 1, C_ACCENT);
+        draw_text("X  BOOT SELECTED GAME", 1342, 856, 2, C_ACCENT);
     } else {
         draw_text("SELECT A GAME", 1342, 490, 2, C_MUTED);
     }
 
     draw_card(1310, 932, 546, 46, C_PANEL2, C_ACCENT);
-    draw_text("UP / DOWN  SELECT     X  DETAILS", 1330, 950, 1, C_WHITE);
+    if (app->boot_attempted) {
+        draw_text_limited(apex_android_boot_status_string(app->boot_session.status),
+                          1330, 950, 1,
+                          app->boot_session.status < 0 ? C_RED : C_YELLOW, 65);
+    } else {
+        draw_text("D-PAD MOVE   X BOOT GAME", 1330, 950, 2, C_WHITE);
+    }
 }
 
 static void draw_analyzer(const AppState *app) {
@@ -853,25 +1019,25 @@ static void draw_analyzer(const AppState *app) {
     draw_card(376, 842, 1480, 138, C_PANEL, C_YELLOW);
     draw_text("APK BOOT PREFLIGHT", 410, 878, 2, C_WHITE);
     draw_text("SQUARE: CHECK / PREPARE", 920, 878, 2, C_ACCENT);
-    draw_text("MANIFEST", 410, 926, 1, C_MUTED);
+    draw_text("MANIFEST", 410, 926, 2, C_MUTED);
     draw_text(item->manifest_parsed ? "VALID" : "NOT READY", 570, 926, 1,
               item->manifest_parsed ? C_GREEN : C_YELLOW);
-    draw_text("DEX", 760, 926, 1, C_MUTED);
+    draw_text("DEX", 760, 926, 2, C_MUTED);
     if (app->boot_attempted &&
         !app->boot_session.package.is_xapk &&
         app->boot_session.dex.status == APEX_ANDROID_DEX_OK) {
         snprintf(value, sizeof(value), "%u/%u",
                  (unsigned)app->boot_session.dex.validated_file_count,
                  (unsigned)app->boot_session.dex.dex_file_count);
-        draw_text(value, 840, 926, 1, C_GREEN);
+        draw_text(value, 840, 926, 2, C_GREEN);
     } else {
         draw_text(item->has_dex ? "PRESENT" : "MISSING", 840, 926, 1,
                   item->has_dex ? C_GREEN : C_YELLOW);
     }
-    draw_text("ARM64 SO", 1030, 926, 1, C_MUTED);
+    draw_text("ARM64 SO", 1030, 926, 2, C_MUTED);
     snprintf(value, sizeof(value), "%u", (unsigned)item->arm64_libs);
-    draw_text(value, 1180, 926, 1, C_WHITE);
-    draw_text("BOOT STATE", 1320, 926, 1, C_MUTED);
+    draw_text(value, 1180, 926, 2, C_WHITE);
+    draw_text("BOOT STATE", 1320, 926, 2, C_MUTED);
     draw_text(app->boot_attempted ?
               apex_android_boot_state_string(app->boot_session.state) :
               "NOT RUN", 1510, 926, 1,
@@ -882,7 +1048,7 @@ static void draw_analyzer(const AppState *app) {
                           app->boot_session.status < 0 ? C_RED : C_YELLOW, 150);
     } else {
         draw_text("BOOT WILL STOP SAFELY WHEN AN EXECUTION COMPONENT IS MISSING.",
-                  410, 960, 1, C_MUTED);
+                  410, 960, 2, C_MUTED);
     }
 }
 
@@ -895,12 +1061,10 @@ static const char *CONTROL_BUTTONS[15] = {
     "L3", "R3", "DPAD UP", "DPAD DOWN", "DPAD LEFT", "DPAD RIGHT", "OPTIONS"
 };
 
-static void save_control_assignments(AppState *app) {
-    char path[MAX_PATH_LEN];
-    FILE *f;
-    if (!app) return;
-    (void)mkdir("/data/apex", 0777);
-    if (app->selected_package >= 0 && app->selected_package < app->package_count) {
+static void control_profile_path(const AppState *app, char *path, size_t capacity) {
+    if (!path || capacity == 0) return;
+    if (app && app->selected_package >= 0 &&
+        app->selected_package < app->package_count) {
         char safe_name[96];
         size_t n = 0;
         const char *src = app->packages[app->selected_package].name;
@@ -909,22 +1073,68 @@ static void save_control_assignments(AppState *app) {
             if (ch == '.') break;
             safe_name[n++] = (isalnum((unsigned char)ch) || ch == '_' || ch == '-') ? ch : '_';
         }
-        safe_name[n] = '\\0';
-        snprintf(path, sizeof(path), "/data/apex/controls_%s.cfg", safe_name[0] ? safe_name : "default");
+        safe_name[n] = '\0';
+        snprintf(path, capacity, "/data/apex/controls_%s.cfg",
+                 safe_name[0] ? safe_name : "default");
     } else {
-        snprintf(path, sizeof(path), "/data/apex/controls_default.cfg");
+        snprintf(path, capacity, "/data/apex/controls_default.cfg");
     }
-    f = fopen(path, "w");
+}
+
+static void load_control_assignments(AppState *app) {
+    char path[MAX_PATH_LEN];
+    char line[64];
+    FILE *f;
+    static const uint8_t defaults[12] = {0,3,2,6,8,1,2,3,4,9,14,10};
+    if (!app) return;
+    memcpy(app->custom_button_map, defaults, sizeof(defaults));
+    app->controls_saved = 0;
+    control_profile_path(app, path, sizeof(path));
+    f = fopen(path, "r");
     if (!f) return;
-    fprintf(f, "APEX_CONTROLS_V1\\n");
-    for (int i = 0; i < 12; ++i)
-        fprintf(f, "%d=%u\\n", i, (unsigned)app->custom_button_map[i]);
+    if (!fgets(line, sizeof(line), f) ||
+        strcmp(line, "APEX_CONTROLS_V1\n") != 0) {
+        fclose(f);
+        return;
+    }
+    for (int i = 0; i < 12 && fgets(line, sizeof(line), f); ++i) {
+        int action = -1;
+        unsigned button = 0;
+        if (sscanf(line, "%d=%u", &action, &button) == 2 &&
+            action >= 0 && action < 12 && button < 15)
+            app->custom_button_map[action] = (uint8_t)button;
+    }
     fclose(f);
+    app->controls_saved = 1;
+}
+
+static void save_control_assignments(AppState *app) {
+    char path[MAX_PATH_LEN];
+    FILE *f;
+    if (!app) return;
+    (void)mkdir("/data/apex", 0777);
+    control_profile_path(app, path, sizeof(path));
+    f = fopen(path, "w");
+    if (!f) {
+        app->controls_saved = 0;
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "CANNOT SAVE CONTROL PROFILE");
+        return;
+    }
+    fprintf(f, "APEX_CONTROLS_V1\n");
+    for (int i = 0; i < 12; ++i)
+        fprintf(f, "%d=%u\n", i, (unsigned)app->custom_button_map[i]);
+    if (fclose(f) != 0) {
+        app->controls_saved = 0;
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "CONTROL PROFILE WRITE FAILED");
+        return;
+    }
     app->controls_saved = 1;
 }
 static void draw_settings(const AppState *app, int controller_connected) {
     draw_text("SETTINGS", 376, 132, 3, C_WHITE);
-    draw_text("DUALSHOCK 4 CONFIGURATION", 378, 178, 1, C_MUTED);
+    draw_text("DUALSHOCK 4 CONFIGURATION", 378, 178, 2, C_MUTED);
     const char *tabs[3] = {"BUTTON MAPPING", "STICKS", "PROFILES"};
     for (int i = 0; i < 3; ++i) {
         int x = 376 + i * 300;
@@ -934,8 +1144,8 @@ static void draw_settings(const AppState *app, int controller_connected) {
     draw_card(376, 286, 790, 650, C_PANEL, C_PURPLE);
     draw_card(1190, 286, 666, 650, C_PANEL, C_ACCENT);
     if (app->settings_tab == 0) {
-        draw_text("ACTION", 410, 318, 1, C_MUTED);
-        draw_text("ASSIGNED DS4 BUTTON", 790, 318, 1, C_MUTED);
+        draw_text("ACTION", 410, 318, 2, C_MUTED);
+        draw_text("ASSIGNED DS4 BUTTON", 790, 318, 2, C_MUTED);
         for (int i = 0; i < 12; ++i) {
             int y = 354 + i * 43;
             Color row = i == app->settings_selected_action ? C_PANEL2 : C_PANEL;
@@ -945,43 +1155,43 @@ static void draw_settings(const AppState *app, int controller_connected) {
             unsigned b = app->custom_button_map[i] < 15 ? app->custom_button_map[i] : 0;
             draw_text(CONTROL_BUTTONS[b], 820, y, 1, i == app->settings_selected_action ? C_ACCENT : C_WHITE);
         }
-        draw_text("UP / DOWN: CHOOSE ACTION", 1224, 330, 1, C_MUTED);
-        draw_text("LEFT / RIGHT: CHOOSE BUTTON", 1224, 370, 1, C_MUTED);
-        draw_text("PRESS X: ASSIGN SELECTED BUTTON", 1224, 410, 1, C_ACCENT);
-        draw_text("NEW CHOICE:", 1224, 446, 1, C_MUTED);
-        draw_text(CONTROL_BUTTONS[app->settings_selected_button], 1380, 446, 1, C_ACCENT);
+        draw_text("UP / DOWN: CHOOSE ACTION", 1224, 330, 2, C_MUTED);
+        draw_text("LEFT / RIGHT: CHOOSE BUTTON", 1224, 370, 2, C_MUTED);
+        draw_text("PRESS X: ASSIGN SELECTED BUTTON", 1224, 410, 2, C_ACCENT);
+        draw_text("NEW CHOICE:", 1224, 446, 2, C_MUTED);
+        draw_text(CONTROL_BUTTONS[app->settings_selected_button], 1380, 446, 2, C_ACCENT);
         draw_text("DUALSHOCK 4", 1370, 478, 2, C_WHITE);
         /* Simple controller silhouette with individually labelled face buttons. */
         fill_rect(1300, 550, 440, 190, C_PANEL2);
         fill_rect(1270, 590, 150, 150, C_PANEL2);
         fill_rect(1620, 590, 150, 150, C_PANEL2);
-        draw_text("L1", 1320, 526, 1, C_ACCENT);
-        draw_text("R1", 1660, 526, 1, C_ACCENT);
-        draw_text("SQUARE", 1450, 580, 1, C_MUTED);
-        draw_text("TRIANGLE", 1450, 610, 1, C_MUTED);
-        draw_text("CIRCLE", 1450, 640, 1, C_MUTED);
-        draw_text("X", 1450, 670, 1, C_ACCENT);
-        draw_text("DPAD", 1320, 780, 1, C_WHITE);
-        draw_text("L3 / R3", 1510, 780, 1, C_WHITE);
+        draw_text("L1", 1320, 526, 2, C_ACCENT);
+        draw_text("R1", 1660, 526, 2, C_ACCENT);
+        draw_text("SQUARE", 1450, 580, 2, C_MUTED);
+        draw_text("TRIANGLE", 1450, 610, 2, C_MUTED);
+        draw_text("CIRCLE", 1450, 640, 2, C_MUTED);
+        draw_text("X", 1450, 670, 2, C_ACCENT);
+        draw_text("DPAD", 1320, 780, 2, C_WHITE);
+        draw_text("L3 / R3", 1510, 780, 2, C_WHITE);
         draw_text(controller_connected ? "CONTROLLER CONNECTED" : "CONTROLLER DISCONNECTED",
                   1224, 840, 1, controller_connected ? C_GREEN : C_YELLOW);
         draw_text(app->controls_saved ? "PROFILE SAVED FOR SELECTED GAME" : "UNSAVED CHANGES",
                   1224, 876, 1, app->controls_saved ? C_GREEN : C_YELLOW);
-        draw_text("SAVE: PRESS OPTIONS", 1224, 910, 1, C_ACCENT);
+        draw_text("SAVE: PRESS OPTIONS", 1224, 910, 2, C_ACCENT);
     } else if (app->settings_tab == 1) {
         draw_text("STICK SETTINGS", 410, 330, 2, C_WHITE);
-        draw_text("LEFT STICK: MOVEMENT", 410, 410, 1, C_ACCENT);
-        draw_text("RIGHT STICK: CAMERA / LOOK", 410, 460, 1, C_ACCENT);
-        draw_text("DEADZONE AND SENSITIVITY CONTROLS", 410, 540, 1, C_MUTED);
-        draw_text("COMING WITH INPUT CALIBRATION", 410, 590, 1, C_YELLOW);
+        draw_text("LEFT STICK: MOVEMENT", 410, 410, 2, C_ACCENT);
+        draw_text("RIGHT STICK: CAMERA / LOOK", 410, 460, 2, C_ACCENT);
+        draw_text("DEADZONE AND SENSITIVITY CONTROLS", 410, 540, 2, C_MUTED);
+        draw_text("COMING WITH INPUT CALIBRATION", 410, 590, 2, C_YELLOW);
     } else {
         draw_text("PER-GAME CONTROL PROFILES", 410, 330, 2, C_WHITE);
-        draw_text("SELECT A GAME IN THE LIBRARY FIRST.", 410, 410, 1, C_ACCENT);
-        draw_text("SAVE CREATES A SEPARATE PROFILE FILE.", 410, 460, 1, C_MUTED);
-        draw_text("/DATA/APEX/CONTROLS_GAME.CFG", 410, 520, 1, C_MUTED);
+        draw_text("SELECT A GAME IN THE LIBRARY FIRST.", 410, 410, 2, C_ACCENT);
+        draw_text("SAVE CREATES A SEPARATE PROFILE FILE.", 410, 460, 2, C_MUTED);
+        draw_text("/DATA/APEX/CONTROLS_GAME.CFG", 410, 520, 2, C_MUTED);
     }
-    draw_text("L1 / R1: SETTINGS TABS", 410, 972, 1, C_MUTED);
-    draw_text("X: SELECT     OPTIONS: SAVE     CIRCLE: BACK", 1040, 972, 1, C_ACCENT);
+    draw_text("L1 / R1: SETTINGS TABS", 410, 972, 2, C_MUTED);
+    draw_text("X: SELECT     OPTIONS: SAVE     CIRCLE: BACK", 1040, 972, 2, C_ACCENT);
 }
 static void run_jit_self_test(AppState *app) {
     A64Block block;
@@ -1045,18 +1255,18 @@ static void draw_cpu_lab(const AppState *app) {
     draw_text("AND / ORR / EOR  LSL / LSR", 410, 646, 2, C_ACCENT);
     draw_text("LDR / STR  BOUNDS CHECKED", 410, 694, 2, C_ACCENT);
     draw_text("B  BL  RET", 410, 742, 2, C_ACCENT);
-    draw_text("UNKNOWN IR OPS ARE REJECTED", 410, 798, 1, C_MUTED);
+    draw_text("UNKNOWN IR OPS ARE REJECTED", 410, 798, 2, C_MUTED);
 
     draw_card(1100, 454, 756, 390, C_PANEL, C_YELLOW);
     draw_text("NATIVE X86-64 JIT: IMPLEMENTED", 1134, 488, 2, C_GREEN);
-    draw_text("RW CODE BUFFER THEN RX SEAL (W^X)", 1134, 550, 1, C_WHITE);
-    draw_text("ELF64 ARM64 INSPECT + PT_LOAD STAGER: BUILT", 1134, 598, 1, C_GREEN);
-    draw_text("MULTI-MODULE ELF / RELOCATION: PARTIAL", 1134, 642, 1, C_YELLOW);
-    draw_text("GUEST BIONIC / JNI ABI: STILL INCOMPLETE", 1134, 686, 1, C_YELLOW);
-    draw_text("ANDROID VULKAN / OPENGL ES: NOT CONNECTED", 1134, 730, 1, C_YELLOW);
+    draw_text("RW CODE BUFFER THEN RX SEAL (W^X)", 1134, 550, 2, C_WHITE);
+    draw_text("ELF64 ARM64 INSPECT + PT_LOAD STAGER: BUILT", 1134, 598, 2, C_GREEN);
+    draw_text("MULTI-MODULE ELF / RELOCATION: PARTIAL", 1134, 642, 2, C_YELLOW);
+    draw_text("GUEST BIONIC / JNI ABI: STILL INCOMPLETE", 1134, 686, 2, C_YELLOW);
+    draw_text("ANDROID VULKAN / OPENGL ES: NOT CONNECTED", 1134, 730, 2, C_YELLOW);
     
     if (!app->jit_test_done) {
-        draw_text("PRESS X TO RUN NATIVE JIT SELF-TEST", 1134, 786, 1, C_ACCENT);
+        draw_text("PRESS X TO RUN NATIVE JIT SELF-TEST", 1134, 786, 2, C_ACCENT);
     } else if (app->jit_test_ok) {
         draw_text("NATIVE JIT SELF-TEST: PASSED", 1134, 786, 2, C_GREEN);
     } else {
@@ -1067,9 +1277,9 @@ static void draw_cpu_lab(const AppState *app) {
 
     draw_card(376, 874, 1480, 108, C_PANEL, C_PURPLE);
     draw_text("ELF CORE ONLY STAGES SEGMENTS; IT DOES NOT RESOLVE BIONIC IMPORTS OR START AN ANDROID APP.",
-              410, 912, 1, C_WHITE);
+              410, 912, 2, C_WHITE);
     draw_text("PRESS X IN CPU LAB TO TEST EXECUTABLE MEMORY ON THIS CONSOLE.",
-              410, 950, 1, C_MUTED);
+              410, 950, 2, C_MUTED);
 }
 
 
@@ -1096,40 +1306,40 @@ static void draw_gpu_lab(const AppState *app) {
     draw_card(376, 248, 1480, 174, C_PANEL, C_GREEN);
     draw_text("OPEN GNM ORBIS BACKEND: PINNED AND LINKED", 414, 286, 2, C_GREEN);
     draw_text("PS4 GFX7 VERTEX + PIXEL SHADERS ARE LOADED", 414, 338, 2, C_WHITE);
-    draw_text("ANDROID VULKAN / OPENGL ES TRANSLATION IS STILL PENDING", 414, 374, 1, C_YELLOW);
+    draw_text("ANDROID VULKAN / OPENGL ES TRANSLATION IS STILL PENDING", 414, 374, 2, C_YELLOW);
 
     draw_card(376, 454, 700, 390, C_PANEL, C_ACCENT);
     draw_text("GPU COMMAND TEST SEQUENCE", 410, 488, 2, C_WHITE);
-    draw_text("1  CREATE TWO LINEAR GNM RENDER TARGETS", 410, 550, 1, C_ACCENT);
-    draw_text("2  LOAD VERTEX + PIXEL SHADER BINARIES", 410, 598, 1, C_ACCENT);
-    draw_text("3  ISSUE A THREE-VERTEX TRIANGLE DRAW", 410, 646, 1, C_ACCENT);
-    draw_text("4  WAIT FOR GPU EOP BEFORE VIDEOOUT FLIP", 410, 694, 1, C_ACCENT);
-    draw_text("DRAW TARGET: THE LIVE APEX FRAMEBUFFER", 410, 768, 1, C_MUTED);
+    draw_text("1  CREATE TWO LINEAR GNM RENDER TARGETS", 410, 550, 2, C_ACCENT);
+    draw_text("2  LOAD VERTEX + PIXEL SHADER BINARIES", 410, 598, 2, C_ACCENT);
+    draw_text("3  ISSUE A THREE-VERTEX TRIANGLE DRAW", 410, 646, 2, C_ACCENT);
+    draw_text("4  WAIT FOR GPU EOP BEFORE VIDEOOUT FLIP", 410, 694, 2, C_ACCENT);
+    draw_text("DRAW TARGET: THE LIVE APEX FRAMEBUFFER", 410, 768, 2, C_MUTED);
 
     draw_card(1100, 454, 756, 390, C_PANEL, C_PURPLE);
     draw_text("HARDWARE RESULT", 1134, 488, 2, C_WHITE);
     if (!app->gpu_test_done) {
         draw_text("NOT RUN", 1134, 550, 3, C_YELLOW);
-        draw_text("PRESS X TO START REAL GPU TRIANGLE", 1134, 640, 1, C_ACCENT);
+        draw_text("PRESS X TO START REAL GPU TRIANGLE", 1134, 640, 2, C_ACCENT);
     } else if (app->gpu_test_ok) {
         draw_text("GNM RENDERER READY", 1134, 550, 2, C_GREEN);
         char bytes_text[48];
         snprintf(bytes_text, sizeof(bytes_text), "LAST DRAW CMD: %u BYTES", app->gpu_command_bytes);
-        draw_text(bytes_text, 1134, 606, 1, C_WHITE);
-        draw_text("TRIANGLE IS DRAWN BELOW", 1134, 636, 1, C_ACCENT);
+        draw_text(bytes_text, 1134, 606, 2, C_WHITE);
+        draw_text("TRIANGLE IS DRAWN BELOW", 1134, 636, 2, C_ACCENT);
     } else {
         char status_text[48];
         snprintf(status_text, sizeof(status_text), "GPU TEST ERROR: %d", app->gpu_test_result);
         draw_text(status_text, 1134, 550, 2, C_RED);
         draw_text(apex_gnm_status_string((ApexGnmStatus)app->gpu_test_result),
-                  1134, 606, 1, C_MUTED);
+                  1134, 606, 2, C_MUTED);
     }
 
     draw_card(376, 874, 1480, 108, C_PANEL, C_YELLOW);
     draw_text("REAL GNM TRIANGLE OUTPUT IS COMPOSITED OVER THE LIVE SOFTWARE UI.",
-              410, 912, 1, C_WHITE);
+              410, 912, 2, C_WHITE);
     draw_text("ANDROID GUEST GRAPHICS API TRANSLATION IS A SEPARATE NEXT MILESTONE.",
-              410, 950, 1, C_MUTED);
+              410, 950, 2, C_MUTED);
 }
 
 static int configure_orbisweb_download_path(void) {
@@ -1208,41 +1418,84 @@ static void draw_browser(const AppState *app) {
     /* This is the APEX browser hub. The current WebKit engine runs as OrbisWeb. */
     draw_card(376, 246, 1480, 112, C_PANEL2, C_PURPLE);
     fill_rect(404, 278, 52, 48, C_PANEL);
-    draw_text("WEB", 414, 294, 1, C_ACCENT);
+    draw_text("WEB", 414, 294, 2, C_ACCENT);
     draw_text("ORBISWEB", 486, 278, 2, C_WHITE);
-    draw_text("PS4 WEBKIT BROWSER", 486, 318, 1, C_MUTED);
-    draw_text("PRESS X TO OPEN", 1580, 294, 1, C_ACCENT);
+    draw_text("PS4 WEBKIT BROWSER", 486, 318, 2, C_MUTED);
+    draw_text("PRESS X TO OPEN", 1580, 294, 2, C_ACCENT);
 
     draw_card(376, 390, 920, 420, C_PANEL, C_ACCENT);
     draw_text("QUICK START", 412, 428, 2, C_WHITE);
     draw_text("1  OPEN ORBISWEB WITH X", 412, 500, 2, C_ACCENT);
-    draw_text("2  VISIT A WEBSITE OR APK DOWNLOAD PAGE", 412, 558, 1, C_WHITE);
-    draw_text("3  DOWNLOAD THE APK FILE", 412, 610, 1, C_WHITE);
-    draw_text("4  RETURN TO APEX - IT WILL SCAN THE FILE", 412, 662, 1, C_WHITE);
-    draw_text("THE BROWSER APP IS SEPARATE IN THIS BUILD.", 412, 752, 1, C_MUTED);
+    draw_text("2  VISIT A WEBSITE OR APK DOWNLOAD PAGE", 412, 558, 2, C_WHITE);
+    draw_text("3  DOWNLOAD THE APK FILE", 412, 610, 2, C_WHITE);
+    draw_text("4  RETURN TO APEX - IT WILL SCAN THE FILE", 412, 662, 2, C_WHITE);
+    draw_text("THE BROWSER APP IS SEPARATE IN THIS BUILD.", 412, 752, 2, C_MUTED);
 
     draw_card(1320, 390, 536, 420, C_PANEL, C_PURPLE);
     draw_text("DOWNLOAD LOCATION", 1356, 428, 2, C_WHITE);
     draw_text("/DATA/APKS", 1356, 504, 3, C_ACCENT);
-    draw_text("APK / XAPK FILES", 1356, 562, 1, C_MUTED);
-    draw_text("APPEAR IN MY GAMES", 1356, 598, 1, C_MUTED);
-    draw_text("AFTER DOWNLOAD COMPLETES.", 1356, 634, 1, C_MUTED);
-    draw_text("NO EXTRA COPY STEP", 1356, 716, 1, C_GREEN);
+    draw_text("APK / XAPK FILES", 1356, 562, 2, C_MUTED);
+    draw_text("APPEAR IN MY GAMES", 1356, 598, 2, C_MUTED);
+    draw_text("AFTER DOWNLOAD COMPLETES.", 1356, 634, 2, C_MUTED);
+    draw_text("NO EXTRA COPY STEP", 1356, 716, 2, C_GREEN);
 
     draw_card(376, 842, 1480, 122, C_PANEL, C_YELLOW);
     if (app->browser_launch_attempted && app->browser_settings_result != 0) {
         draw_text("DOWNLOAD FOLDER SETUP FAILED", 412, 878, 2, C_RED);
-        draw_text("CHECK /DATA/WISP SETTINGS AND STORAGE PERMISSIONS", 412, 924, 1, C_MUTED);
+        draw_text("CHECK /DATA/WISP SETTINGS AND STORAGE PERMISSIONS", 412, 924, 2, C_MUTED);
     } else if (app->browser_launch_attempted && app->browser_launch_result < 0) {
         draw_text("ORBISWEB IS NOT INSTALLED OR DID NOT START", 412, 878, 2, C_YELLOW);
-        draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 412, 924, 1, C_MUTED);
+        draw_text("INSTALL ORBISWEB TITLE ID WISP00001 FIRST", 412, 924, 2, C_MUTED);
     } else if (app->browser_launch_attempted) {
         draw_text("BROWSER LAUNCH REQUEST SENT", 412, 878, 2, C_GREEN);
-        draw_text("DOWNLOADS ARE CONFIGURED FOR /DATA/APKS", 412, 924, 1, C_MUTED);
+        draw_text("DOWNLOADS ARE CONFIGURED FOR /DATA/APKS", 412, 924, 2, C_MUTED);
     } else {
         draw_text("BROWSER READY", 412, 878, 2, C_ACCENT);
-        draw_text("PRESS X TO OPEN ORBISWEB", 412, 924, 1, C_MUTED);
+        draw_text("PRESS X TO OPEN ORBISWEB", 412, 924, 2, C_MUTED);
     }
+}
+
+static void draw_boot_notice(const AppState *app) {
+    const char *title;
+    const char *detail;
+    Color accent = C_YELLOW;
+    if (!app || !app->boot_attempted) return;
+
+    if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_ART) {
+        title = "ANDROID GAME CANNOT START YET";
+        detail = "ART / DEX EXECUTION ENGINE IS NOT IMPLEMENTED.";
+    } else if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_SPLITS) {
+        title = "XAPK GAME CANNOT START YET";
+        detail = "XAPK SPLIT INSTALLER IS NOT IMPLEMENTED.";
+    } else if (app->boot_session.status == APEX_ANDROID_BOOT_OK) {
+        title = "BOOT CHECK COMPLETED";
+        detail = "PACKAGE PREPARATION FINISHED.";
+        accent = C_GREEN;
+    } else {
+        title = "BOOT CHECK FAILED";
+        detail = apex_android_boot_status_string(app->boot_session.status);
+        accent = C_RED;
+    }
+
+    /* Large, high-contrast report replaces the unreadable one-line footer error. */
+    fill_rect(350, 342, 1510, 390, C_BG);
+    fill_rect(350, 342, 1510, 5, accent);
+    fill_rect(350, 342, 5, 390, accent);
+    fill_rect(1855, 342, 5, 390, accent);
+    fill_rect(350, 727, 1510, 5, accent);
+    draw_text("APEX BOOT REPORT", 410, 390, 2, C_ACCENT);
+    draw_text(title, 410, 448, 4, C_WHITE);
+    draw_text_limited(detail, 410, 540, 2, accent, 92);
+    if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_ART) {
+        draw_text("APK PACKAGE AND DEX CHECKS PASSED.", 410, 600, 2, C_WHITE);
+        draw_text("THE ANDROID EXECUTION ENGINE IS THE MISSING PART.", 410, 638, 2, C_MUTED);
+    } else if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_SPLITS) {
+        draw_text("THE XAPK CONTAINER WAS RECOGNIZED.", 410, 600, 2, C_WHITE);
+        draw_text("BASE / CONFIG SPLIT INSTALLATION IS STILL MISSING.", 410, 638, 2, C_MUTED);
+    } else {
+        draw_text("CHECK THE BOOT REPORT FOR THE REASON ABOVE.", 410, 610, 2, C_MUTED);
+    }
+    draw_text("PRESS CIRCLE OR MOVE TO ANOTHER GAME TO CLOSE", 410, 680, 2, C_ACCENT);
 }
 
 static void render(const AppState *app, int controller_connected) {
@@ -1257,6 +1510,7 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 5) draw_gpu_lab(app);
     else draw_browser(app);
     draw_footer();
+    draw_boot_notice(app);
     if (app->fps_visible) {
         char fps_text[32];
         snprintf(fps_text, sizeof(fps_text), "FPS: %d", app->fps_value);
@@ -1287,6 +1541,10 @@ static void update_fps_counter(AppState *app) {
 static void change_page(AppState *app, int delta) {
     app->page = (app->page + delta + PAGE_COUNT) % PAGE_COUNT;
     if (app->page != 1 && app->page != 2) app->scroll = 0;
+    if (app->page == 0 && app->selected_package >= 6) {
+        app->selected_package = 0;
+        refresh_selected_runtime(app);
+    }
 }
 
 static int should_repeat_button(uint32_t pressed, uint32_t buttons,
@@ -1295,16 +1553,50 @@ static int should_repeat_button(uint32_t pressed, uint32_t buttons,
     return (buttons & mask) && interval > 0 && (frame_id % interval) == 0;
 }
 
-static void move_selection(AppState *app, int delta) {
-    if (app->package_count <= 0) return;
-    app->selected_package += delta;
-    if (app->selected_package < 0) app->selected_package = 0;
-    if (app->selected_package >= app->package_count)
-        app->selected_package = app->package_count - 1;
-    if (app->selected_package < app->scroll) app->scroll = app->selected_package;
-    if (app->selected_package >= app->scroll + MAX_VISIBLE)
-        app->scroll = app->selected_package - MAX_VISIBLE + 1;
+static void move_selection_grid(AppState *app, int dx, int dy,
+                                 int columns, int visible_limit) {
+    int count, current, row, column, max_row, next;
+    if (!app || app->package_count <= 0 || columns <= 0) return;
+    count = app->package_count;
+    if (visible_limit > 0 && count > visible_limit) count = visible_limit;
+    current = app->selected_package;
+    if (current < 0 || current >= count) current = 0;
+    row = current / columns;
+    column = current % columns;
+    max_row = (count - 1) / columns;
+    if (dx != 0) {
+        column += dx;
+        if (column < 0) column = 0;
+        if (column >= columns) column = columns - 1;
+    }
+    if (dy != 0) {
+        row += dy;
+        if (row < 0) row = 0;
+        if (row > max_row) row = max_row;
+    }
+    next = row * columns + column;
+    if (next >= count) next = count - 1;
+    if (next == app->selected_package) return;
+    app->selected_package = next;
+    if (visible_limit <= 0) {
+        /* Keep the two-column library viewport aligned to complete rows. */
+        if (app->selected_package < app->scroll)
+            app->scroll = app->selected_package & ~1;
+        else if (app->selected_package >= app->scroll + MAX_VISIBLE)
+            app->scroll = (app->selected_package & ~1) - 4;
+        if (app->scroll < 0) app->scroll = 0;
+        app->scroll &= ~1;
+    }
     refresh_selected_runtime(app);
+}
+
+static void boot_selected_package(AppState *app) {
+    if (!app || app->package_count <= 0 ||
+        app->selected_package < 0 ||
+        app->selected_package >= app->package_count) return;
+    (void)apex_android_boot_prepare(
+        &app->boot_session, app->packages[app->selected_package].path);
+    app->boot_attempted = 1u;
 }
 
 int main(void) {
@@ -1313,7 +1605,7 @@ int main(void) {
     boot_log("main-enter", 0);
     memset(&app, 0, sizeof(app));
     app.page = 0;
-    { const uint8_t defaults[12] = {0,3,2,6,8,1,2,3,4,9,14,10}; memcpy(app.custom_button_map, defaults, sizeof(defaults)); }
+    load_control_assignments(&app);
     snprintf(app.scan_message, sizeof(app.scan_message), "PRESS TRIANGLE TO INDEX APK / XAPK FILES");
 
     int user_id = -1;
@@ -1364,8 +1656,18 @@ int main(void) {
                 pad_handle = scePadOpen(user_id, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
         }
 
-        if (pad_handle >= 0 && scePadReadState(pad_handle, &pad) >= 0)
-            connected = (pad.connected != 0);
+        int pad_read_rc = -1;
+        if (pad_handle >= 0)
+            pad_read_rc = scePadReadState(pad_handle, &pad);
+
+        if (pad_handle >= 0 && pad_read_rc >= 0 && pad.connected != 0) {
+            connected = 1;
+        } else if (pad_handle >= 0) {
+            /* A disconnected or stale handle must not block later reconnects. */
+            scePadClose(pad_handle);
+            pad_handle = -1;
+            previous_buttons = 0;
+        }
 
         /* Re-index periodically so phone/FTP file transfers appear automatically. */
         if (frame_id > 1 && (frame_id % 180) == 0)
@@ -1394,41 +1696,47 @@ int main(void) {
                 }
             }
         } else {
-            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 16))
-                change_page(&app, -1);
-            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 16))
-                change_page(&app, 1);
+            /* Main workspace tabs are changed only with L1 / R1. */
             if (pressed & ORBIS_PAD_BUTTON_L1) change_page(&app, -1);
             if (pressed & ORBIS_PAD_BUTTON_R1) change_page(&app, 1);
         }
         if (pressed & ORBIS_PAD_BUTTON_L3) app.fps_visible = (uint8_t)!app.fps_visible;
-        if (app.page == 1 &&
-            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
-            move_selection(&app, -1);
-        if (app.page == 1 &&
-            should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
-            move_selection(&app, 1);
+        if (app.page == 0) {
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 8))
+                move_selection_grid(&app, -1, 0, 3, 6);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 8))
+                move_selection_grid(&app, 1, 0, 3, 6);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
+                move_selection_grid(&app, 0, -1, 3, 6);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
+                move_selection_grid(&app, 0, 1, 3, 6);
+        } else if (app.page == 1) {
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_LEFT, frame_id, 8))
+                move_selection_grid(&app, -1, 0, 2, 0);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_RIGHT, frame_id, 8))
+                move_selection_grid(&app, 1, 0, 2, 0);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_UP, frame_id, 8))
+                move_selection_grid(&app, 0, -1, 2, 0);
+            if (should_repeat_button(pressed, buttons, ORBIS_PAD_BUTTON_DOWN, frame_id, 8))
+                move_selection_grid(&app, 0, 1, 2, 0);
+        }
         if (pressed & ORBIS_PAD_BUTTON_OPTIONS) {
             if (app.page == 3) save_control_assignments(&app);
             else scan_packages(&app);
         }
         if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) && app.page != 3)
             scan_packages(&app);
-        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
-        if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2 &&
-            app.package_count > 0 &&
-            app.selected_package >= 0 &&
-            app.selected_package < app.package_count) {
-            const PackageInfo *selected = &app.packages[app.selected_package];
-            (void)apex_android_boot_prepare(&app.boot_session, selected->path);
-            app.boot_attempted = 1u;
-        }
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) { app.page = 0; app.boot_attempted = 0u; }
+        if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2)
+            boot_selected_package(&app);
 
         if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-            if (app.page == 0) app.page = 1;
-            else if (app.page == 1 && app.package_count > 0) app.page = 2;
-            else if (app.page == 2) app.page = 1;
-            else if (app.page == 4) run_jit_self_test(&app);
+            if (app.page == 0 || app.page == 1) {
+                if (app.package_count > 0)
+                    boot_selected_package(&app);
+                else if (app.page == 0)
+                    app.page = 1;
+            } else if (app.page == 4) run_jit_self_test(&app);
             else if (app.page == 5) run_gnm_gpu_smoke(&app);
             else if (app.page == 6) launch_orbisweb(&app, user_id);
         }
