@@ -28,7 +28,7 @@ typedef enum {
  * Bounded, same-DEX Dalvik method engine. The DEX image is borrowed and must
  * remain alive for the entire session. This is an interpreter milestone, not
  * a complete Android ART replacement: framework/JNI/native dispatch, object
- * allocation, exceptions, class initialization, wide/floating values and
+ * allocation, exceptions, class initialization, floating values and
  * cross-DEX resolution are intentionally not emulated.
  */
 typedef struct {
@@ -44,6 +44,7 @@ typedef struct {
 typedef struct {
     ApexAndroidArtStatus status;
     uint32_t return_value;
+    uint64_t return_value_wide;
     uint32_t instructions_executed;
     uint8_t returned;
     uint8_t return_is_void;
