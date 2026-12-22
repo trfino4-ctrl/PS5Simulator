@@ -3,6 +3,7 @@
 
 #include "android_dex.h"
 #include "android_dex_vm.h"
+#include "android_art_heap.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -33,6 +34,8 @@ typedef enum {
  */
 typedef struct {
     const ApexAndroidDexImage *image;
+    /* Borrowed bounded object heap; must outlive the ART session. */
+    ApexAndroidArtHeap *heap;
     uint32_t instruction_budget;
     uint32_t budget_remaining;
     uint32_t instructions_executed;
@@ -55,6 +58,10 @@ typedef struct {
 ApexAndroidArtStatus apex_android_art_session_init(
     ApexAndroidArtSession *session, const ApexAndroidDexImage *image,
     uint32_t instruction_budget, uint32_t max_depth);
+
+/* Bind a caller-owned ART heap for object, array and instance-field opcodes. */
+ApexAndroidArtStatus apex_android_art_session_bind_heap(
+    ApexAndroidArtSession *session, ApexAndroidArtHeap *heap);
 
 /* Execute a DEX method by method_id index, supplying 32-bit argument words. */
 ApexAndroidArtStatus apex_android_art_execute_method(
