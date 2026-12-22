@@ -50,6 +50,7 @@ ApexAndroidArtStatus apex_android_art_session_init(
     memset(session, 0, sizeof(*session));
     session->image = image;
     session->instruction_budget = instruction_budget;
+    session->budget_remaining = instruction_budget;
     session->max_depth = max_depth;
     session->status = APEX_ANDROID_ART_OK;
     return APEX_ANDROID_ART_OK;
@@ -79,7 +80,7 @@ static ApexAndroidArtStatus art_execute_internal(
         out_result->status = APEX_ANDROID_ART_ERR_RECURSION;
         return out_result->status;
     }
-    if (session->instructions_executed >= session->instruction_budget) {
+    if (session->budget_remaining == 0u) {
         out_result->status = APEX_ANDROID_ART_ERR_BUDGET;
         return out_result->status;
     }
@@ -109,7 +110,8 @@ static ApexAndroidArtStatus art_execute_internal(
         return out_result->status;
     }
 
-    registers = (uint32_t *)calloc(code.registers_size, sizeof(uint32_t));
+    registers = (uint32_t *)calloc(code.registers_size == 0u ? 1u :
+                                   code.registers_size, sizeof(uint32_t));
     code_units = (uint16_t *)malloc((size_t)code.insns_size * sizeof(uint16_t));
     if (registers == NULL || code_units == NULL) {
         result = APEX_ANDROID_ART_ERR_VM;
@@ -126,10 +128,10 @@ static ApexAndroidArtStatus art_execute_internal(
     config.code_unit_count = code.insns_size;
     config.registers = registers;
     config.register_count = code.registers_size;
-    config.instruction_budget =
-        session->instruction_budget - session->instructions_executed;
+    config.instruction_budget = session->budget_remaining;
     config.invoke_callback = art_invoke;
     config.invoke_user_data = session;
+    config.shared_budget_remaining = &session->budget_remaining;
 
     ++session->current_depth;
     vm_status = apex_android_dex_vm_execute(&config, &vm_result);
@@ -161,6 +163,7 @@ ApexAndroidArtStatus apex_android_art_execute_method(
     ApexAndroidArtResult *out_result) {
     if (session == NULL) return APEX_ANDROID_ART_ERR_ARGUMENT;
     session->instructions_executed = 0u;
+    session->budget_remaining = session->instruction_budget;
     session->current_depth = 0u;
     return art_execute_internal(session, method_idx, arguments,
                                 argument_count, out_result);
