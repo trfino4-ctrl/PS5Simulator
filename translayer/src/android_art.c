@@ -15,13 +15,15 @@ static ApexAndroidArtStatus art_execute_internal(
 static ApexAndroidDexVmStatus art_invoke(
     void *user_data, uint8_t opcode, uint32_t method_idx,
     const uint32_t *arguments, uint32_t argument_count,
-    uint32_t *out_return_value, uint8_t *out_return_is_void) {
+    uint32_t *out_return_value, uint64_t *out_return_value_wide,
+    uint8_t *out_return_is_void, uint8_t *out_return_is_wide) {
     ApexAndroidArtSession *session = (ApexAndroidArtSession *)user_data;
     ApexAndroidArtResult nested;
     ApexAndroidArtStatus status;
 
     if (session == NULL || out_return_value == NULL ||
-        out_return_is_void == NULL)
+        out_return_value_wide == NULL || out_return_is_void == NULL ||
+        out_return_is_wide == NULL)
         return APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
 
     /* invoke-polymorphic/custom require call-site and proto semantics that
@@ -35,7 +37,10 @@ static ApexAndroidDexVmStatus art_invoke(
     if (status != APEX_ANDROID_ART_OK)
         return APEX_ANDROID_DEX_VM_ERR_INVOKE;
     *out_return_value = nested.return_value;
+    *out_return_value_wide = nested.return_value_wide;
     *out_return_is_void = nested.return_is_void;
+    *out_return_is_wide = nested.returned && !nested.return_is_void &&
+                          nested.return_value_wide != 0u ? 1u : 0u;
     return APEX_ANDROID_DEX_VM_OK;
 }
 
