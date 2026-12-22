@@ -39,6 +39,22 @@ def collect_signals():
 def identify(signals, registry):
     haystack = "\n".join(signals.values()).lower()
     hits = []
+    # GoldHEN/PS4 diagnostic tools expose hw.sce_subsys_subid as a numeric ID.
+    raw_sb_id = signals.get("southbridge_id", "").strip().lower()
+    if raw_sb_id:
+        try:
+            sb_id = int(raw_sb_id, 0)
+        except ValueError:
+            try:
+                sb_id = int(raw_sb_id, 16)
+            except ValueError:
+                sb_id = None
+        if sb_id is not None:
+            for key, profile in registry["platforms"].items():
+                known_ids = {int(value, 16) for value in profile.get("southbridge_ids", [])}
+                if sb_id in known_ids:
+                    hits.append(key)
+
     for key, profile in registry["platforms"].items():
         for alias in profile.get("aliases", []):
             if re.search(r"(?<![a-z0-9])" + re.escape(alias.lower()) + r"(?![a-z0-9])", haystack):
