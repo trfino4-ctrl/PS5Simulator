@@ -2,57 +2,37 @@
 
 This directory contains the APEX TransLayer Linux launcher frontend.
 
-## Frontend
+## Runtime service
+
+The frontend is served by `../service/server.py`. The service provides the
+local API and serves this directory at `http://127.0.0.1:8765/` by default.
+See [the service README](../service/README.md) for startup instructions and
+the systemd unit.
 
 - Entry point: `index.html`
-- No APK/XAPK upload control is included. Packages are expected to arrive through the PS4 FTP service in `/APEX/Games/`.
-- The UI expects a local Linux service to expose the API routes below.
+- No APK/XAPK upload control is included. Packages are expected in
+  `/APEX/Games/`, delivered by the Linux FTP service or another trusted
+  transfer method.
+- The backend scans the directory and validates launch requests against the
+  discovered package list.
 
-## Required local API contract
+## API contract
 
-### `GET /api/library`
+- `GET /api/library`: JSON array of APK/XAPK entries with name, filename,
+  format and size.
+- `GET /api/system`: RAM metrics read from `/proc/meminfo`. FPS is omitted
+  until a real frame counter is available.
+- `POST /api/launch`: accepts `{"filename":"RedBall4.apk"}` and starts
+  `apklayer run /APEX/Games/RedBall4.apk` when the APKLayer CLI is installed.
 
-Return a JSON array:
-
-```json
-[
-  {
-    "name": "Red Ball 4",
-    "filename": "RedBall4.apk",
-    "format": "APK",
-    "cover": "/covers/red-ball-4.png"
-  }
-]
-```
-
-Only `APK` and `XAPK` formats are displayed. `cover` is optional.
-
-### `GET /api/system`
-
-Optional system telemetry:
-
-```json
-{
-  "fps": 60,
-  "ram_used_mb": 1024,
-  "ram_total_mb": 8192
-}
-```
-
-### `POST /api/launch`
-
-Request body:
-
-```json
-{
-  "filename": "RedBall4.apk"
-}
-```
-
-The backend must validate that the filename belongs to the scanned library and then hand it to the Android runtime. The frontend does not execute APK files itself.
+HTTP 202 confirms only that the APKLayer CLI process was started. It does not
+prove that Android booted or that the game rendered successfully.
 
 ## Integration status
 
-The frontend source is committed, but it is not yet part of a bootable PS4 Linux image. The current repository does not yet provide the Linux root filesystem/session launcher or the local HTTP/API service needed to serve this page and connect it to FTP scanning and APKLayer. Do not mark the UI as running on the PS4 until those pieces are built and tested on the Belize target.
-
-The page polls the local library endpoint every five seconds and the system endpoint every three seconds. It contains no file-picker/upload button.
+The frontend and local API service are committed, with a systemd unit and
+automated service tests. They are source-level integration only: the current
+repository still does not contain a complete PS4 Linux root filesystem,
+Wayland session, FTP daemon configuration, APKLayer runtime bundle, or
+Belize-tested boot image. Those components must be packaged and validated
+before this UI can be described as running on the PS4.
