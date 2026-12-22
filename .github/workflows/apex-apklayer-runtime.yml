@@ -1,0 +1,53 @@
+name: Build APKLayer x86_64 runtime bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [apklayer-ps4-linux]
+    paths:
+      - "translayer/vendor/apklayer"
+      - "translayer/linux/scripts/build-apklayer-runtime.sh"
+      - ".github/workflows/apex-apklayer-runtime.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout APEX and pinned APKLayer source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+
+      - name: Build APKLayer and Android runtime closure
+        run: bash translayer/linux/scripts/build-apklayer-runtime.sh
+
+      - name: Verify runtime archive and executable target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/apklayer-x86_64-runtime.tar.gz
+          sha256sum --check dist/apklayer-x86_64-runtime.tar.gz.sha256
+          tar -tzf dist/apklayer-x86_64-runtime.tar.gz | grep -q '^nix/store/'
+          tar -tzf dist/apklayer-x86_64-runtime.tar.gz | grep -q '^apklayer-x86_64/BUILD-INFO.txt$'
+          cat dist/apklayer-x86_64/BUILD-INFO.txt
+
+      - name: Upload APKLayer runtime bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: APEX-APKLayer-x86_64-runtime
+          path: |
+            dist/apklayer-x86_64-runtime.tar.gz
+            dist/apklayer-x86_64-runtime.tar.gz.sha256
+            dist/apklayer-x86_64/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 30
