@@ -933,7 +933,7 @@ static void control_profile_path(const AppState *app, char *path, size_t capacit
             if (ch == '.') break;
             safe_name[n++] = (isalnum((unsigned char)ch) || ch == '_' || ch == '-') ? ch : '_';
         }
-        safe_name[n] = '\\0';
+        safe_name[n] = '\0';
         snprintf(path, capacity, "/data/apex/controls_%s.cfg",
                  safe_name[0] ? safe_name : "default");
     } else {
