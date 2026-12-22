@@ -126,10 +126,17 @@ static ApexAndroidDexVmStatus art_object_operation(
 
         case APEX_ANDROID_DEX_OBJECT_INSTANCE_SET:
             if (member_index >= session->dex_info.field_ids_count ||
-                argument > APEX_ANDROID_DEX_VALUE_OBJECT)
+                argument > APEX_ANDROID_DEX_VALUE_SHORT)
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
-            if (argument != APEX_ANDROID_DEX_VALUE_WIDE)
-                stored = (uint32_t)stored;
+            switch (argument) {
+                case APEX_ANDROID_DEX_VALUE_BOOLEAN: stored &= 1u; break;
+                case APEX_ANDROID_DEX_VALUE_BYTE: stored &= UINT8_MAX; break;
+                case APEX_ANDROID_DEX_VALUE_CHAR:
+                case APEX_ANDROID_DEX_VALUE_SHORT: stored &= UINT16_MAX; break;
+                case APEX_ANDROID_DEX_VALUE_INT:
+                case APEX_ANDROID_DEX_VALUE_OBJECT: stored &= UINT32_MAX; break;
+                default: break;
+            }
             heap_status = apex_android_art_heap_set_field_wide(
                 session->heap, object_ref, member_index, stored);
             return heap_status == APEX_ANDROID_ART_HEAP_OK ?
