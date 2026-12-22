@@ -30,5 +30,5 @@ jobs:
           for script in translayer/linux/scripts/*.sh; do
             bash -n "$script"
           done
-      - name: Run Linux service tests
+      - name: Compile platform resolver\n        run: python -m py_compile translayer/linux/scripts/resolve-ps4-platform.py\n      - name: Validate platform registry\n        run: python -m json.tool translayer/linux/config/ps4-platforms.json >/dev/null\n      - name: Run Linux service tests
         run: python -m unittest discover -s translayer/linux/tests -p "test_service.py" -v
