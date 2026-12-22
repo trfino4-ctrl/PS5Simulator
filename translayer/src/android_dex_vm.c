@@ -530,7 +530,8 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                         status = APEX_ANDROID_DEX_VM_ERR_OPCODE; break;
                     }
                     next_pc = pc + 2u;
-                    value = (uint64_t)w0 << 48;
+                    value = (uint64_t)(int64_t)(int16_t)w0;
+                    value <<= 48;
                 }
                 config->wide_registers[a] = value;
                 break;
