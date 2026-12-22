@@ -65,6 +65,10 @@ ApexJniStatus apex_jni_lookup_native(const ApexJniRegistry *registry,
     const char *class_name, const char *method_name,
     const char *signature, uint64_t *out_guest_address);
 
+/* Remove every native binding registered for one class (JNI UnregisterNatives). */
+ApexJniStatus apex_jni_unregister_natives(ApexJniRegistry *registry,
+    const char *class_name);
+
 void apex_jni_registry_reset(ApexJniRegistry *registry);
 const char *apex_jni_status_string(ApexJniStatus status);
 
