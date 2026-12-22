@@ -54,6 +54,14 @@ static void test_arrays_and_bounds(void) {
            APEX_ANDROID_ART_HEAP_OK && value == 77u);
     assert(apex_android_art_heap_array_get(&heap, handle, 4u, &value) ==
            APEX_ANDROID_ART_HEAP_ERR_ARRAY);
+    assert(apex_android_art_heap_array_set_wide(&heap, handle, 3u,
+           UINT64_C(0xfedcba9876543210)) == APEX_ANDROID_ART_HEAP_OK);
+    {
+        uint64_t wide_value = 0u;
+        assert(apex_android_art_heap_array_get_wide(&heap, handle, 3u,
+               &wide_value) == APEX_ANDROID_ART_HEAP_OK);
+        assert(wide_value == UINT64_C(0xfedcba9876543210));
+    }
     assert(apex_android_art_heap_get_field(&heap, handle, 1u, &value) ==
            APEX_ANDROID_ART_HEAP_ERR_FIELD);
     assert(apex_android_art_heap_alloc_array(&heap, 21u, 4u,
