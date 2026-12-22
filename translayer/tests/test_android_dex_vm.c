@@ -527,7 +527,7 @@ static void build_wide_argument_dex(uint8_t dex[382]) {
     size_t i;
     uint32_t checksum;
     memset(dex,0,382u);
-    memcpy(dex,"dex\\n035\\0",8u);
+    memcpy(dex,"dex\n035\0",8u);
     put32(dex+32u,382u); put32(dex+36u,112u);
     put32(dex+40u,UINT32_C(0x12345678)); put32(dex+52u,184u);
     put32(dex+56u,3u); put32(dex+60u,112u);
