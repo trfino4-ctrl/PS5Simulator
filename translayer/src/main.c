@@ -6,6 +6,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/time.h>
@@ -505,6 +506,29 @@ static void inspect_zip(PackageInfo *item) {
     fclose(f);
 }
 
+/* OpenOrbis' bundled libc lstat path is unreliable on PS4 hardware.
+ * Open with O_NOFOLLOW, then obtain metadata from the opened descriptor so
+ * symlinks are rejected without relying on lstat/fstatat. */
+static int scan_path_stat(const char *path, struct stat *st) {
+    int fd;
+    int result;
+    int saved_errno;
+
+    if (path == NULL || st == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return -1;
+
+    result = fstat(fd, st);
+    saved_errno = errno;
+    (void)close(fd);
+    if (result != 0) errno = saved_errno;
+    return result;
+}
+
 static void add_package(AppState *app, const char *directory, const char *name) {
     if (app->package_count >= MAX_PACKAGES) return;
     if (!has_suffix_ci(name, ".apk") && !has_suffix_ci(name, ".xapk")) return;
@@ -517,9 +541,22 @@ static void add_package(AppState *app, const char *directory, const char *name) 
 
     {
         struct stat st;
-        /* Never follow symbolic links from removable or user-managed storage. */
-        if (lstat(item->path, &st) != 0 || !S_ISREG(st.st_mode) ||
-            st.st_size <= 0) return;
+        /* The descriptor-based helper rejects symlinks and works around
+         * the OpenOrbis lstat implementation on PS4 hardware. */
+        if (scan_path_stat(item->path, &st) != 0) {
+            scan_log("PACKAGE_STAT_FAIL path=%s errno=%d", item->path,
+                     errno ? errno : EIO);
+            return;
+        }
+        if (!S_ISREG(st.st_mode)) {
+            scan_log("PACKAGE_REJECT_NOT_REGULAR path=%s mode=%lu",
+                     item->path, (unsigned long)st.st_mode);
+            return;
+        }
+        if (st.st_size <= 0) {
+            scan_log("PACKAGE_REJECT_EMPTY path=%s", item->path);
+            return;
+        }
         item->size = (uint64_t)st.st_size;
     }
     inspect_zip(item);
@@ -615,10 +652,11 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
             scan_log("PATH_TOO_LONG parent=%s name=%s", path, entry->d_name);
             continue;
         }
-        /* lstat prevents a user-controlled symlink from escaping the import root. */
-        if (lstat(child, &st) != 0) {
+        /* Open with O_NOFOLLOW and fstat the descriptor: unlike lstat this
+         * avoids the known OpenOrbis libc lstat failure on real PS4 hardware. */
+        if (scan_path_stat(child, &st) != 0) {
             int error_code = errno ? errno : EIO;
-            scan_log("LSTAT_FAIL path=%s errno=%d", child, error_code);
+            scan_log("STAT_OPEN_FAIL path=%s errno=%d", child, error_code);
             continue;
         }
         if (S_ISREG(st.st_mode)) {
