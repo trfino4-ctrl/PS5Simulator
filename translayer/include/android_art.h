@@ -34,6 +34,7 @@ typedef enum {
  */
 typedef struct {
     const ApexAndroidDexImage *image;
+    ApexAndroidDexInfo dex_info;
     /* Borrowed bounded object heap; must outlive the ART session. */
     ApexAndroidArtHeap *heap;
     uint32_t instruction_budget;
