@@ -67,6 +67,7 @@ static ApexAndroidArtStatus art_execute_internal(
     ApexAndroidDexStatus dex_status;
     ApexAndroidDexVmStatus vm_status;
     uint32_t *registers = NULL;
+    uint64_t *wide_registers = NULL;
     uint16_t *code_units = NULL;
     uint32_t i;
     ApexAndroidArtStatus result = APEX_ANDROID_ART_ERR_VM;
@@ -112,8 +113,10 @@ static ApexAndroidArtStatus art_execute_internal(
 
     registers = (uint32_t *)calloc(code.registers_size == 0u ? 1u :
                                    code.registers_size, sizeof(uint32_t));
+    wide_registers = (uint64_t *)calloc(code.registers_size == 0u ? 1u :
+                                        code.registers_size, sizeof(uint64_t));
     code_units = (uint16_t *)malloc((size_t)code.insns_size * sizeof(uint16_t));
-    if (registers == NULL || code_units == NULL) {
+    if (registers == NULL || wide_registers == NULL || code_units == NULL) {
         result = APEX_ANDROID_ART_ERR_VM;
         goto cleanup;
     }
@@ -127,6 +130,7 @@ static ApexAndroidArtStatus art_execute_internal(
     config.code_units = code_units;
     config.code_unit_count = code.insns_size;
     config.registers = registers;
+    config.wide_registers = wide_registers;
     config.register_count = code.registers_size;
     config.instruction_budget = session->budget_remaining;
     config.invoke_callback = art_invoke;
@@ -144,6 +148,7 @@ static ApexAndroidArtStatus art_execute_internal(
         goto cleanup;
     }
     out_result->return_value = vm_result.return_value;
+    out_result->return_value_wide = vm_result.return_value_wide;
     out_result->returned = vm_result.returned;
     out_result->return_is_void = vm_result.return_is_void;
     out_result->instructions_executed = session->instructions_executed;
@@ -152,6 +157,7 @@ static ApexAndroidArtStatus art_execute_internal(
 cleanup:
     free(code_units);
     free(registers);
+    free(wide_registers);
     out_result->status = result;
     session->status = result;
     return result;
