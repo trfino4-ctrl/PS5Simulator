@@ -176,7 +176,7 @@ static void test_move_formats_and_const16(void) {
 static void test_wide_constants_moves_and_return(void) {
     const uint16_t code[] = {
         UINT16_C(0x0016), UINT16_C(0xfffe), /* const-wide/16 v0, -2 */
-        UINT16_C(0x2004),                  /* move-wide v2, v0 */
+        UINT16_C(0x0204),                  /* move-wide v2, v0 */
         UINT16_C(0x0210)                   /* return-wide v2 */
     };
     const uint16_t full_code[] = {
