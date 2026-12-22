@@ -146,6 +146,7 @@ static void test_invoke_requires_dispatcher_and_immediate_result(void) {
 
 typedef struct {
     uint32_t calls;
+    uint64_t static_value;
 } ObjectFixture;
 
 static ApexAndroidDexVmStatus test_object_callback(
@@ -188,6 +189,17 @@ static ApexAndroidDexVmStatus test_object_callback(
             assert(argument == APEX_ANDROID_DEX_VALUE_INT);
             *out_value = 13u;
             return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_STATIC_SET:
+            assert(object_ref == 0u && member_index == 4u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            fixture->static_value = value;
+            *out_value = 0u;
+            return APEX_ANDROID_DEX_VM_OK;
+        case APEX_ANDROID_DEX_OBJECT_STATIC_GET:
+            assert(object_ref == 0u && member_index == 4u);
+            assert(argument == APEX_ANDROID_DEX_VALUE_INT);
+            *out_value = fixture->static_value;
+            return APEX_ANDROID_DEX_VM_OK;
         default:
             return APEX_ANDROID_DEX_VM_ERR_OBJECT;
     }
@@ -223,6 +235,30 @@ static void test_object_array_and_instance_field_callbacks(void) {
     assert(result.returned && result.return_value == 13u);
     assert(registers[6] == 13u && registers[7] == 13u);
     assert(fixture.calls == 7u);
+}
+
+static void test_static_field_opcode_callbacks(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0167), UINT16_C(0x0004), /* sput v1, field@4 */
+        UINT16_C(0x0260), UINT16_C(0x0004), /* sget v2, field@4 */
+        UINT16_C(0x020f)                    /* return v2 */
+    };
+    uint32_t registers[3] = {0u, UINT32_C(0x12345678), 0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    ObjectFixture fixture = {0u, 0u};
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.register_count = 3u;
+    config.instruction_budget = 16u;
+    config.object_callback = test_object_callback;
+    config.object_user_data = &fixture;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_value == UINT32_C(0x12345678));
+    assert(fixture.static_value == UINT32_C(0x12345678));
+    assert(fixture.calls == 2u);
 }
 
 static void test_const_arithmetic_return(void) {
@@ -980,6 +1016,7 @@ int main(void) {
     test_invoke_requires_dispatcher_and_immediate_result();
     test_const_arithmetic_return();
     test_object_array_and_instance_field_callbacks();
+    test_static_field_opcode_callbacks();
     test_move_formats_and_const16();
     test_wide_constants_moves_and_return();
     test_conditional_branch_taken_and_not_taken();
