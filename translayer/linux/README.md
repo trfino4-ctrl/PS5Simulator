@@ -8,6 +8,25 @@ it boots a particular PS4 model or that its GPU driver works.
 
 The goal is support across the PS4 CUH family, not a single hard-coded console. The Linux userspace and APKLayer bundle are x86_64 and are shared where the hardware exposes a compatible AMD GCN graphics stack. Kernel boot support, GPU initialization, HDMI/audio and controller devices can vary by CUH revision and motherboard/GPU configuration; one Belize kernel cannot honestly be declared universal without per-model boot evidence. Do not select a kernel solely from a guessed CUH number.
 
+A codename registry and fail-closed resolver are included. The registry currently
+contains a checksum-pinned **Belize candidate**; Aeolia and Baikal are listed as
+unverified, with no kernel asset selected. Other aliases are hints only, not a
+claim that those names map to a particular CUH revision.
+
+Run automatic platform resolution from the repository root:
+
+```sh
+python3 translayer/linux/scripts/resolve-ps4-platform.py
+python3 translayer/linux/scripts/resolve-ps4-platform.py --json
+```
+
+The resolver scans device-tree, DMI, kernel command line and PCI identifiers.
+If identifiers are missing or conflict, it refuses selection. Even when Belize
+is detected, it only verifies a supplied local candidate's size and SHA-256;
+it does **not** flash, replace or reboot a kernel. Kernel installation must be
+implemented per bootloader/firmware and gated by real hardware validation.
+Never install an unverified profile automatically.
+
 Run the hardware preflight from the PS4 Linux desktop:
 
 ```sh
