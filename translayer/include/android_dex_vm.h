@@ -53,6 +53,8 @@ typedef struct {
      * 32-bit DEX register words in declaration order. */
     ApexAndroidDexInvokeCallback invoke_callback;
     void *invoke_user_data;
+    /* Optional shared budget consumed across nested method invocations. */
+    uint32_t *shared_budget_remaining;
 } ApexAndroidDexVmConfig;
 
 typedef struct {
