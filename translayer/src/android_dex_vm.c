@@ -457,6 +457,7 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                     break;
                 }
                 result.return_value_wide = config->wide_registers[high];
+                result.return_is_wide = 1u;
                 result.returned = 1u;
                 result.return_is_void = 0u;
                 result.final_pc = pc;
