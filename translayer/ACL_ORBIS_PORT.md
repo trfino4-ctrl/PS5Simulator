@@ -14,6 +14,20 @@ OpenOrbis `libkernel` and PS4 system libraries. The boundary therefore has to
 be a separately ported Orbis runtime provider, not ACL's Linux executable or
 Linux `libart.so`.
 
+## Pinned ACL source dependency
+
+The upstream ACL repository is now pinned as a Git submodule at
+`translayer/vendor/Android-Compatibility-Layer`, commit
+`989ed8fcba65986ac2011b2124fda720148c2a49`. GitHub Actions checks out
+submodules recursively, so the complete upstream source, its MIT LICENSE, and
+NOTICE are available in the build workspace. The pin makes the source
+reproducible and avoids copying a partial or license-stripped snapshot.
+
+This is source reuse, not a claim that the Linux ACL executable or its
+`libart.so` has become an Orbis PRX. The upstream C++ ART host and Linux
+platform dependencies still need a separate Orbis port before they can be
+linked into the provider module.
+
 ## First integration milestone
 
 APEX now has a versioned C ABI for an Orbis ART provider PRX:
