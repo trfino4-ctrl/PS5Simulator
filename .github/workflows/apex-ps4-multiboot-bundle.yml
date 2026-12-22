@@ -1,0 +1,45 @@
+name: APEX PS4 Multiboot release bundle
+
+on:
+  push:
+    branches: [apex-ps4-multiboot-integration]
+    paths:
+      - "translayer/linux/boot/**"
+      - ".github/workflows/apex-ps4-multiboot-bundle.yml"
+  pull_request:
+    paths:
+      - "translayer/linux/boot/**"
+      - ".github/workflows/apex-ps4-multiboot-bundle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-verified-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate APEX platform registry
+        run: python3 translayer/linux/boot/validate-multiboot-config.py
+      - name: Compile integration scripts
+        run: python3 -m py_compile translayer/linux/boot/*.py
+      - name: Download and verify pinned upstream assets
+        run: python3 translayer/linux/boot/fetch-multiboot-release.py --output dist/apex-ps4-multiboot
+      - name: Create transfer archive
+        run: |
+          cd dist
+          zip -qr APEX-PS4-Multiboot-v1.5.0-beta.10.zip apex-ps4-multiboot
+          sha256sum APEX-PS4-Multiboot-v1.5.0-beta.10.zip > APEX-PS4-Multiboot-v1.5.0-beta.10.zip.sha256
+      - name: Upload verified bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: APEX-PS4-Multiboot-v1.5.0-beta.10
+          path: |
+            dist/APEX-PS4-Multiboot-v1.5.0-beta.10.zip
+            dist/APEX-PS4-Multiboot-v1.5.0-beta.10.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
