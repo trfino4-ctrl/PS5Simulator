@@ -213,6 +213,17 @@ ApexAndroidArtHeapStatus apex_android_art_heap_set_field(
                                                 (uint64_t)value);
 }
 
+ApexAndroidArtHeapStatus apex_android_art_heap_array_length(
+    const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t *out_length) {
+    const ApexAndroidArtHeapObject *object = heap_object_const(heap, handle);
+    if (out_length != NULL) *out_length = 0u;
+    if (object == NULL || out_length == NULL)
+        return APEX_ANDROID_ART_HEAP_ERR_HANDLE;
+    if (!object->is_array) return APEX_ANDROID_ART_HEAP_ERR_ARRAY;
+    *out_length = object->array_length;
+    return APEX_ANDROID_ART_HEAP_OK;
+}
+
 ApexAndroidArtHeapStatus apex_android_art_heap_array_get_wide(
     const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t index,
     uint64_t *out_value) {
