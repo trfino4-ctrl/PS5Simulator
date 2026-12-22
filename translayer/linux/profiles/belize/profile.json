@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "profile_id": "ps4-belize",
+  "target": {
+    "platform": "PlayStation 4",
+    "southbridge": "Belize",
+    "standard_belize_chip_marking": "CXD90036G",
+    "standard_belize_pci_ids": [
+      "104d:90c8-104d:90cf"
+    ],
+    "belize_2_is_separate_variant": true,
+    "exact_console_model": "unknown"
+  },
+  "kernel": {
+    "baseline": {
+      "version": "7.1.7-Strawberry",
+      "build_profile": "General",
+      "asset_name": "bzImage-belize-7.1.7",
+      "release_repository": "X-F1REBALL-X/PS4-Linux",
+      "release_tag": "v1.0",
+      "release_url": "https://github.com/X-F1REBALL-X/PS4-Linux/releases/tag/v1.0",
+      "asset_url": "https://github.com/X-F1REBALL-X/PS4-Linux/releases/download/v1.0/bzImage-belize-7.1.7",
+      "asset_size_bytes": 20415488,
+      "sha256": "072113898347932c34888cfdc7556953ee27233c0727cc45f419a57119242480",
+      "reported_hardware_test": {
+        "model": "CUH-7116B",
+        "chassis": "PS4 Pro",
+        "southbridge": "Belize",
+        "firmware": "13.52",
+        "jailbreak": "GoldHEN",
+        "result": "Works",
+        "evidence_url": "https://store.brewology.com/ps4/ps4-linux/"
+      },
+      "declared_loader_firmware_range": "5.05-13.52",
+      "apex_hardware_validation": "not-tested"
+    },
+    "newer_candidate": {
+      "version": "7.3.4",
+      "distribution": "Strawberry",
+      "build_profile": "General",
+      "listed_compatible_southbridges": [
+        "Aeolia",
+        "Belize",
+        "Baikal"
+      ],
+      "source_url": "https://gitlab.com/rmuxnet/linux",
+      "recommendation_evidence_url": "https://dionkill.github.io/ps4-linux-tutorial/kernels",
+      "apex_hardware_validation": "not-tested",
+      "source_revision_pinned": false,
+      "promotion_rule": "Do not replace the 7.1.7 baseline until the exact source revision is pinned and a real Belize boot is recorded."
+    }
+  },
+  "policy": {
+    "do_not_use_baikal_kernel_or_modules": true,
+    "do_not_assume_belize_and_belize_2_are_identical": true,
+    "do_not_claim_compatibility_without_target_hardware_test": true,
+    "keep_external_kernel_binary_out_of_git": true
+  }
+}

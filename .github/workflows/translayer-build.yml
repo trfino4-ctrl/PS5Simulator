@@ -6,6 +6,7 @@ on:
     branches:
       - translayer-foundation
       - acl-art-orbis-port
+      - apklayer-ps4-linux
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"

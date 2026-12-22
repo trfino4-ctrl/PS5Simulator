@@ -1,0 +1,50 @@
+name: Verify PS4 Belize kernel candidate
+
+on:
+  push:
+    branches:
+      - apklayer-ps4-linux
+    paths:
+      - "translayer/linux/**"
+      - ".github/workflows/belize-kernel-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-kernel:
+    name: Download and verify Strawberry 7.1.7 Belize kernel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout APEX
+        uses: actions/checkout@v4
+
+      - name: Test the asset verifier
+        run: |
+          python3 -m unittest discover -s translayer/linux/tests -v
+
+      - name: Download the pinned upstream kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          KERNEL_URL="$(python3 -c 'import json; print(json.load(open("translayer/linux/profiles/belize/profile.json", encoding="utf-8"))["kernel"]["baseline"]["asset_url"])')"
+          KERNEL_NAME="$(python3 -c 'import json; print(json.load(open("translayer/linux/profiles/belize/profile.json", encoding="utf-8"))["kernel"]["baseline"]["asset_name"])')"
+          mkdir -p "$RUNNER_TEMP/apex-belize-kernel"
+          curl --fail --location --retry 3 --silent --show-error \
+            "$KERNEL_URL" \
+            --output "$RUNNER_TEMP/apex-belize-kernel/$KERNEL_NAME"
+
+      - name: Verify the downloaded bytes
+        run: |
+          python3 translayer/linux/scripts/verify_kernel_asset.py \
+            --manifest translayer/linux/profiles/belize/profile.json \
+            --file "$RUNNER_TEMP/apex-belize-kernel/bzImage-belize-7.1.7"
+
+      - name: Preserve the verified candidate as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-belize-kernel-candidate-7.1.7
+          path: ${{ runner.temp }}/apex-belize-kernel/bzImage-belize-7.1.7
+          if-no-files-found: error
+          retention-days: 7
