@@ -162,7 +162,8 @@ ApexAndroidArtHeapStatus apex_android_art_heap_get_field(
         return APEX_ANDROID_ART_HEAP_ERR_HANDLE;
     if (object->is_array) return APEX_ANDROID_ART_HEAP_ERR_FIELD;
     for (i = 0u; i < object->field_count; ++i)
-        if (object->fields[i].field_idx == field_idx) {
+        if (object->fields[i].occupied &&
+            object->fields[i].field_idx == field_idx) {
             *out_value = object->fields[i].value;
             return APEX_ANDROID_ART_HEAP_OK;
         }
@@ -177,17 +178,18 @@ ApexAndroidArtHeapStatus apex_android_art_heap_set_field(
     if (object == NULL) return APEX_ANDROID_ART_HEAP_ERR_HANDLE;
     if (object->is_array) return APEX_ANDROID_ART_HEAP_ERR_FIELD;
     for (i = 0u; i < object->field_count; ++i) {
-        if (object->fields[i].field_idx == field_idx) {
+        if (object->fields[i].occupied &&
+            object->fields[i].field_idx == field_idx) {
             object->fields[i].value = value;
             return APEX_ANDROID_ART_HEAP_OK;
         }
-        if (object->fields[i].field_idx == 0u &&
-            object->fields[i].value == 0u && free_slot == UINT32_MAX)
+        if (!object->fields[i].occupied && free_slot == UINT32_MAX)
             free_slot = i;
     }
     if (free_slot == UINT32_MAX) return APEX_ANDROID_ART_HEAP_ERR_LIMIT;
     object->fields[free_slot].field_idx = field_idx;
     object->fields[free_slot].value = value;
+    object->fields[free_slot].occupied = 1u;
     return APEX_ANDROID_ART_HEAP_OK;
 }
 
