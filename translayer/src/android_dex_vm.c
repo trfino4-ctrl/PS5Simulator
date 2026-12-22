@@ -290,8 +290,10 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
     ApexAndroidDexVmResult result;
     uint32_t pc = 0u;
     uint32_t pending_return_value = 0u;
+    uint64_t pending_return_value_wide = 0u;
     uint8_t pending_return_valid = 0u;
     uint8_t pending_return_void = 1u;
+    uint8_t pending_return_is_wide = 0u;
 
     memset(&result, 0, sizeof(result));
     result.status = APEX_ANDROID_DEX_VM_ERR_ARGUMENT;
@@ -339,9 +341,10 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
             --*config->shared_budget_remaining;
 
         /* DEX move-result must immediately follow an invoke instruction. */
-        if (opcode != 0x0au && opcode != 0x0cu) {
+        if (opcode != 0x0au && opcode != 0x0bu && opcode != 0x0cu) {
             pending_return_valid = 0u;
             pending_return_void = 1u;
+            pending_return_is_wide = 0u;
         }
 
         switch (opcode) {
@@ -424,17 +427,24 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
             }
 
             case 0x0au:
+            case 0x0bu:
             case 0x0cu: {
                 uint32_t destination = high;
-                if (!pending_return_valid || pending_return_void) {
+                if (!pending_return_valid || pending_return_void ||
+                    (opcode == 0x0bu) != (pending_return_is_wide != 0u)) {
                     status = APEX_ANDROID_DEX_VM_ERR_INVOKE;
                     break;
                 }
-                if (!register_valid(config, destination)) {
+                if (!register_valid(config, destination) ||
+                    (opcode == 0x0bu && (config->wide_registers == NULL ||
+                     destination + 1u >= config->register_count))) {
                     status = APEX_ANDROID_DEX_VM_ERR_REGISTER;
                     break;
                 }
-                config->registers[destination] = pending_return_value;
+                if (opcode == 0x0bu)
+                    config->wide_registers[destination] = pending_return_value_wide;
+                else
+                    config->registers[destination] = pending_return_value;
                 pending_return_valid = 0u;
                 break;
             }
@@ -697,7 +707,8 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                 uint16_t method_idx, register_word;
                 uint32_t argument_count, arguments[255];
                 uint32_t i, return_value = 0u;
-                uint8_t return_is_void = 1u;
+                uint64_t return_value_wide = 0u;
+                uint8_t return_is_void = 1u, return_is_wide = 0u;
                 int range_form = opcode >= 0x74u;
 
                 if (config->invoke_callback == NULL) {
@@ -744,10 +755,13 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
                 }
                 status = config->invoke_callback(
                     config->invoke_user_data, opcode, (uint32_t)method_idx,
-                    arguments, argument_count, &return_value, &return_is_void);
+                    arguments, argument_count, &return_value, &return_value_wide,
+                    &return_is_void, &return_is_wide);
                 if (status != APEX_ANDROID_DEX_VM_OK) break;
                 pending_return_value = return_value;
+                pending_return_value_wide = return_value_wide;
                 pending_return_void = return_is_void ? 1u : 0u;
+                pending_return_is_wide = return_is_wide ? 1u : 0u;
                 pending_return_valid = 1u;
                 break;
             }
