@@ -4,6 +4,18 @@ This layer targets **x86_64 Linux** on the PS4. The selected Belize kernel is a
 candidate kernel asset; verifying its download and checksum does not prove that
 it boots a particular PS4 model or that its GPU driver works.
 
+## CUH model coverage and automatic hardware checks
+
+The goal is support across the PS4 CUH family, not a single hard-coded console. The Linux userspace and APKLayer bundle are x86_64 and are shared where the hardware exposes a compatible AMD GCN graphics stack. Kernel boot support, GPU initialization, HDMI/audio and controller devices can vary by CUH revision and motherboard/GPU configuration; one Belize kernel cannot honestly be declared universal without per-model boot evidence. Do not select a kernel solely from a guessed CUH number.
+
+Run the hardware preflight from the PS4 Linux desktop:
+
+```sh
+sudo bash translayer/linux/scripts/check-ps4-compatibility.sh
+```
+
+It records kernel, architecture, CPU, GPU/PCI, DRM nodes, Mesa/EGL, Wayland and APKLayer status. Missing render nodes or a software-only renderer block the hardware-accelerated acceptance gate. The report is diagnostic and does not certify boot compatibility. Maintain a tested matrix with exact CUH label, board/GPU identity, kernel asset and hash, boot result, Mesa renderer, HDMI/audio and DualShock 4 results before marking a model supported.
+
 ## APKLayer runtime
 
 The upstream APKLayer source is pinned as the Git submodule
@@ -68,7 +80,6 @@ group (then log out/in) to read transferred files.
 - `GET /api/library`: lists top-level APK and XAPK files.
 - `GET /api/system`: reads real RAM data; FPS is not fabricated.
 - `GET /api/runtime`: reports whether APKLayer, Wayland and a DRM render node are present.
-- `GET /api/runtime`: reports CLI, Wayland and GPU-device readiness.
 - `POST /api/launch`: launches a validated APK through APKLayer.
 
 APKLayer documents APK install/run. XAPK is a container that may contain
@@ -85,7 +96,7 @@ First acceptance test remains Red Ball 4.
 
 ## Acceptance gates
 
-1. Belize kernel boots on the exact PS4 CUH model.
+1. The selected kernel boots on the exact PS4 CUH/model-board variant; record the kernel hash and boot result.
 2. Mesa reports the PS4 GPU and EGL/GLES hardware renderer.
 3. APKLayer runtime setup and `apklayer status` succeed in Wayland.
 4. A known x86_64 APK installs and opens.
