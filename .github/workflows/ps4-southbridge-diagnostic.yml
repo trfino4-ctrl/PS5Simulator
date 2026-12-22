@@ -1,0 +1,36 @@
+name: Build PS4 Southbridge Detector
+
+on:
+  push:
+    branches: [apklayer-ps4-linux]
+    paths:
+      - "translayer/ps4-diagnostics/**"
+      - ".github/workflows/ps4-southbridge-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build read-only PS4 diagnostic payload
+        run: |
+          set -euo pipefail
+          make -C translayer/ps4-diagnostics
+          file translayer/ps4-diagnostics/which-southbridge.elf
+          readelf -h translayer/ps4-diagnostics/which-southbridge.elf | grep -q 'Class:.*ELF64'
+          readelf -h translayer/ps4-diagnostics/which-southbridge.elf | grep -Eq 'Machine:.*X86-64'
+          test -s translayer/ps4-diagnostics/which-southbridge.bin
+          sha256sum translayer/ps4-diagnostics/which-southbridge.bin
+      - name: Upload detector payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: APEX-PS4-Southbridge-Detector
+          path: |
+            translayer/ps4-diagnostics/which-southbridge.bin
+            translayer/ps4-diagnostics/README.md
+          if-no-files-found: error
+          retention-days: 30
