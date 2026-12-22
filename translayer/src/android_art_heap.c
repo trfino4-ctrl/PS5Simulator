@@ -152,9 +152,9 @@ ApexAndroidArtHeapStatus apex_android_art_heap_alloc_array(
     return APEX_ANDROID_ART_HEAP_OK;
 }
 
-ApexAndroidArtHeapStatus apex_android_art_heap_get_field(
+ApexAndroidArtHeapStatus apex_android_art_heap_get_field_wide(
     const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
-    uint32_t *out_value) {
+    uint64_t *out_value) {
     const ApexAndroidArtHeapObject *object = heap_object_const(heap, handle);
     uint32_t i;
     if (out_value != NULL) *out_value = 0u;
@@ -170,9 +170,22 @@ ApexAndroidArtHeapStatus apex_android_art_heap_get_field(
     return APEX_ANDROID_ART_HEAP_ERR_FIELD;
 }
 
-ApexAndroidArtHeapStatus apex_android_art_heap_set_field(
+ApexAndroidArtHeapStatus apex_android_art_heap_get_field(
+    const ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
+    uint32_t *out_value) {
+    uint64_t value = 0u;
+    ApexAndroidArtHeapStatus status;
+    if (out_value != NULL) *out_value = 0u;
+    if (out_value == NULL) return APEX_ANDROID_ART_HEAP_ERR_ARGUMENT;
+    status = apex_android_art_heap_get_field_wide(heap, handle, field_idx,
+                                                  &value);
+    if (status == APEX_ANDROID_ART_HEAP_OK) *out_value = (uint32_t)value;
+    return status;
+}
+
+ApexAndroidArtHeapStatus apex_android_art_heap_set_field_wide(
     ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
-    uint32_t value) {
+    uint64_t value) {
     ApexAndroidArtHeapObject *object = heap_object(heap, handle);
     uint32_t i, free_slot = UINT32_MAX;
     if (object == NULL) return APEX_ANDROID_ART_HEAP_ERR_HANDLE;
@@ -191,6 +204,13 @@ ApexAndroidArtHeapStatus apex_android_art_heap_set_field(
     object->fields[free_slot].value = value;
     object->fields[free_slot].occupied = 1u;
     return APEX_ANDROID_ART_HEAP_OK;
+}
+
+ApexAndroidArtHeapStatus apex_android_art_heap_set_field(
+    ApexAndroidArtHeap *heap, uint32_t handle, uint32_t field_idx,
+    uint32_t value) {
+    return apex_android_art_heap_set_field_wide(heap, handle, field_idx,
+                                                (uint64_t)value);
 }
 
 ApexAndroidArtHeapStatus apex_android_art_heap_array_get(
