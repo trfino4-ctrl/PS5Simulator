@@ -82,6 +82,7 @@ def main():
     parser.add_argument("--kernel", help="local kernel candidate to verify against the detected profile")
     parser.add_argument("--json", action="store_true", help="print machine-readable report")
     parser.add_argument("--signals-json", help="read detection signals from a JSON file (for tests; keys may include lspci and platform-identifying sysfs paths)")
+    parser.add_argument("--southbridge-id", help="explicit hw.sce_subsys_subid value from the APEX/GoldHEN diagnostic payload (for example 0x30201)")
     args = parser.parse_args()
     registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
     if args.signals_json:
@@ -90,6 +91,8 @@ def main():
             parser.error("--signals-json must contain a JSON object with string keys and values")
     else:
         signals = collect_signals()
+    if args.southbridge_id:
+        signals["southbridge_id"] = args.southbridge_id
     hits = identify(signals, registry)
     report = {"detected_platforms": hits, "signals": signals, "selection": None, "install_allowed": False}
     if len(hits) == 1:
