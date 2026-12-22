@@ -18,7 +18,23 @@ typedef unsigned int u_int;
 #include <orbis/VideoOut.h>
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
+
+/*
+ * Some bundled OpenOrbis toolchain images ship Net.h with incomplete
+ * zero-argument declarations. Rename those header declarations while it is
+ * included, then provide the verified PS4 ABI prototypes below.
+ */
+#define sceNetInit apex_sdk_legacy_sceNetInit
+#define sceNetPoolCreate apex_sdk_legacy_sceNetPoolCreate
+#define sceNetPoolDestroy apex_sdk_legacy_sceNetPoolDestroy
 #include <orbis/Net.h>
+#undef sceNetInit
+#undef sceNetPoolCreate
+#undef sceNetPoolDestroy
+
+extern int sceNetInit(void);
+extern int sceNetPoolCreate(const char *name, int size, int flags);
+extern void sceNetPoolDestroy(int pool_id);
 
 /* Older OpenOrbis SDK headers omit these VideoOut enum names. */
 #ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
@@ -596,11 +612,20 @@ static int copy_multiboot_asset(const char *relative, const char *destination) {
 static int detect_multiboot_payload(char *firmware, size_t firmware_size,
                                     const char **payload_relative,
                                     const char **payload_destination) {
-    OrbisKernelSwVersion version;
+    /*
+     * Keep the firmware structure local: older OpenOrbis SDK snapshots omit
+     * the OrbisKernelSwVersion typedef although the kernel export exists.
+     * Its documented ABI is 0x28 bytes: size, 0x1c-byte version string, value.
+     */
+    struct ApexKernelSwVersion {
+        size_t Size;
+        char VersionString[0x1C];
+        uint32_t Version;
+    } version;
     int major = 0, minor = 0, patch = 0;
     memset(&version, 0, sizeof(version));
     version.Size = sizeof(version);
-    if (sceKernelGetSystemSwVersion(&version) < 0) return -1;
+    if (((int (*)(void *))sceKernelGetSystemSwVersion)(&version) < 0) return -1;
     snprintf(firmware, firmware_size, "%s", version.VersionString);
     if (sscanf(version.VersionString, " %d.%d.%d", &major, &minor, &patch) < 2)
         return -2;
