@@ -222,6 +222,31 @@ ApexJniStatus apex_jni_lookup_native(const ApexJniRegistry *registry,
     return APEX_JNI_OK;
 }
 
+ApexJniStatus apex_jni_unregister_natives(ApexJniRegistry *registry,
+    const char *class_name) {
+    uint32_t read_index, write_index = 0u;
+    if (registry == NULL || class_name == NULL) return APEX_JNI_ERR_ARGUMENT;
+    if (registry->count > APEX_JNI_MAX_METHODS) return APEX_JNI_ERR_CORRUPT;
+    if (!is_class_name_valid(class_name)) return APEX_JNI_ERR_NAME;
+
+    /* Compact in place; no allocation and no partial mutation on validation failure. */
+    for (read_index = 0u; read_index < registry->count; ++read_index) {
+        ApexJniRegisteredMethod *entry = &registry->entries[read_index];
+        if (strcmp(entry->class_name, class_name) != 0) {
+            if (write_index != read_index)
+                registry->entries[write_index] = *entry;
+            ++write_index;
+        }
+    }
+    if (write_index < registry->count) {
+        memset(&registry->entries[write_index], 0,
+               (size_t)(registry->count - write_index) *
+               sizeof(registry->entries[0]));
+    }
+    registry->count = write_index;
+    return APEX_JNI_OK;
+}
+
 void apex_jni_registry_reset(ApexJniRegistry *registry) {
     if (registry != NULL) memset(registry, 0, sizeof(*registry));
 }
