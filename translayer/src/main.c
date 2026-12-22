@@ -734,24 +734,34 @@ static void draw_overview(const AppState *app, int controller_connected) {
     draw_text("/DATA/APKS", 1376, 598, 3, C_ACCENT);
     draw_text("AUTO SCAN ON", 1376, 640, 1, C_GREEN);
 
-    draw_text("RECENTLY ADDED", 378, 716, 2, C_WHITE);
+    draw_text("YOUR APK LIBRARY", 378, 716, 2, C_WHITE);
     if (app->package_count == 0) {
         draw_card(376, 758, 1480, 202, C_PANEL, C_BORDER);
         draw_text("YOUR LIBRARY IS EMPTY", 420, 806, 3, C_WHITE);
-        draw_text("NO GAME ART IS SHOWN UNTIL YOU ADD AN APK.", 420, 866, 2, C_MUTED);
-        draw_text("PRESS R1 TO OPEN THE LIBRARY AFTER COPYING A FILE.", 420, 912, 1, C_ACCENT);
+        draw_text("COPY AN APK OR XAPK INTO /DATA/APKS.", 420, 866, 2, C_MUTED);
+        draw_text("APEX RESCANS AUTOMATICALLY - TRIANGLE ALSO RESCANS.", 420, 912, 1, C_ACCENT);
     } else {
-        for (int i = 0; i < app->package_count && i < 3; ++i) {
-            int x = 376 + i * 496;
+        /* Show up to six discovered packages directly on Home. The full,
+           scrollable collection remains available in My Games. */
+        int visible_count = app->package_count < 6 ? app->package_count : 6;
+        for (int i = 0; i < visible_count; ++i) {
+            int col = i % 3;
+            int row = i / 3;
+            int x = 376 + col * 496;
+            int y = 752 + row * 104;
             const PackageInfo *item = &app->packages[i];
             (void)ensure_package_icon(item, i);
-            draw_card(x, 758, 472, 202, C_PANEL, i == 0 ? C_ACCENT : C_PURPLE);
-            draw_package_icon(i, x + 24, 798, 104);
-            draw_text_limited(item->name, x + 154, 812, 2, C_WHITE, 34);
+            draw_card(x, y, 472, 94, C_PANEL,
+                      i == app->selected_package ? C_ACCENT : C_PURPLE);
+            draw_package_icon(i, x + 14, y + 15, 64);
+            draw_text_limited(item->name, x + 94, y + 22, 1,
+                              i == app->selected_package ? C_WHITE : C_MUTED, 48);
             draw_text(item->is_xapk ? "XAPK PACKAGE" : "APK PACKAGE",
-                      x + 154, 864, 1, C_MUTED);
-            draw_text("OPEN LIBRARY FOR DETAILS", x + 154, 912, 1, C_ACCENT);
+                      x + 94, y + 58, 1, item->is_xapk ? C_PURPLE : C_ACCENT);
         }
+        if (app->package_count > 6)
+            draw_text("OPEN MY GAMES TO VIEW ALL PACKAGES",
+                      1370, 966, 1, C_MUTED);
     }
 }
 
