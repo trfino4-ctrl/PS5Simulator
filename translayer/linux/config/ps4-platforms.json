@@ -3,7 +3,9 @@
   "policy": "fail_closed",
   "platforms": {
     "belize": {
-      "aliases": ["belize"],
+      "aliases": [
+        "belize"
+      ],
       "support_state": "candidate",
       "kernel_asset": {
         "name": "Strawberry 7.1.7 General Belize",
@@ -12,25 +14,43 @@
         "sha256": "072113898347932c34888cfdc7556953ee27233c0727cc45f419a57119242480",
         "size_bytes": 20415488
       },
-      "notes": "CI checksum-verified candidate; not certified on every Belize CUH or firmware."
+      "notes": "CI checksum-verified candidate; not certified on every Belize CUH or firmware.",
+      "pci_subsystem_ids": [
+        "104d:90c8-90cf"
+      ]
     },
     "aeolia": {
-      "aliases": ["aeolia"],
+      "aliases": [
+        "aeolia"
+      ],
+      "pci_subsystem_ids": [
+        "104d:908f",
+        "104d:909e-90a4"
+      ],
       "support_state": "unverified",
       "kernel_asset": null,
-      "notes": "Platform alias reserved; add only after sourcing and validating a matching kernel."
+      "notes": "Aeolia southbridge family; no kernel asset pinned in APEX yet."
     },
     "baikal": {
-      "aliases": ["baikal"],
+      "aliases": [
+        "baikal"
+      ],
+      "pci_subsystem_ids": [
+        "104d:90d7-90de"
+      ],
       "support_state": "unverified",
       "kernel_asset": null,
-      "notes": "Platform alias reserved; do not reuse a Belize kernel."
+      "notes": "Baikal southbridge family; do not use Belize kernel."
     },
-    "other": {
-      "aliases": ["belize2", "belize-2", "yukon", "sylas"],
+    "belize2": {
+      "aliases": [
+        "belize2",
+        "belize-2"
+      ],
+      "pci_subsystem_ids": [],
       "support_state": "unverified",
       "kernel_asset": null,
-      "notes": "Aliases are hints only and are not authoritative motherboard mappings."
+      "notes": "Belize 2 is a distinct southbridge revision; Linux PCI identification may not distinguish it from other families. Require explicit board evidence."
     }
   },
   "detection_sources": [
@@ -39,6 +59,7 @@
     "/sys/class/dmi/id/board_name",
     "/sys/class/dmi/id/product_name",
     "/proc/cmdline",
-    "lspci -nn"
+    "lspci -nn",
+    "Sony southbridge PCI IDs (vendor 104d): Belize 90c8-90cf; Baikal 90d7-90de; Aeolia 908f and 909e-90a4. Belize 2 has no separate resolver mapping until validated."
   ]
 }
