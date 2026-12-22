@@ -506,29 +506,6 @@ static void inspect_zip(PackageInfo *item) {
     fclose(f);
 }
 
-/* OpenOrbis' bundled libc lstat path is unreliable on PS4 hardware.
- * Open with O_NOFOLLOW, then obtain metadata from the opened descriptor so
- * symlinks are rejected without relying on lstat/fstatat. */
-static int scan_path_stat(const char *path, struct stat *st) {
-    int fd;
-    int result;
-    int saved_errno;
-
-    if (path == NULL || st == NULL) {
-        errno = EINVAL;
-        return -1;
-    }
-
-    fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) return -1;
-
-    result = fstat(fd, st);
-    saved_errno = errno;
-    (void)close(fd);
-    if (result != 0) errno = saved_errno;
-    return result;
-}
-
 static void add_package(AppState *app, const char *directory, const char *name) {
     if (app->package_count >= MAX_PACKAGES) return;
     if (!has_suffix_ci(name, ".apk") && !has_suffix_ci(name, ".xapk")) return;
@@ -540,24 +517,30 @@ static void add_package(AppState *app, const char *directory, const char *name) 
     item->is_xapk = has_suffix_ci(name, ".xapk") ? 1 : 0;
 
     {
-        struct stat st;
-        /* The descriptor-based helper rejects symlinks and works around
-         * the OpenOrbis lstat implementation on PS4 hardware. */
-        if (scan_path_stat(item->path, &st) != 0) {
-            scan_log("PACKAGE_STAT_FAIL path=%s errno=%d", item->path,
+        /* Do not trust OpenOrbis' struct stat layout here: on hardware the
+         * st_mode field was populated with a timestamp-like value, causing
+         * genuine APK files to be rejected as non-regular. A successful
+         * binary fopen plus a positive seek length is sufficient for this
+         * read-only ZIP inventory pass. */
+        FILE *probe = fopen(item->path, "rb");
+        long file_size;
+        if (!probe) {
+            scan_log("PACKAGE_OPEN_FAIL path=%s errno=%d", item->path,
                      errno ? errno : EIO);
             return;
         }
-        if (!S_ISREG(st.st_mode)) {
-            scan_log("PACKAGE_REJECT_NOT_REGULAR path=%s mode=%lu",
-                     item->path, (unsigned long)st.st_mode);
+        if (fseek(probe, 0, SEEK_END) != 0) {
+            fclose(probe);
+            scan_log("PACKAGE_SEEK_FAIL path=%s", item->path);
             return;
         }
-        if (st.st_size <= 0) {
-            scan_log("PACKAGE_REJECT_EMPTY path=%s", item->path);
+        file_size = ftell(probe);
+        fclose(probe);
+        if (file_size <= 0) {
+            scan_log("PACKAGE_REJECT_EMPTY path=%s size=%ld", item->path, file_size);
             return;
         }
-        item->size = (uint64_t)st.st_size;
+        item->size = (uint64_t)file_size;
     }
     inspect_zip(item);
     {
@@ -687,37 +670,34 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
             scan_log("PATH_TOO_LONG parent=%s name=%s", path, entry->d_name);
             continue;
         }
-        /* Open with O_NOFOLLOW and fstat the descriptor: unlike lstat this
-         * avoids the known OpenOrbis libc lstat failure on real PS4 hardware. */
-        if (scan_path_stat(child, &st) != 0) {
-            int error_code = errno ? errno : EIO;
-            scan_log("STAT_OPEN_FAIL path=%s errno=%d", child, error_code);
-            continue;
-        }
-        if (S_ISREG(st.st_mode)) {
-            if (has_suffix_ci(entry->d_name, ".apk") || has_suffix_ci(entry->d_name, ".xapk")) {
-                int before = app->package_count;
-                app->scan_candidate_count++;
-                scan_log("CANDIDATE path=%s size=%llu", child,
-                         (unsigned long long)st.st_size);
-                add_package(app, path, entry->d_name);
-                if (app->package_count == before) {
-                    app->scan_invalid_count++;
-                    scan_log("REJECTED path=%s (not indexed; inspect add_package checks)", child);
+        if (has_suffix_ci(entry->d_name, ".apk") || has_suffix_ci(entry->d_name, ".xapk")) {
+            int before = app->package_count;
+            app->scan_candidate_count++;
+            scan_log("CANDIDATE path=%s", child);
+            add_package(app, path, entry->d_name);
+            if (app->package_count == before) {
+                app->scan_invalid_count++;
+                scan_log("REJECTED path=%s (not indexed; inspect add_package checks)", child);
+            } else {
+                const PackageInfo *item = &app->packages[app->package_count - 1];
+                scan_log("INDEXED path=%s size=%llu zip_valid=%u manifest=%u dex=%u",
+                         item->path, (unsigned long long)item->size,
+                         (unsigned)item->zip_valid, (unsigned)item->has_manifest,
+                         (unsigned)item->has_dex);
+            }
+        } else {
+            /* Probe directories with opendir rather than struct stat. This
+             * avoids the same PS4 libc stat-layout issue for traversal. */
+            DIR *subdir = opendir(child);
+            if (subdir) {
+                closedir(subdir);
+                if (depth < 3u) {
+                    scan_log("SUBDIR path=%s", child);
+                    scan_directory(app, child, depth + 1u);
                 } else {
-                    const PackageInfo *item = &app->packages[app->package_count - 1];
-                    scan_log("INDEXED path=%s size=%llu zip_valid=%u manifest=%u dex=%u",
-                             item->path, (unsigned long long)item->size,
-                             (unsigned)item->zip_valid, (unsigned)item->has_manifest,
-                             (unsigned)item->has_dex);
+                    scan_log("SKIP_DEPTH path=%s depth=%u", child, depth);
                 }
             }
-        } else if (S_ISDIR(st.st_mode) && depth < 3u) {
-            scan_log("SUBDIR path=%s", child);
-            scan_directory(app, child, depth + 1u);
-        } else {
-            scan_log("SKIP_NONREGULAR path=%s mode=%lu", child,
-                     (unsigned long)st.st_mode);
         }
         if (app->package_count >= MAX_PACKAGES) {
             scan_log("PACKAGE_LIMIT reached=%d", MAX_PACKAGES);
