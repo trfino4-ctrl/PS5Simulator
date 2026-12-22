@@ -18,6 +18,9 @@ static int art_field_owner_class(const ApexAndroidArtSession *session,
 
 static int art_type_is_instantiable(
     const ApexAndroidArtSession *session, uint32_t type_idx);
+static int art_array_component_type(
+    const ApexAndroidArtSession *session, uint32_t array_type_idx,
+    uint32_t *out_component_type_idx);
 static int art_class_allows_active_use(
     const ApexAndroidArtSession *session, uint32_t class_idx);
 
@@ -48,16 +51,20 @@ static ApexAndroidDexVmStatus art_object_operation(
             *out_value = handle;
             return APEX_ANDROID_DEX_VM_OK;
 
-        case APEX_ANDROID_DEX_OBJECT_NEW_ARRAY:
-            if (member_index >= session->dex_info.type_ids_count ||
-                argument > APEX_ANDROID_ART_HEAP_MAX_ARRAY_LENGTH)
+        case APEX_ANDROID_DEX_OBJECT_NEW_ARRAY: {
+            uint32_t component_type_idx = 0u;
+            if (argument > APEX_ANDROID_ART_HEAP_MAX_ARRAY_LENGTH ||
+                !art_array_component_type(
+                    session, member_index, &component_type_idx))
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
             heap_status = apex_android_art_heap_alloc_array(
-                session->heap, member_index, member_index, argument, &handle);
+                session->heap, member_index, component_type_idx,
+                argument, &handle);
             if (heap_status != APEX_ANDROID_ART_HEAP_OK)
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
             *out_value = handle;
             return APEX_ANDROID_DEX_VM_OK;
+        }
 
         case APEX_ANDROID_DEX_OBJECT_ARRAY_LENGTH:
             heap_status = apex_android_art_heap_array_length(
@@ -317,6 +324,75 @@ static int art_read_uleb128(const uint8_t *data, size_t size,
             return 1;
         }
         shift += 7u;
+    }
+    return 0;
+}
+
+static int art_type_descriptor(
+    const ApexAndroidArtSession *session, uint32_t type_idx,
+    const uint8_t **out_descriptor, size_t *out_length) {
+    const uint8_t *d;
+    uint32_t string_count, string_ids_off, type_ids_off;
+    uint32_t string_idx, string_data_off, declared_utf16_length;
+    size_t cursor, start;
+    if (out_descriptor != NULL) *out_descriptor = NULL;
+    if (out_length != NULL) *out_length = 0u;
+    if (session == NULL || session->image == NULL ||
+        session->image->data == NULL || out_descriptor == NULL ||
+        out_length == NULL || type_idx >= session->dex_info.type_ids_count ||
+        session->image->size < APEX_ANDROID_DEX_HEADER_SIZE)
+        return 0;
+    d = session->image->data;
+    string_count = art_read_u32(d + 56u);
+    string_ids_off = art_read_u32(d + 60u);
+    type_ids_off = art_read_u32(d + 68u);
+    if (string_count != session->dex_info.string_ids_count ||
+        (uint64_t)type_ids_off + (uint64_t)session->dex_info.type_ids_count * 4u >
+            session->image->size ||
+        (uint64_t)string_ids_off + (uint64_t)string_count * 4u >
+            session->image->size)
+        return 0;
+    string_idx = art_read_u32(
+        d + type_ids_off + (size_t)type_idx * 4u);
+    if (string_idx >= string_count) return 0;
+    string_data_off = art_read_u32(
+        d + string_ids_off + (size_t)string_idx * 4u);
+    if (string_data_off >= session->image->size) return 0;
+    cursor = string_data_off;
+    if (!art_read_uleb128(d, session->image->size,
+                          &cursor, &declared_utf16_length))
+        return 0;
+    (void)declared_utf16_length;
+    start = cursor;
+    while (cursor < session->image->size && d[cursor] != 0u)
+        ++cursor;
+    if (cursor >= session->image->size || cursor == start)
+        return 0;
+    *out_descriptor = d + start;
+    *out_length = cursor - start;
+    return 1;
+}
+
+static int art_array_component_type(
+    const ApexAndroidArtSession *session, uint32_t array_type_idx,
+    uint32_t *out_component_type_idx) {
+    const uint8_t *array_descriptor, *candidate;
+    size_t array_length, candidate_length;
+    uint32_t i;
+    if (out_component_type_idx != NULL) *out_component_type_idx = 0u;
+    if (out_component_type_idx == NULL ||
+        !art_type_descriptor(session, array_type_idx,
+                             &array_descriptor, &array_length) ||
+        array_length < 2u || array_descriptor[0] != (uint8_t)'[')
+        return 0;
+    for (i = 0u; i < session->dex_info.type_ids_count; ++i) {
+        if (art_type_descriptor(session, i, &candidate, &candidate_length) &&
+            candidate_length == array_length - 1u &&
+            memcmp(candidate, array_descriptor + 1u,
+                   candidate_length) == 0) {
+            *out_component_type_idx = i;
+            return 1;
+        }
     }
     return 0;
 }
