@@ -544,10 +544,13 @@ static void add_package(AppState *app, const char *directory, const char *name) 
     app->package_count++;
 }
 
+static void load_control_assignments(AppState *app);
+
 static void refresh_selected_runtime(AppState *app) {
     const PackageInfo *item;
 
     if (app == NULL) return;
+    load_control_assignments(app);
     apex_android_runtime_reset(&app->selected_runtime);
     apex_android_boot_reset(&app->boot_session);
     app->boot_attempted = 0u;
@@ -918,12 +921,10 @@ static const char *CONTROL_BUTTONS[15] = {
     "L3", "R3", "DPAD UP", "DPAD DOWN", "DPAD LEFT", "DPAD RIGHT", "OPTIONS"
 };
 
-static void save_control_assignments(AppState *app) {
-    char path[MAX_PATH_LEN];
-    FILE *f;
-    if (!app) return;
-    (void)mkdir("/data/apex", 0777);
-    if (app->selected_package >= 0 && app->selected_package < app->package_count) {
+static void control_profile_path(const AppState *app, char *path, size_t capacity) {
+    if (!path || capacity == 0) return;
+    if (app && app->selected_package >= 0 &&
+        app->selected_package < app->package_count) {
         char safe_name[96];
         size_t n = 0;
         const char *src = app->packages[app->selected_package].name;
@@ -933,16 +934,62 @@ static void save_control_assignments(AppState *app) {
             safe_name[n++] = (isalnum((unsigned char)ch) || ch == '_' || ch == '-') ? ch : '_';
         }
         safe_name[n] = '\\0';
-        snprintf(path, sizeof(path), "/data/apex/controls_%s.cfg", safe_name[0] ? safe_name : "default");
+        snprintf(path, capacity, "/data/apex/controls_%s.cfg",
+                 safe_name[0] ? safe_name : "default");
     } else {
-        snprintf(path, sizeof(path), "/data/apex/controls_default.cfg");
+        snprintf(path, capacity, "/data/apex/controls_default.cfg");
     }
-    f = fopen(path, "w");
+}
+
+static void load_control_assignments(AppState *app) {
+    char path[MAX_PATH_LEN];
+    char line[64];
+    FILE *f;
+    static const uint8_t defaults[12] = {0,3,2,6,8,1,2,3,4,9,14,10};
+    if (!app) return;
+    memcpy(app->custom_button_map, defaults, sizeof(defaults));
+    app->controls_saved = 0;
+    control_profile_path(app, path, sizeof(path));
+    f = fopen(path, "r");
     if (!f) return;
-    fprintf(f, "APEX_CONTROLS_V1\\n");
-    for (int i = 0; i < 12; ++i)
-        fprintf(f, "%d=%u\\n", i, (unsigned)app->custom_button_map[i]);
+    if (!fgets(line, sizeof(line), f) ||
+        strcmp(line, "APEX_CONTROLS_V1\n") != 0) {
+        fclose(f);
+        return;
+    }
+    for (int i = 0; i < 12 && fgets(line, sizeof(line), f); ++i) {
+        int action = -1;
+        unsigned button = 0;
+        if (sscanf(line, "%d=%u", &action, &button) == 2 &&
+            action >= 0 && action < 12 && button < 15)
+            app->custom_button_map[action] = (uint8_t)button;
+    }
     fclose(f);
+    app->controls_saved = 1;
+}
+
+static void save_control_assignments(AppState *app) {
+    char path[MAX_PATH_LEN];
+    FILE *f;
+    if (!app) return;
+    (void)mkdir("/data/apex", 0777);
+    control_profile_path(app, path, sizeof(path));
+    f = fopen(path, "w");
+    if (!f) {
+        app->controls_saved = 0;
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "CANNOT SAVE CONTROL PROFILE");
+        return;
+    }
+    fprintf(f, "APEX_CONTROLS_V1\n");
+    for (int i = 0; i < 12; ++i)
+        fprintf(f, "%d=%u\n", i, (unsigned)app->custom_button_map[i]);
+    if (fclose(f) != 0) {
+        app->controls_saved = 0;
+        snprintf(app->scan_message, sizeof(app->scan_message),
+                 "CONTROL PROFILE WRITE FAILED");
+        return;
+    }
     app->controls_saved = 1;
 }
 static void draw_settings(const AppState *app, int controller_connected) {
@@ -1336,7 +1383,7 @@ int main(void) {
     boot_log("main-enter", 0);
     memset(&app, 0, sizeof(app));
     app.page = 0;
-    { const uint8_t defaults[12] = {0,3,2,6,8,1,2,3,4,9,14,10}; memcpy(app.custom_button_map, defaults, sizeof(defaults)); }
+    load_control_assignments(&app);
     snprintf(app.scan_message, sizeof(app.scan_message), "PRESS TRIANGLE TO INDEX APK / XAPK FILES");
 
     int user_id = -1;
