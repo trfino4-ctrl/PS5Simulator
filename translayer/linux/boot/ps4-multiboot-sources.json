@@ -4,31 +4,47 @@
     "project": "PS4 Multiboot",
     "repository": "https://github.com/blue0x1/PS4-Multiboot",
     "license": "GPL-2.0",
-    "integration": "external-loader-required"
+    "integration": "pinned-release-assets-plus-goldhen-payload-handoff",
+    "release": "v1.5.0-beta.10",
+    "release_url": "https://github.com/blue0x1/PS4-Multiboot/releases/tag/v1.5.0-beta.10"
   },
   "firmware": {
-    "minimum": "5.05",
-    "maximum_declared_upstream": "14.02",
-    "user_firmware_validation_required": true
+    "standard_payload": "5.05-14.00",
+    "special_payload": "14.02-only",
+    "user_firmware": "11.50",
+    "selected_payload": "linux-2048mb.bin"
   },
   "platforms": {
     "aeolia": {
-      "southbridge_ids": ["0x10100", "0x10200", "0x10300"],
+      "southbridge_ids": [
+        "0x10100",
+        "0x10200",
+        "0x10300"
+      ],
       "kernel_family": "aeolia",
       "status": "needs-hardware-validation"
     },
     "belize": {
-      "southbridge_ids": ["0x20100", "0x20200"],
+      "southbridge_ids": [
+        "0x20100",
+        "0x20200"
+      ],
       "kernel_family": "belize",
       "status": "candidate-kernel-ci-verified-not-console-boot-tested"
     },
     "baikal": {
-      "southbridge_ids": ["0x30100", "0x30200", "0x30201"],
+      "southbridge_ids": [
+        "0x30100",
+        "0x30200",
+        "0x30201"
+      ],
       "kernel_family": "baikal",
       "status": "needs-hardware-validation"
     },
     "belize2": {
-      "southbridge_ids": ["0x40100"],
+      "southbridge_ids": [
+        "0x40100"
+      ],
       "kernel_family": "belize2",
       "status": "needs-hardware-validation"
     }
@@ -37,13 +53,29 @@
     "bzImage",
     "initramfs.cpio.gz",
     "bootargs.txt",
-    "linux-payload.elf"
+    "linux-2048mb.bin",
+    "ps4-mesa.tar.xz"
   ],
   "safety_gates": [
     "Never select a kernel from CUH model alone.",
-    "Require an exact, unambiguous Southbridge ID before kernel selection.",
-    "Verify SHA-256 for every downloaded boot asset.",
-    "Do not overwrite existing boot files without an explicit backup.",
+    "Verify every upstream release asset against its pinned SHA-256.",
+    "Select the standard payload for firmware 5.05-14.00; select the special payload only for 14.02.",
+    "Do not overwrite existing files without a timestamped backup.",
+    "Do not claim payload launch until a documented GoldHEN hand-off is implemented and tested.",
     "Do not claim Linux is bootable until the exact console completes a boot test."
-  ]
+  ],
+  "payload_selection": {
+    "firmware_5_05_to_14_00": "linux-2048mb.bin",
+    "firmware_14_02": "linux-2048mb-14.02.bin",
+    "firmware_11_50": "linux-2048mb.bin",
+    "selection_source": "GoldHEN firmware version; fail closed if unsupported"
+  },
+  "install_paths": {
+    "bzImage": "/data/linux/boot/bzImage",
+    "initramfs.cpio.gz": "/data/linux/boot/initramfs.cpio.gz",
+    "bootargs.txt": "/data/linux/boot/bootargs.txt",
+    "linux-2048mb.bin": "/data/payloads/linux-2048mb.bin",
+    "linux-2048mb-14.02.bin": "/data/payloads/linux-2048mb-14.02.bin",
+    "ps4-mesa.tar.xz": "/user/home/ps4-mesa.tar.xz"
+  }
 }
