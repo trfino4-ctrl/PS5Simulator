@@ -106,6 +106,7 @@ The first deliverable is a **Belize-qualified Linux image or package**, not a PS
 - [ ] GPU/audio/input/network/thermal validation passed on the target console.
 - [ ] APKLayer x86_64 runtime built and launched on Belize.
 - [ ] Red Ball 4 tested.
-- [ ] APEX launcher integrated.
+- [x] APEX launcher frontend and local API service source integrated.
+- [ ] APEX launcher included in a bootable Linux image and verified on Belize.
 
 **No APEX Belize boot, APK launch, performance or game compatibility is claimed yet.** The 7.1.7 hardware evidence is from one CUH-7116B Pro; the candidate must still be validated on the user's own Belize console.
