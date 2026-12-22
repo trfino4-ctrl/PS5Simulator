@@ -1387,8 +1387,18 @@ int main(void) {
                 pad_handle = scePadOpen(user_id, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
         }
 
-        if (pad_handle >= 0 && scePadReadState(pad_handle, &pad) >= 0)
-            connected = (pad.connected != 0);
+        int pad_read_rc = -1;
+        if (pad_handle >= 0)
+            pad_read_rc = scePadReadState(pad_handle, &pad);
+
+        if (pad_handle >= 0 && pad_read_rc >= 0 && pad.connected != 0) {
+            connected = 1;
+        } else if (pad_handle >= 0) {
+            /* A disconnected or stale handle must not block later reconnects. */
+            scePadClose(pad_handle);
+            pad_handle = -1;
+            previous_buttons = 0;
+        }
 
         /* Re-index periodically so phone/FTP file transfers appear automatically. */
         if (frame_id > 1 && (frame_id % 180) == 0)
