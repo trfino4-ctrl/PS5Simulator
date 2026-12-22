@@ -24,6 +24,17 @@ class PlatformResolverTests(unittest.TestCase):
         self.assertEqual(resolver.identify({"lspci": "00:1f.0 [104d:908f]"}, REGISTRY), ["aeolia"])
         self.assertEqual(resolver.identify({"lspci": "00:1f.0 [104d:90a1]"}, REGISTRY), ["aeolia"])
 
+    def test_detects_all_four_families_from_southbridge_id(self):
+        cases = {
+            "0x10300": "aeolia",
+            "0x20200": "belize",
+            "0x30201": "baikal",
+            "0x40100": "belize2",
+        }
+        for southbridge_id, expected in cases.items():
+            with self.subTest(southbridge_id=southbridge_id):
+                self.assertEqual(resolver.identify({"southbridge_id": southbridge_id}, REGISTRY), [expected])
+
     def test_unknown_is_not_guessed(self):
         self.assertEqual(resolver.identify({"lspci": "00:1f.0 [1234:5678]"}, REGISTRY), [])
 
