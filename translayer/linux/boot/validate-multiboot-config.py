@@ -11,7 +11,7 @@ def main() -> int:
     data = json.loads(CONFIG.read_text(encoding="utf-8"))
     assert data["schema_version"] == 1
     assert data["upstream"]["license"] == "GPL-2.0"
-    assert data["upstream"]["integration"] == "external-loader-required"
+    assert data["upstream"]["integration"] == "pinned-release-assets-plus-goldhen-payload-handoff"
     assert set(data["platforms"]) == {"aeolia", "belize", "baikal", "belize2"}
     seen = set()
     for family, platform in data["platforms"].items():
