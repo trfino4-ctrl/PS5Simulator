@@ -16,6 +16,7 @@ static ApexAndroidDexVmStatus run(const uint16_t *code, uint32_t code_count,
     config.code_units = code;
     config.code_unit_count = code_count;
     config.registers = registers;
+    config.wide_registers = NULL;
     config.register_count = register_count;
     config.instruction_budget = budget;
     config.invoke_callback = NULL;
@@ -135,6 +136,44 @@ static void test_move_formats_and_const16(void) {
     assert(run(code, (uint32_t)(sizeof(code) / sizeof(code[0])),
         registers, 3u, 32u, &result) == APEX_ANDROID_DEX_VM_OK);
     assert(result.return_value == UINT32_C(0x1234));
+}
+
+
+static void test_wide_constants_moves_and_return(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0016), UINT16_C(0xfffe), /* const-wide/16 v0, -2 */
+        UINT16_C(0x2004),                  /* move-wide v2, v0 */
+        UINT16_C(0x0210)                   /* return-wide v2 */
+    };
+    const uint16_t full_code[] = {
+        UINT16_C(0x0018), UINT16_C(0xdef0), UINT16_C(0x9abc),
+        UINT16_C(0x5678), UINT16_C(0x1234), /* const-wide v0, 0x123456789abcdef0 */
+        UINT16_C(0x0010)                    /* return-wide v0 */
+    };
+    uint32_t registers[4] = {0u, 0u, 0u, 0u};
+    uint64_t wide[4] = {0u, 0u, 0u, 0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.wide_registers = wide;
+    config.register_count = 4u;
+    config.instruction_budget = 16u;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && !result.return_is_void);
+    assert(result.return_value_wide == UINT64_C(0xfffffffffffffffe));
+    assert(wide[2] == UINT64_C(0xfffffffffffffffe));
+
+    config.code_units = full_code;
+    config.code_unit_count = (uint32_t)(sizeof(full_code) / sizeof(full_code[0]));
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.return_value_wide == UINT64_C(0x123456789abcdef0));
+
+    config.wide_registers = NULL;
+    assert(apex_android_dex_vm_execute(&config, &result) ==
+           APEX_ANDROID_DEX_VM_ERR_REGISTER);
 }
 
 static void test_conditional_branch_taken_and_not_taken(void) {
@@ -618,6 +657,7 @@ int main(void) {
     test_invoke_requires_dispatcher_and_immediate_result();
     test_const_arithmetic_return();
     test_move_formats_and_const16();
+    test_wide_constants_moves_and_return();
     test_conditional_branch_taken_and_not_taken();
     test_literal_arithmetic_and_signed_shift();
     test_division_by_zero_and_register_bounds();
