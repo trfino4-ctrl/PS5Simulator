@@ -651,6 +651,45 @@ static void build_wide_argument_dex(uint8_t dex[382]) {
     put32(dex+8u,checksum);
 }
 
+static void test_art_session_binds_heap_and_executes_new_instance(void) {
+    uint8_t seed[356], dex[358];
+    uint32_t checksum;
+    ApexAndroidDexImage image;
+    ApexAndroidArtSession session;
+    ApexAndroidArtHeap heap;
+    ApexAndroidArtResult result;
+
+    build_method_dex(seed);
+    memcpy(dex, seed, sizeof(seed));
+    memset(dex + sizeof(seed), 0, sizeof(dex) - sizeof(seed));
+    put32(dex + 32u, (uint32_t)sizeof(dex));
+    put32(dex + 104u, 182u); /* data_size grows with the extra code unit */
+    put32(dex + 348u, 3u);    /* three code units */
+    put16(dex + 352u, UINT16_C(0x0022)); /* new-instance v0, type@0 */
+    put16(dex + 354u, 0u);
+    put16(dex + 356u, UINT16_C(0x0011)); /* return-object v0 */
+    checksum = (uint32_t)adler32(0L, Z_NULL, 0);
+    checksum = (uint32_t)adler32(checksum, dex + 12u,
+                                 (uInt)(sizeof(dex) - 12u));
+    put32(dex + 8u, checksum);
+
+    memset(&image, 0, sizeof(image));
+    image.data = dex;
+    image.size = sizeof(dex);
+    apex_android_art_heap_init(&heap);
+    assert(heap.objects != NULL && heap.classes != NULL);
+    assert(apex_android_art_session_init(
+        &session, &image, 128u, 8u) == APEX_ANDROID_ART_OK);
+    assert(apex_android_art_session_bind_heap(
+        &session, &heap) == APEX_ANDROID_ART_OK);
+    assert(apex_android_art_execute_method(
+        &session, 0u, NULL, 0u, &result) == APEX_ANDROID_ART_OK);
+    assert(result.returned && !result.return_is_void);
+    assert(result.return_value != 0u);
+    assert(heap.object_count == 1u);
+    apex_android_art_heap_reset(&heap);
+}
+
 static void test_art_maps_wide_parameter_words(void) {
     uint8_t dex[382];
     const uint32_t args[2]={UINT32_C(0x9abcdef0),UINT32_C(0x12345678)};
@@ -898,6 +937,7 @@ static void test_multidex_class_search_finds_secondary_dex(void) {
 
 int main(void) {
     test_art_session_executes_resolved_dex_method();
+    test_art_session_binds_heap_and_executes_new_instance();
     test_art_maps_wide_parameter_words();
     test_invoke_static_and_range_dispatch();
     test_invoke_move_result_wide();
