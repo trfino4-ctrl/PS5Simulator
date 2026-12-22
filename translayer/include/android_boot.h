@@ -4,6 +4,7 @@
 #include "android_package.h"
 #include "android_dex.h"
 #include "android_runtime.h"
+#include "android_art_backend.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -30,6 +31,7 @@ typedef enum {
     APEX_ANDROID_BOOT_STATE_RUNTIME_CONFIGURED,
     APEX_ANDROID_BOOT_STATE_BLOCKED_SPLITS,
     APEX_ANDROID_BOOT_STATE_BLOCKED_ART,
+    APEX_ANDROID_BOOT_STATE_APP_LAUNCHED,
     APEX_ANDROID_BOOT_STATE_FAILED
 } ApexAndroidBootState;
 
@@ -49,16 +51,21 @@ typedef struct {
     ApexPackageInfo package;
     ApexAndroidDexArchiveInfo dex;
     ApexAndroidRuntime runtime;
+    ApexAndroidArtStatus art_status;
+    ApexAndroidArtBackend art_backend;
 } ApexAndroidBootSession;
 
 /*
  * Validate an APK/XAPK, require a parsed application manifest, and configure
- * the Android metadata runtime. XAPK split installation and Android ART/DEX
- * execution are reported as explicit blockers rather than simulated success.
+ * the Android metadata runtime, then asks the Orbis ART provider to launch it.
+ * Without a compatible provider PRX the boot remains explicitly blocked; it
+ * never reports a preflight-only APK as launched.
  */
 ApexAndroidBootStatus apex_android_boot_prepare(
     ApexAndroidBootSession *session, const char *package_path);
 void apex_android_boot_reset(ApexAndroidBootSession *session);
+/* Call on a prepared session before discarding it or preparing another APK. */
+void apex_android_boot_shutdown(ApexAndroidBootSession *session);
 const char *apex_android_boot_state_string(ApexAndroidBootState state);
 const char *apex_android_boot_status_string(ApexAndroidBootStatus status);
 
