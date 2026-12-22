@@ -197,10 +197,11 @@ static void test_object_array_and_instance_field_callbacks(void) {
     const uint16_t code[] = {
         UINT16_C(0x0213), UINT16_C(0x0003), /* const/16 v2, 3 */
         UINT16_C(0x0313), UINT16_C(0x000d), /* const/16 v3, 13 */
+        UINT16_C(0x0513), UINT16_C(0x0002), /* const/16 v5, 2 (array index) */
         UINT16_C(0x0022), UINT16_C(0x0007), /* new-instance v0, type@7 */
         UINT16_C(0x2123), UINT16_C(0x0009), /* new-array v1, v2, type@9 */
-        UINT16_C(0x034b), UINT16_C(0x0201), /* aput v3, v1, v2 */
-        UINT16_C(0x0644), UINT16_C(0x0201), /* aget v6, v1, v2 */
+        UINT16_C(0x034b), UINT16_C(0x0501), /* aput v3, v1, v5 */
+        UINT16_C(0x0644), UINT16_C(0x0501), /* aget v6, v1, v5 */
         UINT16_C(0x1421),                   /* array-length v4, v1 */
         UINT16_C(0x0359), UINT16_C(0x000b), /* iput v3, v0, field@11 */
         UINT16_C(0x0752), UINT16_C(0x000b), /* iget v7, v0, field@11 */
