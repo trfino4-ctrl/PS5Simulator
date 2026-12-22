@@ -28,7 +28,7 @@ static ApexAndroidDexVmStatus art_object_operation(
 
     switch (operation) {
         case APEX_ANDROID_DEX_OBJECT_NEW_INSTANCE:
-            if (member_index >= session->image->info.type_ids_count)
+            if (member_index >= session->dex_info.type_ids_count)
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
             heap_status = apex_android_art_heap_alloc_object(
                 session->heap, member_index, APEX_ANDROID_ART_HEAP_MAX_FIELDS,
@@ -96,7 +96,7 @@ static ApexAndroidDexVmStatus art_object_operation(
                 APEX_ANDROID_DEX_VM_OK : APEX_ANDROID_DEX_VM_ERR_OBJECT;
 
         case APEX_ANDROID_DEX_OBJECT_INSTANCE_GET:
-            if (member_index >= session->image->info.field_ids_count ||
+            if (member_index >= session->dex_info.field_ids_count ||
                 argument > APEX_ANDROID_DEX_VALUE_OBJECT)
                 return APEX_ANDROID_DEX_VM_ERR_OBJECT;
             heap_status = apex_android_art_heap_get_field_wide(
@@ -163,6 +163,10 @@ ApexAndroidArtStatus apex_android_art_session_init(
         max_depth == 0u || max_depth > APEX_ANDROID_ART_MAX_DEPTH)
         return APEX_ANDROID_ART_ERR_ARGUMENT;
     memset(session, 0, sizeof(*session));
+    if (apex_android_dex_inspect_buffer(
+            image->data, image->size, &session->dex_info) !=
+        APEX_ANDROID_DEX_OK)
+        return APEX_ANDROID_ART_ERR_ARGUMENT;
     session->image = image;
     session->instruction_budget = instruction_budget;
     session->budget_remaining = instruction_budget;
