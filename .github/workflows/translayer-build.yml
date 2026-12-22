@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - translayer-foundation
+      - acl-art-orbis-port
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"
@@ -216,6 +217,12 @@ jobs:
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
               echo "PKG filesystem verified: eboot.bin and both GNM shader binaries are present."
+              if test -s /workspace/sce_module/libapex_art.prx; then
+                test -s "$extracted/uroot/sce_module/libapex_art.prx"
+                echo "Orbis ART provider PRX verified in PKG."
+              else
+                echo "::warning::No Orbis ART provider PRX was supplied; APK launch remains blocked at ART."
+              fi
             '
 
       - name: Upload PKG artifact
