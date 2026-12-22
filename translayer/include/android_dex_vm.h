@@ -41,7 +41,8 @@ typedef struct {
 typedef ApexAndroidDexVmStatus (*ApexAndroidDexInvokeCallback)(
     void *user_data, uint8_t invoke_opcode, uint32_t method_idx,
     const uint32_t *arguments, uint32_t argument_count,
-    uint32_t *out_return_value, uint8_t *out_return_is_void);
+    uint32_t *out_return_value, uint64_t *out_return_value_wide,
+    uint8_t *out_return_is_void, uint8_t *out_return_is_wide);
 
 typedef struct {
     const uint16_t *code_units;
@@ -79,8 +80,9 @@ typedef struct {
  *
  * This first interpreter slice supports integer moves/constants, integer
  * arithmetic, selected literal forms, conditional branches and returns.
- * Object/array operations, invokes, exceptions, monitor operations, wide and
- * floating-point values require the ART object/runtime layer and fail closed.
+ *  * Object/array operations, exceptions, monitor operations and floating-point
+ * values still require the ART object/runtime layer and fail closed. Invoke
+ * callbacks can return either a 32-bit or wide value.
  * invoke-* instructions are delegated through the optional callback; a
  * following move-result/move-result-object consumes its 32-bit return word.
  */
