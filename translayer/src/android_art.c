@@ -12,6 +12,117 @@ static ApexAndroidArtStatus art_execute_internal(
     const uint32_t *arguments, uint32_t argument_count,
     ApexAndroidArtResult *out_result);
 
+static ApexAndroidDexVmStatus art_object_operation(
+    void *user_data, uint8_t operation, uint32_t object_ref,
+    uint32_t member_index, uint32_t argument, uint64_t value,
+    uint64_t *out_value) {
+    ApexAndroidArtSession *session = (ApexAndroidArtSession *)user_data;
+    ApexAndroidArtHeapStatus heap_status;
+    uint64_t stored = value;
+    uint32_t handle = 0u, length = 0u;
+    if (out_value != NULL) *out_value = 0u;
+    if (session == NULL || session->image == NULL || out_value == NULL ||
+        session->heap == NULL || session->heap->objects == NULL ||
+        session->heap->classes == NULL)
+        return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+
+    switch (operation) {
+        case APEX_ANDROID_DEX_OBJECT_NEW_INSTANCE:
+            if (member_index >= session->image->info.type_ids_count)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            heap_status = apex_android_art_heap_alloc_object(
+                session->heap, member_index, APEX_ANDROID_ART_HEAP_MAX_FIELDS,
+                &handle);
+            if (heap_status != APEX_ANDROID_ART_HEAP_OK)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            *out_value = handle;
+            return APEX_ANDROID_DEX_VM_OK;
+
+        case APEX_ANDROID_DEX_OBJECT_NEW_ARRAY:
+            if (member_index >= session->image->info.type_ids_count ||
+                argument > APEX_ANDROID_ART_HEAP_MAX_ARRAY_LENGTH)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            heap_status = apex_android_art_heap_alloc_array(
+                session->heap, member_index, member_index, argument, &handle);
+            if (heap_status != APEX_ANDROID_ART_HEAP_OK)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            *out_value = handle;
+            return APEX_ANDROID_DEX_VM_OK;
+
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_LENGTH:
+            heap_status = apex_android_art_heap_array_length(
+                session->heap, object_ref, &length);
+            if (heap_status != APEX_ANDROID_ART_HEAP_OK)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            *out_value = length;
+            return APEX_ANDROID_DEX_VM_OK;
+
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_GET:
+            if (argument > APEX_ANDROID_DEX_VALUE_SHORT)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            heap_status = apex_android_art_heap_array_get_wide(
+                session->heap, object_ref, member_index, &stored);
+            if (heap_status != APEX_ANDROID_ART_HEAP_OK)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            switch (argument) {
+                case APEX_ANDROID_DEX_VALUE_WIDE: *out_value = stored; break;
+                case APEX_ANDROID_DEX_VALUE_BOOLEAN: *out_value = stored & 1u; break;
+                case APEX_ANDROID_DEX_VALUE_BYTE:
+                    *out_value = (uint64_t)(int64_t)(int8_t)(uint8_t)stored;
+                    break;
+                case APEX_ANDROID_DEX_VALUE_CHAR: *out_value = (uint16_t)stored; break;
+                case APEX_ANDROID_DEX_VALUE_SHORT:
+                    *out_value = (uint64_t)(int64_t)(int16_t)(uint16_t)stored;
+                    break;
+                default: *out_value = (uint32_t)stored; break;
+            }
+            return APEX_ANDROID_DEX_VM_OK;
+
+        case APEX_ANDROID_DEX_OBJECT_ARRAY_SET:
+            if (argument > APEX_ANDROID_DEX_VALUE_SHORT)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            switch (argument) {
+                case APEX_ANDROID_DEX_VALUE_BOOLEAN: stored &= 1u; break;
+                case APEX_ANDROID_DEX_VALUE_BYTE: stored &= UINT8_MAX; break;
+                case APEX_ANDROID_DEX_VALUE_CHAR:
+                case APEX_ANDROID_DEX_VALUE_SHORT: stored &= UINT16_MAX; break;
+                case APEX_ANDROID_DEX_VALUE_INT:
+                case APEX_ANDROID_DEX_VALUE_OBJECT: stored &= UINT32_MAX; break;
+                default: break;
+            }
+            heap_status = apex_android_art_heap_array_set_wide(
+                session->heap, object_ref, member_index, stored);
+            return heap_status == APEX_ANDROID_ART_HEAP_OK ?
+                APEX_ANDROID_DEX_VM_OK : APEX_ANDROID_DEX_VM_ERR_OBJECT;
+
+        case APEX_ANDROID_DEX_OBJECT_INSTANCE_GET:
+            if (member_index >= session->image->info.field_ids_count ||
+                argument > APEX_ANDROID_DEX_VALUE_OBJECT)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            heap_status = apex_android_art_heap_get_field_wide(
+                session->heap, object_ref, member_index, &stored);
+            if (heap_status != APEX_ANDROID_ART_HEAP_OK)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            *out_value = argument == APEX_ANDROID_DEX_VALUE_WIDE ?
+                stored : (uint32_t)stored;
+            return APEX_ANDROID_DEX_VM_OK;
+
+        case APEX_ANDROID_DEX_OBJECT_INSTANCE_SET:
+            if (member_index >= session->image->info.field_ids_count ||
+                argument > APEX_ANDROID_DEX_VALUE_OBJECT)
+                return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+            if (argument != APEX_ANDROID_DEX_VALUE_WIDE)
+                stored = (uint32_t)stored;
+            heap_status = apex_android_art_heap_set_field_wide(
+                session->heap, object_ref, member_index, stored);
+            return heap_status == APEX_ANDROID_ART_HEAP_OK ?
+                APEX_ANDROID_DEX_VM_OK : APEX_ANDROID_DEX_VM_ERR_OBJECT;
+
+        default:
+            return APEX_ANDROID_DEX_VM_ERR_OBJECT;
+    }
+}
+
 static ApexAndroidDexVmStatus art_invoke(
     void *user_data, uint8_t opcode, uint32_t method_idx,
     const uint32_t *arguments, uint32_t argument_count,
@@ -57,6 +168,15 @@ ApexAndroidArtStatus apex_android_art_session_init(
     session->budget_remaining = instruction_budget;
     session->max_depth = max_depth;
     session->status = APEX_ANDROID_ART_OK;
+    return APEX_ANDROID_ART_OK;
+}
+
+ApexAndroidArtStatus apex_android_art_session_bind_heap(
+    ApexAndroidArtSession *session, ApexAndroidArtHeap *heap) {
+    if (session == NULL || heap == NULL ||
+        heap->objects == NULL || heap->classes == NULL)
+        return APEX_ANDROID_ART_ERR_ARGUMENT;
+    session->heap = heap;
     return APEX_ANDROID_ART_OK;
 }
 
@@ -245,6 +365,8 @@ static ApexAndroidArtStatus art_execute_internal(
     config.invoke_callback = art_invoke;
     config.invoke_user_data = session;
     config.shared_budget_remaining = &session->budget_remaining;
+    config.object_callback = art_object_operation;
+    config.object_user_data = session;
 
     ++session->current_depth;
     vm_status = apex_android_dex_vm_execute(&config, &vm_result);
