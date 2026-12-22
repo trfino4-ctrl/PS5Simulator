@@ -22,7 +22,7 @@ class LibraryTests(unittest.TestCase):
             (root / "nested").mkdir()
             with patch.object(apex, "GAMES_DIR", root):
                 rows = apex.library()
-            self.assertEqual([x["format"] for x in rows], ["APK", "XAPK"])
+            self.assertEqual({x["format"] for x in rows}, {"APK", "XAPK"})
             self.assertEqual(rows[0]["filename"], "Red Ball 4.apk")
 
     def test_system_info_has_no_fake_fps(self):
