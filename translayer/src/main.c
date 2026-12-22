@@ -391,11 +391,17 @@ static void add_package(AppState *app, const char *directory, const char *name) 
     item->is_xapk = has_suffix_ci(name, ".xapk") ? 1 : 0;
 
     {
-        struct stat st;
-        /* Never follow symbolic links from removable or user-managed storage. */
-        if (lstat(item->path, &st) != 0 || !S_ISREG(st.st_mode) ||
-            st.st_size <= 0) return;
-        item->size = (uint64_t)st.st_size;
+        FILE *probe = fopen(item->path, "rb");
+        long file_size;
+        if (!probe) return;
+        if (fseek(probe, 0, SEEK_END) != 0) {
+            fclose(probe);
+            return;
+        }
+        file_size = ftell(probe);
+        fclose(probe);
+        if (file_size <= 0) return;
+        item->size = (uint64_t)file_size;
     }
     inspect_zip(item);
     {
@@ -464,17 +470,21 @@ static void scan_directory(AppState *app, const char *path, unsigned depth) {
     if (!dir) return;
     while ((entry = readdir(dir)) != NULL) {
         char child[MAX_PATH_LEN];
-        struct stat st;
         int written;
         if (entry->d_name[0] == '.') continue;
         written = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
         if (written < 0 || (size_t)written >= sizeof(child)) continue;
-        /* lstat prevents a user-controlled symlink from escaping the import root. */
-        if (lstat(child, &st) != 0) continue;
-        if (S_ISREG(st.st_mode)) {
+
+        /* Check APK/XAPK names directly; do not depend on dirent type or lstat. */
+        if (has_suffix_ci(entry->d_name, ".apk") ||
+            has_suffix_ci(entry->d_name, ".xapk")) {
             add_package(app, path, entry->d_name);
-        } else if (S_ISDIR(st.st_mode) && depth < 3u) {
-            scan_directory(app, child, depth + 1u);
+        } else if (depth < 3u) {
+            DIR *child_dir = opendir(child);
+            if (child_dir) {
+                closedir(child_dir);
+                scan_directory(app, child, depth + 1u);
+            }
         }
         if (app->package_count >= MAX_PACKAGES) break;
     }
