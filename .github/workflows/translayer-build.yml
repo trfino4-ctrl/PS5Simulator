@@ -176,6 +176,15 @@ jobs:
           (cd /tmp/create-gp4-src/cmd/create-gp4 && go build -o /tmp/create-gp4 .)
           chmod 0755 /tmp/create-gp4
 
+      - name: Download and verify PS4 Multiboot assets for the PKG
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 translayer/linux/boot/fetch-multiboot-release.py --output translayer/assets/multiboot
+          test -s translayer/assets/multiboot/data/linux/boot/bzImage
+          test -s translayer/assets/multiboot/data/payloads/linux-2048mb.bin
+          test -s translayer/assets/multiboot/user/home/ps4-mesa.tar.xz
+
       - name: Compile Orbis executable and create PKG
         shell: bash
         run: |
@@ -217,6 +226,14 @@ jobs:
               test -s "$extracted/uroot/eboot.bin"
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
+              test -s "$extracted/uroot/assets/multiboot/apex-multiboot-manifest.json"
+              test -s "$extracted/uroot/assets/multiboot/data/linux/boot/bzImage"
+              test -s "$extracted/uroot/assets/multiboot/data/linux/boot/initramfs.cpio.gz"
+              test -s "$extracted/uroot/assets/multiboot/data/linux/boot/bootargs.txt"
+              test -s "$extracted/uroot/assets/multiboot/data/payloads/linux-2048mb.bin"
+              test -s "$extracted/uroot/assets/multiboot/data/payloads/linux-2048mb-14.02.bin"
+              test -s "$extracted/uroot/assets/multiboot/user/home/ps4-mesa.tar.xz"
+              echo "PS4 Multiboot boot assets verified inside the final PKG."
               echo "PKG filesystem verified: eboot.bin and both GNM shader binaries are present."
               if test -s /workspace/sce_module/libapex_art.prx; then
                 test -s "$extracted/uroot/sce_module/libapex_art.prx"
