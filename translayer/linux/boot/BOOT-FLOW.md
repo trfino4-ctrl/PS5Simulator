@@ -10,9 +10,11 @@
    SHA-256 value.
 4. APEX stages the files into the PS4 Multiboot layout, preserving existing
    files and keeping timestamped backups before replacement.
-5. APEX requests the Linux payload hand-off.
-6. The PS4 boots the Multiboot initramfs/menu. After the user chooses or has
-   configured a Linux installation, the Linux desktop starts APEX automatically.
+5. APEX connects to GoldHEN's documented BinLoader TCP endpoint on localhost
+   port 9090 and streams the firmware-matched payload.
+6. The PS4 boots the Multiboot initramfs/menu. The first run still requires the
+   user to install or select a Linux root filesystem. APEX's Linux UI service
+   can start after it has been installed/enabled in that Linux desktop.
 
 ## Verified upstream file layout
 
@@ -29,13 +31,14 @@ payload must not be selected on 11.50.
 
 ## Launch boundary
 
-Upstream documents that the payload is run from GoldHEN's payload menu. A
-normal PS4 application cannot be assumed to have permission to execute a
-kernel payload merely because it can copy files. Therefore the PKG-to-payload
-handoff must be implemented against a documented GoldHEN-supported launch
-interface and tested on the target firmware. Until that is present, APEX must
-show a clear one-time "payload ready — launch from GoldHEN" handoff rather
-than claiming that Linux has started.
+GoldHEN advertises a BinLoader server on TCP port 9090. APEX now attempts a
+local connection to 127.0.0.1:9090 and streams the selected payload after
+staging. This avoids pretending that copying a .bin file executes it. GoldHEN
+describes BinLoader as experimental, so this path must be tested on the exact
+GoldHEN build and firmware before it can be called reliable. If the endpoint is
+unavailable, APEX reports the failure and leaves the staged files/backups in
+place. The app uses a short auto-start countdown on its Linux Boot page; Circle
+cancels it and Cross starts/retries immediately.
 
 Do not attempt to replace the PS4 system software, repartition the internal
 drive, or silently overwrite boot assets. The upstream installer owns Linux
@@ -63,7 +66,7 @@ filesystem has been installed.
 - [ ] Exact Southbridge ID is read and unknown IDs fail closed.
 - [ ] Every release asset matches its pinned SHA-256.
 - [ ] Staging preserves and backs up pre-existing files.
-- [ ] GoldHEN payload hand-off is supported on firmware 11.50.
+- [ ] Local GoldHEN BinLoader hand-off succeeds on the user's GoldHEN/11.50.
 - [ ] Multiboot menu reaches Linux on the user's CUH-2016B.
 - [ ] Linux desktop and PS4 GPU acceleration work.
 - [ ] APEX UI starts automatically after Linux desktop login.
