@@ -98,8 +98,8 @@ $(HOST_PACKAGE_TEST): src/android_package.c src/android_zip.c tests/test_android
 $(HOST_PACKAGE_MANIFEST_TEST): src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_runtime.c src/android_jni.c src/apex_controls.c tests/test_android_package_manifest.c include/android_package.h include/android_zip.h include/android_manifest.h include/android_dex.h include/android_boot.h include/android_runtime.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_package.c src/android_zip.c src/android_manifest.c src/android_dex.c src/android_boot.c src/android_runtime.c src/android_jni.c src/apex_controls.c tests/test_android_package_manifest.c -lz -o $@
 
-$(HOST_DEX_VM_TEST): src/android_art.c src/android_dex_vm.c src/android_dex_method.c src/android_dex_image.c src/android_dex.c src/android_zip.c tests/test_android_dex_vm.c include/android_art.h include/android_dex_vm.h include/android_dex.h include/android_zip.h | $(INTDIR)
-	$(HOST_CC) $(HOST_CFLAGS) src/android_art.c src/android_dex_vm.c src/android_dex_method.c src/android_dex_image.c src/android_dex.c src/android_zip.c tests/test_android_dex_vm.c -lz -o $@
+$(HOST_DEX_VM_TEST): src/android_art.c src/android_art_heap.c src/android_dex_vm.c src/android_dex_method.c src/android_dex_image.c src/android_dex.c src/android_zip.c tests/test_android_dex_vm.c include/android_art.h include/android_art_heap.h include/android_dex_vm.h include/android_dex.h include/android_zip.h | $(INTDIR)
+	$(HOST_CC) $(HOST_CFLAGS) src/android_art.c src/android_art_heap.c src/android_dex_vm.c src/android_dex_method.c src/android_dex_image.c src/android_dex.c src/android_zip.c tests/test_android_dex_vm.c -lz -o $@
 
 $(HOST_ART_HEAP_TEST): src/android_art_heap.c tests/test_android_art_heap.c include/android_art_heap.h | $(INTDIR)
 	$(HOST_CC) $(HOST_CFLAGS) src/android_art_heap.c tests/test_android_art_heap.c -o $@
