@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "project": "PS4 Multiboot",
+    "repository": "https://github.com/blue0x1/PS4-Multiboot",
+    "license": "GPL-2.0",
+    "integration": "external-loader-required"
+  },
+  "firmware": {
+    "minimum": "5.05",
+    "maximum_declared_upstream": "14.02",
+    "user_firmware_validation_required": true
+  },
+  "platforms": {
+    "aeolia": {
+      "southbridge_ids": ["0x10100", "0x10200", "0x10300"],
+      "kernel_family": "aeolia",
+      "status": "needs-hardware-validation"
+    },
+    "belize": {
+      "southbridge_ids": ["0x20100", "0x20200"],
+      "kernel_family": "belize",
+      "status": "candidate-kernel-ci-verified-not-console-boot-tested"
+    },
+    "baikal": {
+      "southbridge_ids": ["0x30100", "0x30200", "0x30201"],
+      "kernel_family": "baikal",
+      "status": "needs-hardware-validation"
+    },
+    "belize2": {
+      "southbridge_ids": ["0x40100"],
+      "kernel_family": "belize2",
+      "status": "needs-hardware-validation"
+    }
+  },
+  "required_boot_files": [
+    "bzImage",
+    "initramfs.cpio.gz",
+    "bootargs.txt",
+    "linux-payload.elf"
+  ],
+  "safety_gates": [
+    "Never select a kernel from CUH model alone.",
+    "Require an exact, unambiguous Southbridge ID before kernel selection.",
+    "Verify SHA-256 for every downloaded boot asset.",
+    "Do not overwrite existing boot files without an explicit backup.",
+    "Do not claim Linux is bootable until the exact console completes a boot test."
+  ]
+}
