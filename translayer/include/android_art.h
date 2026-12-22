@@ -34,6 +34,7 @@ typedef enum {
 typedef struct {
     const ApexAndroidDexImage *image;
     uint32_t instruction_budget;
+    uint32_t budget_remaining;
     uint32_t instructions_executed;
     uint32_t max_depth;
     uint32_t current_depth;
