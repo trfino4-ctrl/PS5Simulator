@@ -1455,6 +1455,49 @@ static void draw_browser(const AppState *app) {
     }
 }
 
+static void draw_boot_notice(const AppState *app) {
+    const char *title;
+    const char *detail;
+    Color accent = C_YELLOW;
+    if (!app || !app->boot_attempted) return;
+
+    if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_ART) {
+        title = "ANDROID GAME CANNOT START YET";
+        detail = "ART / DEX EXECUTION ENGINE IS NOT IMPLEMENTED.";
+    } else if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_SPLITS) {
+        title = "XAPK GAME CANNOT START YET";
+        detail = "XAPK SPLIT INSTALLER IS NOT IMPLEMENTED.";
+    } else if (app->boot_session.status == APEX_ANDROID_BOOT_OK) {
+        title = "BOOT CHECK COMPLETED";
+        detail = "PACKAGE PREPARATION FINISHED.";
+        accent = C_GREEN;
+    } else {
+        title = "BOOT CHECK FAILED";
+        detail = apex_android_boot_status_string(app->boot_session.status);
+        accent = C_RED;
+    }
+
+    /* Large, high-contrast report replaces the unreadable one-line footer error. */
+    fill_rect(350, 342, 1510, 390, C_BG);
+    fill_rect(350, 342, 1510, 5, accent);
+    fill_rect(350, 342, 5, 390, accent);
+    fill_rect(1855, 342, 5, 390, accent);
+    fill_rect(350, 727, 1510, 5, accent);
+    draw_text("APEX BOOT REPORT", 410, 390, 2, C_ACCENT);
+    draw_text(title, 410, 448, 4, C_WHITE);
+    draw_text_limited(detail, 410, 540, 2, accent, 92);
+    if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_ART) {
+        draw_text("APK PACKAGE AND DEX CHECKS PASSED.", 410, 600, 2, C_WHITE);
+        draw_text("THE ANDROID EXECUTION ENGINE IS THE MISSING PART.", 410, 638, 2, C_MUTED);
+    } else if (app->boot_session.status == APEX_ANDROID_BOOT_BLOCKED_SPLITS) {
+        draw_text("THE XAPK CONTAINER WAS RECOGNIZED.", 410, 600, 2, C_WHITE);
+        draw_text("BASE / CONFIG SPLIT INSTALLATION IS STILL MISSING.", 410, 638, 2, C_MUTED);
+    } else {
+        draw_text("CHECK THE BOOT REPORT FOR THE REASON ABOVE.", 410, 610, 2, C_MUTED);
+    }
+    draw_text("PRESS CIRCLE OR MOVE TO ANOTHER GAME TO CLOSE", 410, 680, 2, C_ACCENT);
+}
+
 static void render(const AppState *app, int controller_connected) {
     clear_screen(C_BG);
     draw_header(controller_connected);
@@ -1467,6 +1510,7 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 5) draw_gpu_lab(app);
     else draw_browser(app);
     draw_footer();
+    draw_boot_notice(app);
     if (app->fps_visible) {
         char fps_text[32];
         snprintf(fps_text, sizeof(fps_text), "FPS: %d", app->fps_value);
@@ -1682,7 +1726,7 @@ int main(void) {
         }
         if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) && app.page != 3)
             scan_packages(&app);
-        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) app.page = 0;
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) { app.page = 0; app.boot_attempted = 0u; }
         if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && app.page == 2)
             boot_selected_package(&app);
 
