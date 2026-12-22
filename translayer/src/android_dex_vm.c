@@ -128,6 +128,7 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute_code_item(
     config.instruction_budget = instruction_budget;
     config.invoke_callback = NULL;
     config.invoke_user_data = NULL;
+    config.shared_budget_remaining = NULL;
     status = apex_android_dex_vm_execute(&config, &result);
     free(code_units);
     *out_result = result;
@@ -271,7 +272,9 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
         uint32_t next_pc;
         ApexAndroidDexVmStatus status = APEX_ANDROID_DEX_VM_OK;
 
-        if (result.instructions_executed >= config->instruction_budget) {
+        if (result.instructions_executed >= config->instruction_budget ||
+            (config->shared_budget_remaining != NULL &&
+             *config->shared_budget_remaining == 0u)) {
             result.status = APEX_ANDROID_DEX_VM_ERR_BUDGET;
             result.final_pc = pc;
             *out_result = result;
@@ -288,6 +291,8 @@ ApexAndroidDexVmStatus apex_android_dex_vm_execute(
         high = (uint8_t)(first >> 8);
         next_pc = pc + 1u;
         ++result.instructions_executed;
+        if (config->shared_budget_remaining != NULL)
+            --*config->shared_budget_remaining;
 
         /* DEX move-result must immediately follow an invoke instruction. */
         if (opcode != 0x0au && opcode != 0x0cu) {
