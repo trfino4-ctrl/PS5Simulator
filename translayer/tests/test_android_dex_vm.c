@@ -31,6 +31,8 @@ typedef struct {
     uint32_t expected_count;
     uint32_t expected_arguments[5];
     uint32_t return_value;
+    uint64_t return_value_wide;
+    uint8_t return_is_wide;
     uint32_t calls;
 } InvokeFixture;
 
@@ -49,10 +51,39 @@ static ApexAndroidDexVmStatus test_invoke_callback(
         assert(arguments[i] == fixture->expected_arguments[i]);
     ++fixture->calls;
     *out_return_value = fixture->return_value;
-    *out_return_value_wide = 0u;
+    *out_return_value_wide = fixture->return_value_wide;
     *out_return_is_void = 0u;
-    *out_return_is_wide = 0u;
+    *out_return_is_wide = fixture->return_is_wide;
     return APEX_ANDROID_DEX_VM_OK;
+}
+
+
+static void test_invoke_move_result_wide(void) {
+    const uint16_t code[] = {
+        UINT16_C(0x0071), UINT16_C(0x0008), UINT16_C(0x0000),
+        UINT16_C(0x000b), /* move-result-wide v0 */
+        UINT16_C(0x0010)  /* return-wide v0 */
+    };
+    uint32_t registers[2] = {0u, 0u};
+    uint64_t wide[2] = {0u, 0u};
+    ApexAndroidDexVmConfig config;
+    ApexAndroidDexVmResult result;
+    InvokeFixture fixture = {8u, 0u, {0u,0u,0u,0u,0u}, 0u,
+                             UINT64_C(0x123456789abcdef0), 1u, 0u};
+    memset(&config, 0, sizeof(config));
+    config.code_units = code;
+    config.code_unit_count = (uint32_t)(sizeof(code) / sizeof(code[0]));
+    config.registers = registers;
+    config.wide_registers = wide;
+    config.register_count = 2u;
+    config.instruction_budget = 16u;
+    config.invoke_callback = test_invoke_callback;
+    config.invoke_user_data = &fixture;
+    assert(apex_android_dex_vm_execute(&config, &result) == APEX_ANDROID_DEX_VM_OK);
+    assert(result.returned && result.return_is_wide);
+    assert(result.return_value_wide == UINT64_C(0x123456789abcdef0));
+    assert(wide[0] == UINT64_C(0x123456789abcdef0));
+    assert(fixture.calls == 1u);
 }
 
 static void test_invoke_static_and_range_dispatch(void) {
@@ -708,6 +739,7 @@ static void test_multidex_class_search_finds_secondary_dex(void) {
 int main(void) {
     test_art_session_executes_resolved_dex_method();
     test_invoke_static_and_range_dispatch();
+    test_invoke_move_result_wide();
     test_invoke_requires_dispatcher_and_immediate_result();
     test_const_arithmetic_return();
     test_move_formats_and_const16();
