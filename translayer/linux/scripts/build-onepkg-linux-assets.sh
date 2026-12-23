@@ -33,6 +33,9 @@ fetch_pinned bootargs.upstream.txt "$MB/bootargs.txt" 268 88fcdd2c160cf2f396371f
 fetch_pinned linux-2048mb.bin "$MB/linux-2048mb.bin" 345472 e89480d660b43c2948607837d4fc9e53b00d0837306bbf5f120a3e61f1ddb176
 fetch_pinned ps4-mesa.tar.xz "$MB/ps4-mesa.tar.xz" 46392672 8303213f51e8eb43c5f6f811e9f94beb4ad0ae3d7c4ef7d38d1a5286c5683076
 fetch_pinned kali-ps4-rootfs.tar.xz "$KALI/kali-ps4-rootfs.tar.xz" 909384080 8339626af0f8ada0487781270bd31394229d02c408b1538712cdc4425118454d
+fetch_pinned apklayer-runtime-x86_64-0.5.23.tar.zst \
+  "https://github.com/erfanoabdi/apklayer/releases/download/v0.5.23/apklayer-runtime-x86_64-0.5.23.tar.zst" \
+  619852027 c254be3b879b3b20f9f3e0ab1bfe7aebe9156e5f7b3b775c8c12739fd39bb9c3
 
 # The upstream MultiBoot loader detects firmware and southbridge. It declares
 # support for 5.05-14.02 (11.50 is in range), but Baikal Slim support is
@@ -40,6 +43,16 @@ fetch_pinned kali-ps4-rootfs.tar.xz "$KALI/kali-ps4-rootfs.tar.xz" 909384080 833
 tar -xJf "$WORK/downloads/kali-ps4-rootfs.tar.xz" -C "$ROOTFS"
 test -x "$ROOTFS/usr/bin/apt-get"
 tar -xzf "$RUNTIME" -C "$ROOTFS"
+# APKLayer 0.5.24 pins Android runtime 0.5.23. Install that matching bundle
+# directly into the default user data home so first boot setup works offline.
+APKLAYER_DATA="$ROOTFS/home/kali/.local/share/apklayer"
+APKLAYER_RUNTIME="$APKLAYER_DATA/runtime/0.5.23"
+install -d "$APKLAYER_RUNTIME"
+tar --zstd -xf "$WORK/downloads/apklayer-runtime-x86_64-0.5.23.tar.zst" -C "$APKLAYER_RUNTIME"
+test -s "$APKLAYER_RUNTIME/runtime.json"
+test -d "$APKLAYER_RUNTIME/android-root"
+test -d "$APKLAYER_RUNTIME/android-libs"
+ln -sfn 0.5.23 "$APKLAYER_DATA/runtime/current"
 BUILD_INFO="$ROOTFS/apklayer-x86_64/BUILD-INFO.txt"
 test -s "$BUILD_INFO"
 STORE_PATH="$(sed -n 's/^store_path=//p' "$BUILD_INFO")"
@@ -119,7 +132,7 @@ Exec=/usr/local/bin/apex-session
 Terminal=false
 X-GNOME-Autostart-enabled=true
 DESKTOP
-chroot "$ROOTFS" /usr/bin/chown -R kali:kali /home/kali/.config/autostart /home/kali/.cache
+chroot "$ROOTFS" /usr/bin/chown -R kali:kali /home/kali/.config/autostart /home/kali/.cache /home/kali/.local/share/apklayer
 chroot "$ROOTFS" /usr/bin/chown -R kali:kali /APEX/Games
 
 cp "$WORK/downloads/bootargs.upstream.txt" "$ASSETS/bootargs.upstream.txt"
@@ -135,7 +148,7 @@ cat > "$ASSETS/BUILD-INFO.txt" <<INFO
 APEX TransLayer integrated Linux bundle
 Loader: blue0x1/PS4-Multiboot v1.5.0-beta.10; declared firmware range 5.05-14.02 (11.50 in range)
 PS4 target: CUH-2016B Slim; exact southbridge not read from this console
-Rootfs: Kali PS4 x86_64 v1.0.0 plus APKLayer Nix runtime closure
+Rootfs: Kali PS4 x86_64 v1.0.0 plus APKLayer Nix closure and offline Android runtime 0.5.23
 Graphics: PS4 Mesa from MultiBoot v1.5.0-beta.10
 Install: separate internal image file; no partition table modification
 Hardware validation: not tested on CUH-2016B; upstream Baikal Slim support is experimental
@@ -151,6 +164,8 @@ Kali PS4 x86_64 root filesystem:
 APKLayer:
   https://github.com/erfanoabdi/apklayer — AGPL-3.0.
   The pinned submodule revision and its Nix runtime closure are included.
+  Android runtime bundle 0.5.23 is from the same upstream release series
+  and retains its upstream Apache-2.0 component licences (see its NOTICE).
 APEX-added service/UI/integration scripts retain the PS5Simulator repository licence.
 This experimental integration has not been boot-tested on CUH-2016B.
 NOTICES
