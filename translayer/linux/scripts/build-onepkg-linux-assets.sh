@@ -138,7 +138,7 @@ cp "$WORK/downloads/bzImage" "$ASSETS/bzImage"
 cp "$WORK/downloads/initramfs.cpio.gz" "$ASSETS/initramfs.cpio.gz"
 cp "$WORK/downloads/linux-2048mb.bin" "$ASSETS/linux-2048mb.bin"
 cp "$WORK/downloads/ps4-mesa.tar.xz" "$ASSETS/ps4-mesa.tar.xz"
-tar --numeric-owner --xattrs --acls -cJf "$ASSETS/apex-ps4-rootfs.tar.xz" -C "$ROOTFS" .
+XZ_OPT="-T0 -3" tar --numeric-owner --xattrs --acls -cJf "$ASSETS/apex-ps4-rootfs.tar.xz" -C "$ROOTFS" .
 
 cat > "$ASSETS/BUILD-INFO.txt" <<INFO
 APEX TransLayer integrated Linux bundle
