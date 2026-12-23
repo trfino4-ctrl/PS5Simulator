@@ -5,13 +5,13 @@ import struct
 import zlib
 
 W = H = 512
-pixels = bytearray(W * H * 4)
+pixels = bytearray(W * H * 3)
 
 def blend_rect(x0, y0, x1, y1, color):
     for y in range(max(0, y0), min(H, y1)):
         for x in range(max(0, x0), min(W, x1)):
-            i = (y * W + x) * 4
-            pixels[i:i+4] = bytes((*color, 255))
+            i = (y * W + x) * 3
+            pixels[i:i+3] = bytes(color)
 
 # Deep navy gradient background.
 for y in range(H):
@@ -21,10 +21,9 @@ for y in range(H):
             int(7 + 7 * t),
             int(13 + 13 * t),
             int(25 + 22 * t),
-            255,
         )
-        i = (y * W + x) * 4
-        pixels[i:i+4] = bytes(color)
+        i = (y * W + x) * 3
+        pixels[i:i+3] = bytes(color)
 
 # Framed tile and restrained accent bars.
 blend_rect(36, 36, 476, 44, (37, 61, 83))
@@ -57,17 +56,22 @@ def chunk(kind, data):
 raw = bytearray()
 for y in range(H):
     raw.append(0)
-    start = y * W * 4
-    raw.extend(pixels[start:start + W * 4])
+    start = y * W * 3
+    raw.extend(pixels[start:start + W * 3])
 
 png = (
     b"\x89PNG\r\n\x1a\n"
-    + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0))
+    + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
     + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
     + chunk(b"IEND", b"")
 )
 
+# PNG IHDR starts at byte 16: bit depth at 24 and color type at 25.
+# PS4 ICON0 must be opaque 24-bit RGB, not 32-bit RGBA.
+assert png[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
+assert png[24] == 8 and png[25] == 2
+
 out = Path(__file__).resolve().parents[1] / "package-assets" / "icon0.png"
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_bytes(png)
-print(f"Created {out} ({len(png)} bytes)")
+print(f"Created {out} ({len(png)} bytes, 512x512 RGB/24-bit)")
