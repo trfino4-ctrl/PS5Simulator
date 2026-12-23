@@ -970,7 +970,7 @@ static const ApexLinuxAsset APEX_LINUX_ASSETS[] = {
     {"app0:/assets/linux/initramfs.cpio.gz", "/data/linux/boot/initramfs.cpio.gz"},
     {"app0:/assets/linux/bootargs.txt", "/data/linux/boot/bootargs.txt"},
     {"app0:/assets/linux/linux-2048mb.bin", "/data/payloads/linux-2048mb.bin"},
-    {"app0:/assets/linux/apex-ps4-rootfs.tar.xz", "/user/home/apex-ps4-rootfs.tar.xz"},
+    {"app0:/assets/linux/apex-ps4-rootfs.tar.gz", "/user/home/apex-ps4-rootfs.tar.xz"},
     {"app0:/assets/linux/ps4-mesa.tar.xz", "/user/home/ps4-mesa.tar.xz"},
     {"app0:/assets/linux/BUILD-INFO.txt", "/user/home/APEX-Linux-BUILD-INFO.txt"},
     {"app0:/assets/linux/SHA256SUMS", "/user/home/APEX-Linux-SHA256SUMS"},
