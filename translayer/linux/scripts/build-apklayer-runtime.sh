@@ -15,7 +15,8 @@ command -v nix >/dev/null || { echo "Nix is required (see translayer/linux/READM
 nix --extra-experimental-features 'nix-command flakes' build .#apklayer --no-link --print-out-paths > "$ROOT/apklayer-store-path.txt"
 STORE_PATH="$(tail -n 1 "$ROOT/apklayer-store-path.txt")"
 test -x "$STORE_PATH/bin/apklayer"
-"$STORE_PATH/bin/apklayer" --help >/dev/null
+# APKLayer's CLI supports --version; --help is not a valid command and exits 2.
+"$STORE_PATH/bin/apklayer" --version >/dev/null
 
 OUT="$ROOT/dist/apklayer-x86_64"
 mkdir -p "$OUT/bin"
