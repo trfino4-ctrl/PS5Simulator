@@ -2,15 +2,19 @@
 """Unit tests for validate-ps4-package-metadata.py."""
 from __future__ import annotations
 
+import importlib.util
 import struct
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-sys.path.insert(0, str(TOOLS))
-import validate_ps4_package_metadata as validator  # noqa: E402
+MODULE_PATH = TOOLS / "validate-ps4-package-metadata.py"
+SPEC = importlib.util.spec_from_file_location("validate_ps4_package_metadata", MODULE_PATH)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError(f"Unable to load validator module from {MODULE_PATH}")
+validator = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(validator)
 
 
 def make_sfo() -> bytes:
