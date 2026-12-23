@@ -10,7 +10,8 @@ rootfs/boot kit; the Android runtime remains a Linux process, not an Orbis PRX.
   to blue0x1/PS4-Multiboot release v1.5.0-beta.10.
 - The matching PS4 Mesa graphics archive.
 - An x86_64 Kali PS4 rootfs based on blue0x1/kali-ps4 v1.0.0.
-- The complete APKLayer Nix runtime closure embedded in that rootfs.
+- The complete APKLayer Nix runtime closure and matching Android runtime 0.5.23
+  embedded in that rootfs, so its first setup does not need to fetch runtime data.
 - APEX's Linux API/UI service, Weston startup and browser kiosk configuration.
 - A native PS4-side staging screen that copies assets to the expected internal
   paths and sends the Linux payload to GoldHEN BinLoader.
