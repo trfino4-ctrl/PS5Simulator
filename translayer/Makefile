@@ -24,11 +24,8 @@ LINUX_BUNDLE_ASSETS := $(wildcard assets/linux/*)
 ifeq ($(strip $(LINUX_BUNDLE_ASSETS)),)
 $(error APEX_LINUX_BUNDLE=1 but assets/linux is empty; build the Linux bundle first)
 endif
-# A Linux/APKLayer package must contain the Orbis ART provider. Do not
-# silently produce a package that can install but cannot launch APK apps.
-ifeq ($(strip $(ART_BACKEND_MODULES)),)
-$(error APEX_LINUX_BUNDLE=1 requires sce_module/libapex_art.prx; refusing to build an incomplete APKLayer PKG)
-endif
+# APK execution uses the Android runtime bundled in the Linux APKLayer
+# Nix closure. This native Orbis PRX ABI remains an optional future backend.
 else
 LINUX_BUNDLE_ASSETS :=
 endif
