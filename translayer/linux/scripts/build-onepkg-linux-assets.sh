@@ -114,7 +114,8 @@ chroot "$ROOTFS" /usr/bin/chown -R kali:kali /home/kali/.config/autostart /home/
 chroot "$ROOTFS" /usr/bin/chown -R kali:kali /APEX/Games
 
 cp "$WORK/downloads/bootargs.upstream.txt" "$ASSETS/bootargs.upstream.txt"
-printf '\nps4_default=apex\nps4_disk_size=16G\n' > "$ASSETS/bootargs.txt"
+cp "$WORK/downloads/bootargs.upstream.txt" "$ASSETS/bootargs.txt"
+printf '\nps4_default=apex\nps4_disk_size=16G\n' >> "$ASSETS/bootargs.txt"
 cp "$WORK/downloads/bzImage" "$ASSETS/bzImage"
 cp "$WORK/downloads/initramfs.cpio.gz" "$ASSETS/initramfs.cpio.gz"
 cp "$WORK/downloads/linux-2048mb.bin" "$ASSETS/linux-2048mb.bin"
