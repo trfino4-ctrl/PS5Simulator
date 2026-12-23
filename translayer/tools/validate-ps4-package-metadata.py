@@ -76,8 +76,8 @@ def parse_param_sfo(data: bytes) -> dict[str, tuple[int, bytes]]:
     return result
 
 
-def validate_param_sfo(path: Path) -> None:
-    entries = parse_param_sfo(path.read_bytes())
+def validate_param_sfo_bytes(data: bytes) -> None:
+    entries = parse_param_sfo(data)
 
     missing = sorted(set(EXPECTED_STRINGS) - entries.keys())
     if missing:
@@ -105,8 +105,11 @@ def validate_param_sfo(path: Path) -> None:
         raise ValidationError("PARAM.SFO APP_TYPE must be 1 for a game application")
 
 
-def validate_fself(path: Path) -> None:
-    data = path.read_bytes()
+def validate_param_sfo(path: Path) -> None:
+    validate_param_sfo_bytes(path.read_bytes())
+
+
+def validate_fself_bytes(data: bytes) -> None:
     if len(data) < 0x20:
         raise ValidationError("eboot.bin is shorter than the PS4 SELF header")
 
@@ -131,6 +134,10 @@ def validate_fself(path: Path) -> None:
         )
     if entries == 0 or meta_size == 0:
         raise ValidationError("SELF header has no metadata entries")
+
+
+def validate_fself(path: Path) -> None:
+    validate_fself_bytes(path.read_bytes())
 
 
 def main() -> int:
