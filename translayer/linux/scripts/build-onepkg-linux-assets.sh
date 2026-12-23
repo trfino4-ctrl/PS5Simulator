@@ -63,17 +63,25 @@ cleanup_mounts() {
 }
 trap cleanup_mounts EXIT
 chroot "$ROOTFS" /usr/bin/apt-get update
-DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" /usr/bin/apt-get install -y --no-install-recommends weston xwayland wayland-utils firefox-esr
+DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" /usr/bin/apt-get install -y --no-install-recommends weston xwayland wayland-utils firefox-esr libgbm1 libegl1 libgles2 libwayland-client0 libwayland-egl1 libxkbcommon0 libdrm2
 chroot "$ROOTFS" /usr/bin/apt-get clean
 rm -rf "$ROOTFS/var/lib/apt/lists/"*
 chroot "$ROOTFS" /opt/ps4-mesa/bin/ps4-mesa-enable
+chroot "$ROOTFS" /usr/sbin/groupadd -f render
+chroot "$ROOTFS" /usr/sbin/usermod -aG video,render kali
+chroot "$ROOTFS" /usr/bin/systemctl disable ssh.service || true
 cleanup_mounts
 trap - EXIT
 
 install -d "$ROOTFS/opt/apex/translayer/linux"
 cp -a "$ROOT/translayer/linux/service" "$ROOTFS/opt/apex/translayer/linux/"
 cp -a "$ROOT/translayer/linux/ui" "$ROOTFS/opt/apex/translayer/linux/"
-install -d "$ROOTFS/APEX/Games" "$ROOTFS/home/kali/.config/autostart" "$ROOTFS/home/kali/.cache"
+install -d "$ROOTFS/APEX/Games" "$ROOTFS/home/kali/.config/autostart" "$ROOTFS/home/kali/.cache" "$ROOTFS/etc/lightdm/lightdm.conf.d"
+cat > "$ROOTFS/etc/lightdm/lightdm.conf.d/50-apex-autologin.conf" <<'LIGHTDM'
+[Seat:*]
+autologin-user=kali
+autologin-user-timeout=0
+LIGHTDM
 cat > "$ROOTFS/usr/local/bin/apex-session" <<'SESSION'
 #!/usr/bin/env bash
 set -euo pipefail
