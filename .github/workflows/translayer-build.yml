@@ -316,7 +316,13 @@ jobs:
                 (cd "$linux_assets" && sha256sum --check SHA256SUMS)
                 tar -tzf "$linux_assets/apex-ps4-rootfs.tar.gz" > /tmp/apex-rootfs-entries.txt
                 grep -q 'nix/store/' /tmp/apex-rootfs-entries.txt
-                grep -Eq '(^|/)usr/local/bin/apklayer
+                grep -Fq "nix/store/" /tmp/apex-rootfs-entries.txt
+                grep -Fq "usr/local/bin/apklayer" /tmp/apex-rootfs-entries.txt
+                grep -Fq "/bin/apklayer" /tmp/apex-rootfs-entries.txt
+                grep -Fq "usr/local/bin/apex-session" /tmp/apex-rootfs-entries.txt
+                grep -Fq "apex-session.desktop" /tmp/apex-rootfs-entries.txt
+                grep -Fq "opt/apex/translayer/linux/service/server.py" /tmp/apex-rootfs-entries.txt
+                echo "Integrated Linux kit, APKLayer Android runtime, and APEX session verified inside PKG."
               fi
             '
 
