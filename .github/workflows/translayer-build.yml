@@ -260,7 +260,7 @@ jobs:
               grep -q ICON0_PNG /tmp/translayer-pkg-entries.txt
               grep -q PARAM_SFO /tmp/translayer-pkg-entries.txt
 
-              extracted=/tmp/translayer-pkg-files
+              extracted=/workspace/.pkg-validation
               rm -rf "$extracted"
               "$tool" pkg_extract --verbose "$pkg" "$extracted"
               test -s "$extracted/uroot/eboot.bin"
@@ -268,43 +268,8 @@ jobs:
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
               echo "PKG filesystem verified: eboot.bin and both GNM shader binaries are present."
               # Android ART for this path lives in the Linux APKLayer closure.
-              # Validate the PS4 executable container and package identity here.
+              # The fSELF and PARAM.SFO are checked in the following host step.
               test -s "$extracted/uroot/sce_sys/param.sfo"
-              python3 - "$extracted/uroot/eboot.bin" "$extracted/uroot/sce_sys/param.sfo" <<'PY'
-              import struct
-              import sys
-              from pathlib import Path
-
-              eboot = Path(sys.argv[1]).read_bytes()
-              if len(eboot) < 0x1000 or eboot[:4] != bytes.fromhex("4f153d1d"):
-                  raise SystemExit("eboot.bin is not a valid-looking PS4 fSELF (expected SELF magic 0x1D3D154F)")
-
-              psf = Path(sys.argv[2]).read_bytes()
-              if len(psf) < 20 or psf[:4] != b"\0PSF":
-                  raise SystemExit("param.sfo has an invalid PSF header")
-              _, key_offset, data_offset, count = struct.unpack_from("<4sIIII", psf, 0)
-              values = {}
-              for index in range(count):
-                  key_rel, fmt, length, max_length, data_rel = struct.unpack_from(
-                      "<HHIII", psf, 20 + index * 16
-                  )
-                  key_start = key_offset + key_rel
-                  key_end = psf.find(b"\0", key_start)
-                  if key_end < 0:
-                      raise SystemExit("param.sfo contains an unterminated key")
-                  key = psf[key_start:key_end].decode("utf-8", "strict")
-                  value = psf[data_offset + data_rel:data_offset + data_rel + length]
-                  values[key] = value.rstrip(b"\0").decode("utf-8", "strict")
-              expected = {
-                  "TITLE_ID": "APTL00001",
-                  "CONTENT_ID": "IV0000-APTL00001_00-APEXTRANS0000000",
-                  "CATEGORY": "gd",
-              }
-              for key, value in expected.items():
-                  if values.get(key) != value:
-                      raise SystemExit(f"param.sfo {key} mismatch: {values.get(key)!r}")
-              print("PS4 fSELF header and PARAM.SFO identity verified.")
-              PY
               if [[ "$GITHUB_REF" == "refs/heads/apex/linux-onepkg-integration" ]]; then
                 linux_assets="$extracted/uroot/assets/linux"
                 test -s "$linux_assets/bzImage"
@@ -315,7 +280,6 @@ jobs:
                 test -s "$linux_assets/BUILD-INFO.txt"
                 (cd "$linux_assets" && sha256sum --check SHA256SUMS)
                 tar -tzf "$linux_assets/apex-ps4-rootfs.tar.gz" > /tmp/apex-rootfs-entries.txt
-                grep -q 'nix/store/' /tmp/apex-rootfs-entries.txt
                 grep -Fq "nix/store/" /tmp/apex-rootfs-entries.txt
                 grep -Fq "usr/local/bin/apklayer" /tmp/apex-rootfs-entries.txt
                 grep -Fq "/bin/apklayer" /tmp/apex-rootfs-entries.txt
@@ -325,6 +289,55 @@ jobs:
                 echo "Integrated Linux kit, APKLayer Android runtime, and APEX session verified inside PKG."
               fi
             '
+
+      - name: Verify PS4 fSELF and PARAM.SFO
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - translayer/.pkg-validation/uroot/eboot.bin translayer/.pkg-validation/uroot/sce_sys/param.sfo <<'PY'
+          import struct
+          import sys
+          from pathlib import Path
+
+          eboot = Path(sys.argv[1]).read_bytes()
+          if len(eboot) < 0x1000 or eboot[:4] != bytes.fromhex("4f153d1d"):
+              raise SystemExit("eboot.bin has no expected PS4 fSELF magic (0x1D3D154F)")
+
+          psf = Path(sys.argv[2]).read_bytes()
+          if len(psf) < 20 or psf[:4] != b"\\0PSF":
+              raise SystemExit("param.sfo has an invalid PSF header")
+          _, key_offset, data_offset, count = struct.unpack_from("<4sIIII", psf, 0)
+          if 20 + count * 16 > len(psf):
+              raise SystemExit("param.sfo index table is truncated")
+          values = {}
+          for index in range(count):
+              key_rel, fmt, length, max_length, data_rel = struct.unpack_from(
+                  "<HHIII", psf, 20 + index * 16
+              )
+              key_start = key_offset + key_rel
+              if key_start >= len(psf):
+                  raise SystemExit("param.sfo key offset is out of range")
+              key_end = psf.find(b"\\0", key_start)
+              if key_end < 0:
+                  raise SystemExit("param.sfo contains an unterminated key")
+              value_start = data_offset + data_rel
+              value_end = value_start + length
+              if value_end > len(psf):
+                  raise SystemExit("param.sfo value is out of range")
+              key = psf[key_start:key_end].decode("utf-8", "strict")
+              value = psf[value_start:value_end].rstrip(b"\\0").decode("utf-8", "strict")
+              values[key] = value
+
+          expected = {
+              "TITLE_ID": "APTL00001",
+              "CONTENT_ID": "IV0000-APTL00001_00-APEXTRANS0000000",
+              "CATEGORY": "gd",
+          }
+          for key, value in expected.items():
+              if values.get(key) != value:
+                  raise SystemExit(f"param.sfo {key} mismatch: {values.get(key)!r}")
+          print("PS4 fSELF header and PARAM.SFO identity verified.")
+          PY
 
       - name: Upload PKG directly to Dropbox (chunked)
         env:
