@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: apex-linux-onepkg-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Test engines and build PS4 package
@@ -25,17 +29,25 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Nix for integrated Linux runtime
+      - name: Download previously verified APKLayer runtime closure
         if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
-        uses: cachix/install-nix-action@v31
+        uses: actions/download-artifact@v4
         with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
+          name: APEX-APKLayer-x86_64-runtime
+          path: dist
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: 51252891326
 
-      - name: Build APKLayer runtime closure
+      - name: Verify APKLayer runtime artifact provenance
         if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
-        run: bash translayer/linux/scripts/build-apklayer-runtime.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/apklayer-x86_64-runtime.tar.gz
+          (cd dist && sha256sum --check apklayer-x86_64-runtime.tar.gz.sha256)
+          grep -Fx 'upstream_commit=234b97aa5c8ef8498fa8c3340c2d1edf7590ffe2' dist/apklayer-x86_64/BUILD-INFO.txt
+          sha256sum dist/apklayer-x86_64-runtime.tar.gz
 
       - name: Build integrated PS4 Linux rootfs and boot assets
         if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
