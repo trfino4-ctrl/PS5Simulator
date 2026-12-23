@@ -283,7 +283,8 @@ jobs:
               test -s "$extracted/uroot/eboot.bin"
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
-              eboot_magic="$(od -An -tx1 -N4 "$extracted/uroot/eboot.bin" | tr -d ' \\n')"
+              eboot_magic="$(od -An -tx1 -N4 "$extracted/uroot/eboot.bin")"
+              eboot_magic="${eboot_magic//[[:space:]]/}"
               test "$eboot_magic" = "4f153d1d"
               # PARAM_SFO is a top-level PKG metadata entry, not a uroot file.
               # pkg_validate has checked its PKG digest; host preflight checked
