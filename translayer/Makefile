@@ -29,7 +29,6 @@ endif
 ifeq ($(strip $(ART_BACKEND_MODULES)),)
 $(error APEX_LINUX_BUNDLE=1 requires sce_module/libapex_art.prx; refusing to build an incomplete APKLayer PKG)
 endif
-endif
 else
 LINUX_BUNDLE_ASSETS :=
 endif
