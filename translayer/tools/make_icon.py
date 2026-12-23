@@ -66,10 +66,68 @@ png = (
     + chunk(b"IEND", b"")
 )
 
+def validate_png(data):
+    signature = bytes((137, 80, 78, 71, 13, 10, 26, 10))
+    if not data.startswith(signature):
+        raise ValueError("invalid PNG signature")
+    offset = 8
+    ihdr = None
+    idat = bytearray()
+    saw_iend = False
+    first_chunk = True
+    while offset < len(data):
+        if offset + 12 > len(data):
+            raise ValueError("truncated PNG chunk")
+        length = struct.unpack_from(">I", data, offset)[0]
+        chunk_type = data[offset + 4:offset + 8]
+        end = offset + 12 + length
+        if end > len(data):
+            raise ValueError("PNG chunk length exceeds file size")
+        chunk_data = data[offset + 8:offset + 8 + length]
+        stored_crc = struct.unpack_from(">I", data, offset + 8 + length)[0]
+        if (zlib.crc32(chunk_type + chunk_data) & 0xffffffff) != stored_crc:
+            raise ValueError(f"PNG CRC mismatch in {chunk_type!r}")
+        if first_chunk and (chunk_type != b"IHDR" or length != 13):
+            raise ValueError("IHDR must be the first 13-byte PNG chunk")
+        first_chunk = False
+        if chunk_type == b"IHDR":
+            if ihdr is not None:
+                raise ValueError("duplicate PNG IHDR")
+            ihdr = struct.unpack(">IIBBBBB", chunk_data)
+        elif chunk_type == b"IDAT":
+            if ihdr is None or saw_iend:
+                raise ValueError("PNG IDAT appears outside the image data section")
+            idat.extend(chunk_data)
+        elif chunk_type == b"tRNS":
+            raise ValueError("PS4 ICON0 must not contain transparency")
+        elif chunk_type == b"IEND":
+            if length != 0:
+                raise ValueError("PNG IEND chunk must be empty")
+            saw_iend = True
+            offset = end
+            break
+        offset = end
+
+    if not saw_iend or offset != len(data) or ihdr is None:
+        raise ValueError("PNG is missing IEND or has trailing data")
+    width, height, bit_depth, color_type, compression, filtering, interlace = ihdr
+    if (width, height, bit_depth, color_type, compression, filtering, interlace) != (
+        W, H, 8, 2, 0, 0, 0
+    ):
+        raise ValueError("ICON0 must be 512x512, 8-bit RGB/24-bit PNG with no alpha")
+    decoded = zlib.decompress(bytes(idat))
+    stride = 1 + W * 3
+    if len(decoded) != H * stride:
+        raise ValueError("decoded ICON0 pixel data has an unexpected length")
+    if any(decoded[row * stride] != 0 for row in range(H)):
+        raise ValueError("generated ICON0 rows must use the PNG None filter")
+
+
 # PNG IHDR starts at byte 16: bit depth at 24 and color type at 25.
 # PS4 ICON0 must be opaque 24-bit RGB, not 32-bit RGBA.
-assert png[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
+assert png[:8] == bytes((137, 80, 78, 71, 13, 10, 26, 10))
 assert png[24] == 8 and png[25] == 2
+validate_png(png)
 
 out = Path(__file__).resolve().parents[1] / "package-assets" / "icon0.png"
 out.parent.mkdir(parents=True, exist_ok=True)
