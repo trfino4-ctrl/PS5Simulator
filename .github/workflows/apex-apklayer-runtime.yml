@@ -41,10 +41,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s dist/apklayer-x86_64-runtime.tar.gz
-          sha256sum --check dist/apklayer-x86_64-runtime.tar.gz.sha256
-          tar -tzf dist/apklayer-x86_64-runtime.tar.gz | grep -q '^nix/store/'
-          tar -tzf dist/apklayer-x86_64-runtime.tar.gz | grep -q '^apklayer-x86_64/BUILD-INFO.txt$'
+          ARCHIVE=dist/apklayer-x86_64-runtime.tar.gz
+          LISTING="$RUNNER_TEMP/apklayer-runtime-files.txt"
+          test -s "$ARCHIVE"
+          sha256sum --check "$ARCHIVE.sha256"
+          # Avoid tar | grep -q: with pipefail, grep can close early and make tar fail with SIGPIPE.
+          tar -tzf "$ARCHIVE" > "$LISTING"
+          grep -q '^nix/store/' "$LISTING"
+          grep -qx 'apklayer-x86_64/BUILD-INFO.txt' "$LISTING"
           cat dist/apklayer-x86_64/BUILD-INFO.txt
 
       - name: Upload APKLayer runtime bundle
