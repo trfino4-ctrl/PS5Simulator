@@ -278,8 +278,9 @@ jobs:
                 test -s "$linux_assets/ps4-mesa.tar.xz"
                 test -s "$linux_assets/BUILD-INFO.txt"
                 (cd "$linux_assets" && sha256sum --check SHA256SUMS)
-                tar -tJf "$linux_assets/apex-ps4-rootfs.tar.xz" | grep -q 'nix/store/'
-                tar -tJf "$linux_assets/apex-ps4-rootfs.tar.xz" | grep -q 'opt/apex/translayer/linux/service/server.py'
+                tar -tJf "$linux_assets/apex-ps4-rootfs.tar.xz" > /tmp/apex-rootfs-entries.txt
+                grep -q 'nix/store/' /tmp/apex-rootfs-entries.txt
+                grep -q 'opt/apex/translayer/linux/service/server.py' /tmp/apex-rootfs-entries.txt
                 echo "Integrated Linux kit and APKLayer runtime closure verified inside PKG."
               fi
             '
