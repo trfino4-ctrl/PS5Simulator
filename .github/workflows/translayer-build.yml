@@ -7,6 +7,7 @@ on:
       - translayer-foundation
       - acl-art-orbis-port
       - apklayer-ps4-linux
+      - apex/linux-onepkg-integration
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"
@@ -23,6 +24,28 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Install Nix for integrated Linux runtime
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+
+      - name: Build APKLayer runtime closure
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        run: bash translayer/linux/scripts/build-apklayer-runtime.sh
+
+      - name: Build integrated PS4 Linux rootfs and boot assets
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xz-utils curl
+          sudo bash translayer/linux/scripts/build-onepkg-linux-assets.sh
+
 
       - name: Prepare zlib for host tests and PS4 DEFLATE support
         shell: bash
@@ -180,13 +203,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm \
-            --user root \
-            -w /workspace \
-            -v "$GITHUB_WORKSPACE/translayer:/workspace" \
-            -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
-            -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
-            openorbisofficial/toolchain:latest make pkg
+          if [[ "$GITHUB_REF" == "refs/heads/apex/linux-onepkg-integration" ]]; then
+            docker run --rm \
+              --user root \
+              -w /workspace \
+              -v "$GITHUB_WORKSPACE/translayer:/workspace" \
+              -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
+              -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
+              openorbisofficial/toolchain:latest bash -euo pipefail -c 'make pkg APEX_LINUX_BUNDLE=1'
+          else
+            docker run --rm \
+              --user root \
+              -w /workspace \
+              -v "$GITHUB_WORKSPACE/translayer:/workspace" \
+              -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
+              -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
+              openorbisofficial/toolchain:latest make pkg
+          fi
           test -s translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
 
       - name: Validate PKG contents
@@ -224,12 +257,26 @@ jobs:
               else
                 echo "::warning::No Orbis ART provider PRX was supplied; APK launch remains blocked at ART."
               fi
+              if [[ "$GITHUB_REF" == "refs/heads/apex/linux-onepkg-integration" ]]; then
+                linux_assets="$extracted/uroot/assets/linux"
+                test -s "$linux_assets/bzImage"
+                test -s "$linux_assets/initramfs.cpio.gz"
+                test -s "$linux_assets/linux-2048mb.bin"
+                test -s "$linux_assets/apex-ps4-rootfs.tar.xz"
+                test -s "$linux_assets/ps4-mesa.tar.xz"
+                test -s "$linux_assets/BUILD-INFO.txt"
+                (cd "$linux_assets" && sha256sum --check SHA256SUMS)
+                tar -tJf "$linux_assets/apex-ps4-rootfs.tar.xz" | grep -q 'nix/store/'
+                tar -tJf "$linux_assets/apex-ps4-rootfs.tar.xz" | grep -q 'opt/apex/translayer/linux/service/server.py'
+                echo "Integrated Linux kit and APKLayer runtime closure verified inside PKG."
+              fi
             '
 
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: APEX-TransLayer-PS4-PKG
+          name: ${{ github.ref == 'refs/heads/apex/linux-onepkg-integration' && 'APEX-TransLayer-Integrated-PS4-PKG' || 'APEX-TransLayer-PS4-PKG' }}
           path: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
           if-no-files-found: error
+          compression-level: 0
           retention-days: 30
