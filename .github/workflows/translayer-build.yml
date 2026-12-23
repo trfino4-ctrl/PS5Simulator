@@ -237,6 +237,23 @@ jobs:
           fi
           test -s translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
 
+      - name: Test PS4 package metadata validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover \
+            -s translayer/tests \
+            -p 'test_validate_ps4_package_metadata.py' \
+            -v
+
+      - name: Validate built PS4 executable and PARAM.SFO
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 translayer/tools/validate-ps4-package-metadata.py \
+            --eboot translayer/eboot.bin \
+            --param-sfo translayer/sce_sys/param.sfo
+
       - name: Validate PKG contents
         shell: bash
         run: |
@@ -264,14 +281,14 @@ jobs:
               rm -rf "$extracted"
               "$tool" pkg_extract --verbose "$pkg" "$extracted"
               test -s "$extracted/uroot/eboot.bin"
-              test -s "$extracted/uroot/sce_sys/param.sfo"
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
-              eboot_magic="$(od -An -tx1 -N4 "$extracted/uroot/eboot.bin" | tr -d ' \n')"
+              eboot_magic="$(od -An -tx1 -N4 "$extracted/uroot/eboot.bin" | tr -d ' \\n')"
               test "$eboot_magic" = "4f153d1d"
-              psf_magic="$(od -An -tx1 -N4 "$extracted/uroot/sce_sys/param.sfo" | tr -d ' \n')"
-              test "$psf_magic" = "00505346"
-              echo "PKG filesystem, PS4 fSELF magic, PARAM.SFO magic, and GNM shaders verified."
+              # PARAM_SFO is a top-level PKG metadata entry, not a uroot file.
+              # pkg_validate has checked its PKG digest; host preflight checked
+              # its source structure and exact APEX TransLayer identity.
+              echo "PKG metadata entries, PS4 fSELF magic, and GNM shaders verified."
               if [[ "$GITHUB_REF" == "refs/heads/apex/linux-onepkg-integration" ]]; then
                 linux_assets="$extracted/uroot/assets/linux"
                 test -s "$linux_assets/bzImage"
