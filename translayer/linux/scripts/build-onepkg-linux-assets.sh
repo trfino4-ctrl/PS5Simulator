@@ -90,8 +90,11 @@ cat > "$ROOTFS/usr/local/bin/apex-session" <<'SESSION'
 #!/usr/bin/env bash
 set -euo pipefail
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-# Use the PS4-patched Mesa/GBM/EGL ahead of APKLayer Nix closure libraries.
-export LD_LIBRARY_PATH="/opt/ps4-mesa/lib:/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Match the upstream ps4-mesa-run environment for Weston, APKLayer and apps.
+export LD_LIBRARY_PATH="/opt/ps4-mesa/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LIBGL_DRIVERS_PATH="/opt/ps4-mesa/lib/dri"
+export GBM_BACKENDS_PATH="/opt/ps4-mesa/lib/gbm"
+export __EGL_VENDOR_LIBRARY_FILENAMES="/opt/ps4-mesa/share/glvnd/egl_vendor.d/50_mesa.json"
 export VK_DRIVER_FILES="/opt/ps4-mesa/share/vulkan/icd.d/radeon_icd.x86_64.json"
 mkdir -p "$XDG_RUNTIME_DIR" "$HOME/.cache"
 export WAYLAND_DISPLAY="wayland-apex"
