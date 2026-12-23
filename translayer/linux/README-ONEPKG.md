@@ -25,7 +25,7 @@ rootfs/boot kit; the Android runtime remains a Linux process, not an Orbis PRX.
    /user/home/. It writes temporary files first and renames only after a
    complete copy.
 4. Choose START LINUX. APEX sends the payload to local GoldHEN BinLoader
-   on TCP 9020, then tries 9090 if the first port is unavailable.
+   on TCP 9090, then tries 9020 if the first port is unavailable.
 5. The MultiBoot menu should offer the APEX root filesystem. Choose it and
    select Install to PS4. The configured default image size is 16 GiB;
    the installer still requires its on-screen confirmation.
