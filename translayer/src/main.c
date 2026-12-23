@@ -7,6 +7,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 /* The bundled OpenOrbis headers use BSD aliases hidden by this SDK sysroot. */
 typedef unsigned short u_short;
@@ -16,8 +19,6 @@ typedef unsigned int u_int;
 #include <orbis/VideoOut.h>
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
-#include <orbis/Net.h>
-#include <orbis/Sysmodule.h>
 
 /* Older OpenOrbis SDK headers omit these VideoOut enum names. */
 #ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
@@ -1111,40 +1112,30 @@ static int apex_stage_linux_kit(AppState *app, int controller_connected,
 
 static int apex_send_linux_payload_port(uint16_t port) {
     FILE *payload = NULL;
-    OrbisNetId pool = -1;
-    OrbisNetId socket_id = -1;
-    ApexSockaddrIn address;
+    int socket_id = -1;
+    struct sockaddr_in address;
     uint8_t buffer[64 * 1024];
     size_t count;
     int result = -1;
 
-    (void)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
-    if (sceNetInit() < 0) return -1;
-    pool = sceNetPoolCreate("apex-linux", 64 * 1024, 0);
-    if (pool < 0) {
-        sceNetTerm();
-        return -1;
-    }
-    socket_id = sceNetSocket("apex-linux", ORBIS_NET_AF_INET,
-                             ORBIS_NET_SOCK_STREAM, 0);
-    if (socket_id < 0) goto cleanup;
+    socket_id = socket(AF_INET, SOCK_STREAM, 0);
+    if (socket_id < 0) return -1;
 
     memset(&address, 0, sizeof(address));
-    address.sin_len = sizeof(address);
-    address.sin_family = ORBIS_NET_AF_INET;
-    address.sin_port = sceNetHtons(port);
-    address.sin_addr = sceNetHtonl(0x7f000001u);
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    if (sceNetConnect(socket_id, (const OrbisNetSockaddr *)&address,
-                      sizeof(address)) < 0) goto cleanup;
+    if (connect(socket_id, (const struct sockaddr *)&address,
+                sizeof(address)) < 0) goto cleanup;
 
     payload = fopen("/data/payloads/linux-2048mb.bin", "rb");
     if (!payload) goto cleanup;
     while ((count = fread(buffer, 1, sizeof(buffer), payload)) > 0) {
         size_t offset = 0;
         while (offset < count) {
-            int sent = sceNetSend(socket_id, buffer + offset,
-                                  count - offset, 0);
+            ssize_t sent = send(socket_id, buffer + offset,
+                                count - offset, 0);
             if (sent <= 0) goto cleanup;
             offset += (size_t)sent;
         }
@@ -1155,11 +1146,9 @@ static int apex_send_linux_payload_port(uint16_t port) {
 cleanup:
     if (payload) fclose(payload);
     if (socket_id >= 0) {
-        (void)sceNetShutdown(socket_id, 1);
-        (void)sceNetSocketClose(socket_id);
+        (void)shutdown(socket_id, SHUT_WR);
+        (void)close(socket_id);
     }
-    if (pool >= 0) (void)sceNetPoolDestroy(pool);
-    (void)sceNetTerm();
     return result;
 }
 
