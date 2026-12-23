@@ -26,9 +26,10 @@ rootfs/boot kit; the Android runtime remains a Linux process, not an Orbis PRX.
    complete copy.
 4. Choose START LINUX. APEX sends the payload to local GoldHEN BinLoader
    on TCP 9090, then tries 9020 if the first port is unavailable.
-5. The MultiBoot menu should offer the APEX root filesystem. Choose it and
-   select Install to PS4. The configured default image size is 16 GiB;
-   the installer still requires its on-screen confirmation.
+5. The MultiBoot menu selects the APEX root filesystem by default. Choose the
+   on-screen install option and select a disk size yourself. The upstream
+   welcome screen can default to installing on the PS4 drive after 60 seconds
+   without input, so stay at the console and do not leave this screen unattended.
 6. The Kali desktop logs in locally as the kali user automatically. The APEX
    session starts Weston, initializes APKLayer from its embedded complete runtime
    and opens the game-library screen.
@@ -47,9 +48,9 @@ console; Baikal Slim/Pro support is marked experimental. CUH-2016B alone
 does not identify the southbridge, and this exact console has not been tested.
 
 The Linux installer creates a separate image file on the PS4 user-storage
-partition; it does not repartition or format the PS4 system disk. It requires
-enough free user storage for the 16 GiB image and room for the staged rootfs
-and Mesa files. Android TV and the existing APEX PKG are not deleted by the
+partition; it does not repartition or format the PS4 system disk. You choose
+the image size during the first install. Leave enough free space for the
+selected image and the staged rootfs/Mesa files. Android TV and the existing APEX PKG are not deleted by the
 staging process.
 
 CI verifies source asset checksums, runtime contents and PKG filesystem
