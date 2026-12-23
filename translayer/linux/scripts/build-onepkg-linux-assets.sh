@@ -147,3 +147,4 @@ NOTICES
 (cd "$ASSETS" && sha256sum bzImage initramfs.cpio.gz bootargs.txt linux-2048mb.bin ps4-mesa.tar.xz apex-ps4-rootfs.tar.xz BUILD-INFO.txt THIRD_PARTY_NOTICES.txt > SHA256SUMS)
 echo "Integrated Linux assets prepared:"
 du -h "$ASSETS"/*
+rm -rf "$WORK" "$RUNTIME" "$RUNTIME.sha256"
