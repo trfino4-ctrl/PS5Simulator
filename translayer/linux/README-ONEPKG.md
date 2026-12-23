@@ -28,9 +28,11 @@ rootfs/boot kit; the Android runtime remains a Linux process, not an Orbis PRX.
 5. The MultiBoot menu should offer the APEX root filesystem. Choose it and
    select Install to PS4. The configured default image size is 16 GiB;
    the installer still requires its on-screen confirmation.
-6. On later boots, use START LINUX again. After the Linux desktop starts,
-   the APEX session starts Weston, initializes APKLayer and opens the APEX
-   game-library screen.
+6. The Kali desktop logs in locally as the kali user automatically. The APEX
+   session starts Weston, initializes APKLayer and opens the game-library screen.
+   SSH is disabled by default so the stock kali/kali password is not exposed
+   over the network. Change the local account password before enabling SSH.
+7. On later boots, use START LINUX again.
 
 Completing the payload send is not proof that Linux booted. If BinLoader does
 not accept the payload, APEX reports a connection failure.
