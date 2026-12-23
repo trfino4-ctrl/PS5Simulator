@@ -30,17 +30,19 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Download previously verified APKLayer runtime closure
+      - name: Install Nix for integrated APKLayer runtime
         if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
-        uses: actions/download-artifact@v4
+        uses: cachix/install-nix-action@v31
         with:
-          name: APEX-APKLayer-x86_64-runtime
-          path: dist
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ github.repository }}
-          run-id: 51252891326
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
 
-      - name: Verify APKLayer runtime artifact provenance
+      - name: Build APKLayer runtime closure
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        run: bash translayer/linux/scripts/build-apklayer-runtime.sh
+
+      - name: Verify APKLayer runtime package provenance
         if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
         shell: bash
         run: |
