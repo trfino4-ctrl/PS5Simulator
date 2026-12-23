@@ -70,6 +70,7 @@ chroot "$ROOTFS" /opt/ps4-mesa/bin/ps4-mesa-enable
 chroot "$ROOTFS" /usr/sbin/groupadd -f render
 chroot "$ROOTFS" /usr/sbin/usermod -aG video,render kali
 chroot "$ROOTFS" /usr/bin/systemctl disable ssh.service || true
+rm -f "$ROOTFS/etc/systemd/system/multi-user.target.wants/ssh.service" "$ROOTFS/etc/systemd/system/ssh.service"
 cleanup_mounts
 trap - EXIT
 
