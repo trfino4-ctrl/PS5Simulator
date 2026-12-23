@@ -10,8 +10,8 @@ rootfs/boot kit; the Android runtime remains a Linux process, not an Orbis PRX.
   to blue0x1/PS4-Multiboot release v1.5.0-beta.10.
 - The matching PS4 Mesa graphics archive.
 - An x86_64 Kali PS4 rootfs based on blue0x1/kali-ps4 v1.0.0.
-- The complete APKLayer Nix runtime closure and matching Android runtime 0.5.23
-  embedded in that rootfs, so its first setup does not need to fetch runtime data.
+- The complete APKLayer Nix closure, built with its Android framework/native runtime
+  included; the first launch does not need a separate runtime bundle download.
 - APEX's Linux API/UI service, Weston startup and browser kiosk configuration.
 - A native PS4-side staging screen that copies assets to the expected internal
   paths and sends the Linux payload to GoldHEN BinLoader.
@@ -30,7 +30,8 @@ rootfs/boot kit; the Android runtime remains a Linux process, not an Orbis PRX.
    select Install to PS4. The configured default image size is 16 GiB;
    the installer still requires its on-screen confirmation.
 6. The Kali desktop logs in locally as the kali user automatically. The APEX
-   session starts Weston, initializes APKLayer and opens the game-library screen.
+   session starts Weston, initializes APKLayer from its embedded complete runtime
+   and opens the game-library screen.
    SSH is disabled by default so the stock kali/kali password is not exposed
    over the network. Change the local account password before enabling SSH.
 7. On later boots, use START LINUX again.
