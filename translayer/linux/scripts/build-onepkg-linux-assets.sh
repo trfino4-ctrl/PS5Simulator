@@ -66,7 +66,7 @@ cleanup_mounts() {
 }
 trap cleanup_mounts EXIT
 chroot "$ROOTFS" /usr/bin/apt-get update
-DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" /usr/bin/apt-get install -y --no-install-recommends weston xwayland wayland-utils firefox-esr libgbm1 libegl1 libgles2 libwayland-client0 libwayland-egl1 libxkbcommon0 libdrm2
+DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" /usr/bin/apt-get install -y --no-install-recommends pigz weston xwayland wayland-utils firefox-esr libgbm1 libegl1 libgles2 libwayland-client0 libwayland-egl1 libxkbcommon0 libdrm2
 chroot "$ROOTFS" /usr/bin/apt-get clean
 rm -rf "$ROOTFS/var/lib/apt/lists/"*
 chroot "$ROOTFS" /opt/ps4-mesa/bin/ps4-mesa-enable
@@ -138,7 +138,7 @@ cp "$WORK/downloads/bzImage" "$ASSETS/bzImage"
 cp "$WORK/downloads/initramfs.cpio.gz" "$ASSETS/initramfs.cpio.gz"
 cp "$WORK/downloads/linux-2048mb.bin" "$ASSETS/linux-2048mb.bin"
 cp "$WORK/downloads/ps4-mesa.tar.xz" "$ASSETS/ps4-mesa.tar.xz"
-XZ_OPT="-T0 -3" tar --numeric-owner --xattrs --acls -cJf "$ASSETS/apex-ps4-rootfs.tar.xz" -C "$ROOTFS" .
+tar --use-compress-program="pigz -1" --numeric-owner --xattrs --acls -cf "$ASSETS/apex-ps4-rootfs.tar.gz" -C "$ROOTFS" .
 
 cat > "$ASSETS/BUILD-INFO.txt" <<INFO
 APEX TransLayer integrated Linux bundle
@@ -163,7 +163,7 @@ APKLayer:
 APEX-added service/UI/integration scripts retain the PS5Simulator repository licence.
 This experimental integration has not been boot-tested on CUH-2016B.
 NOTICES
-(cd "$ASSETS" && sha256sum bzImage initramfs.cpio.gz bootargs.txt linux-2048mb.bin ps4-mesa.tar.xz apex-ps4-rootfs.tar.xz BUILD-INFO.txt THIRD_PARTY_NOTICES.txt > SHA256SUMS)
+(cd "$ASSETS" && sha256sum bzImage initramfs.cpio.gz bootargs.txt linux-2048mb.bin ps4-mesa.tar.xz apex-ps4-rootfs.tar.gz BUILD-INFO.txt THIRD_PARTY_NOTICES.txt > SHA256SUMS)
 echo "Integrated Linux assets prepared:"
 du -h "$ASSETS"/*
 rm -rf "$WORK" "$RUNTIME" "$RUNTIME.sha256"
