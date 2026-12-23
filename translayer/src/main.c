@@ -16,6 +16,8 @@ typedef unsigned int u_int;
 #include <orbis/VideoOut.h>
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
+#include <orbis/Net.h>
+#include <orbis/Sysmodule.h>
 
 /* Older OpenOrbis SDK headers omit these VideoOut enum names. */
 #ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR
@@ -48,7 +50,7 @@ typedef unsigned int u_int;
 #define MAX_PATH_LEN 384
 #define MAX_NAME_LEN 112
 #define MAX_VISIBLE 8
-#define PAGE_COUNT 6
+#define PAGE_COUNT 7
 
 typedef struct { uint8_t r, g, b; } Color;
 typedef struct {
@@ -95,6 +97,13 @@ typedef struct {
     ApexAndroidBootSession boot_session;
     uint8_t boot_attempted;
     int runtime_configured;
+    int linux_kit_ready;
+    int linux_copy_failed;
+    int linux_launch_attempted;
+    int linux_launch_result;
+    uint64_t linux_copy_done;
+    uint64_t linux_copy_total;
+    char linux_status[96];
 } AppState;
 
 static const Color C_BG       = {  8,  12,  20};
@@ -529,7 +538,7 @@ static void draw_header(int controller_connected) {
 }
 
 static void draw_sidebar(const AppState *app) {
-    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB"};
+    static const char *labels[PAGE_COUNT] = {"OVERVIEW", "LIBRARY", "ANALYZER", "SETTINGS", "CPU LAB", "GPU LAB", "LINUX BOOT"};
     fill_rect(36, 142, 286, 884, C_PANEL);
     fill_rect(36, 142, 3, 884, C_ACCENT);
     draw_text("WORKSPACE", 64, 174, 2, C_MUTED);
@@ -940,6 +949,274 @@ static void draw_gpu_lab(const AppState *app) {
               410, 950, 1, C_MUTED);
 }
 
+
+static void render(const AppState *app, int controller_connected);
+
+typedef struct {
+    const char *source;
+    const char *destination;
+} ApexLinuxAsset;
+
+typedef struct {
+    uint8_t sin_len;
+    uint8_t sin_family;
+    uint16_t sin_port;
+    uint32_t sin_addr;
+    uint8_t sin_zero[8];
+} ApexSockaddrIn;
+
+static const ApexLinuxAsset APEX_LINUX_ASSETS[] = {
+    {"app0:/assets/linux/bzImage", "/data/linux/boot/bzImage"},
+    {"app0:/assets/linux/initramfs.cpio.gz", "/data/linux/boot/initramfs.cpio.gz"},
+    {"app0:/assets/linux/bootargs.txt", "/data/linux/boot/bootargs.txt"},
+    {"app0:/assets/linux/linux-2048mb.bin", "/data/payloads/linux-2048mb.bin"},
+    {"app0:/assets/linux/apex-ps4-rootfs.tar.xz", "/user/home/apex-ps4-rootfs.tar.xz"},
+    {"app0:/assets/linux/ps4-mesa.tar.xz", "/user/home/ps4-mesa.tar.xz"},
+    {"app0:/assets/linux/BUILD-INFO.txt", "/user/home/APEX-Linux-BUILD-INFO.txt"},
+    {"app0:/assets/linux/SHA256SUMS", "/user/home/APEX-Linux-SHA256SUMS"},
+    {"app0:/assets/linux/THIRD_PARTY_NOTICES.txt", "/user/home/APEX-Linux-THIRD_PARTY-NOTICES.txt"}
+};
+
+static int apex_file_size(const char *path, uint64_t *size_out) {
+    FILE *file;
+    long size;
+    if (!path || !size_out) return -1;
+    file = fopen(path, "rb");
+    if (!file) return -1;
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return -1;
+    }
+    size = ftell(file);
+    fclose(file);
+    if (size < 0) return -1;
+    *size_out = (uint64_t)size;
+    return 0;
+}
+
+static int apex_copy_linux_asset(const ApexLinuxAsset *asset, AppState *app,
+                                 int controller_connected, int64_t *frame_id) {
+    FILE *source = NULL, *destination = NULL;
+    char temporary[MAX_PATH_LEN];
+    uint8_t buffer[256 * 1024];
+    size_t count;
+    int result = -1;
+    int64_t last_redraw = 0;
+
+    if (!asset || !app || !frame_id) return -1;
+    if (snprintf(temporary, sizeof(temporary), "%s.apex-tmp", asset->destination) >=
+        (int)sizeof(temporary)) return -1;
+
+    source = fopen(asset->source, "rb");
+    if (!source) {
+        snprintf(app->linux_status, sizeof(app->linux_status),
+                 "MISSING PACKAGE FILE: %s", asset->source);
+        return -1;
+    }
+    destination = fopen(temporary, "wb");
+    if (!destination) {
+        snprintf(app->linux_status, sizeof(app->linux_status),
+                 "CANNOT WRITE: %s", asset->destination);
+        fclose(source);
+        return -1;
+    }
+
+    while ((count = fread(buffer, 1, sizeof(buffer), source)) > 0) {
+        size_t written = fwrite(buffer, 1, count, destination);
+        if (written != count) goto cleanup;
+        app->linux_copy_done += (uint64_t)written;
+        if ((int64_t)(app->linux_copy_done / (16u * 1024u * 1024u)) > last_redraw) {
+            last_redraw = (int64_t)(app->linux_copy_done / (16u * 1024u * 1024u));
+            render(app, controller_connected);
+            (void)flip_screen((*frame_id)++);
+        }
+    }
+    if (ferror(source)) goto cleanup;
+    if (fflush(destination) != 0) goto cleanup;
+    if (fclose(destination) != 0) {
+        destination = NULL;
+        goto cleanup;
+    }
+    destination = NULL;
+    if (fclose(source) != 0) {
+        source = NULL;
+        goto cleanup;
+    }
+    source = NULL;
+    if (rename(temporary, asset->destination) != 0) goto cleanup;
+    result = 0;
+
+cleanup:
+    if (source) fclose(source);
+    if (destination) fclose(destination);
+    if (result != 0) remove(temporary);
+    return result;
+}
+
+static int apex_stage_linux_kit(AppState *app, int controller_connected,
+                                 int64_t *frame_id) {
+    size_t i;
+    uint64_t size = 0;
+    const size_t count = sizeof(APEX_LINUX_ASSETS) / sizeof(APEX_LINUX_ASSETS[0]);
+
+    if (!app || !frame_id) return -1;
+    app->linux_kit_ready = 0;
+    app->linux_copy_failed = 0;
+    app->linux_copy_done = 0;
+    app->linux_copy_total = 0;
+    app->linux_launch_attempted = 0;
+    app->linux_launch_result = 0;
+    snprintf(app->linux_status, sizeof(app->linux_status), "CHECKING PACKAGE CONTENTS");
+
+    (void)mkdir("/data/linux", 0777);
+    (void)mkdir("/data/linux/boot", 0777);
+    (void)mkdir("/data/payloads", 0777);
+    (void)mkdir("/user/home", 0777);
+
+    for (i = 0; i < count; ++i) {
+        if (apex_file_size(APEX_LINUX_ASSETS[i].source, &size) != 0) {
+            snprintf(app->linux_status, sizeof(app->linux_status),
+                     "PACKAGE ASSET NOT FOUND");
+            app->linux_copy_failed = 1;
+            return -1;
+        }
+        app->linux_copy_total += size;
+    }
+
+    render(app, controller_connected);
+    (void)flip_screen((*frame_id)++);
+
+    for (i = 0; i < count; ++i) {
+        snprintf(app->linux_status, sizeof(app->linux_status),
+                 "COPYING LINUX ASSETS %u/%u",
+                 (unsigned)(i + 1), (unsigned)count);
+        if (apex_copy_linux_asset(&APEX_LINUX_ASSETS[i], app,
+                                  controller_connected, frame_id) != 0) {
+            app->linux_copy_failed = 1;
+            snprintf(app->linux_status, sizeof(app->linux_status),
+                     "COPY FAILED - CHECK FREE STORAGE");
+            render(app, controller_connected);
+            (void)flip_screen((*frame_id)++);
+            return -1;
+        }
+    }
+
+    app->linux_kit_ready = 1;
+    snprintf(app->linux_status, sizeof(app->linux_status),
+             "LINUX KIT COPIED - READY TO START");
+    render(app, controller_connected);
+    (void)flip_screen((*frame_id)++);
+    return 0;
+}
+
+static int apex_send_linux_payload_port(uint16_t port) {
+    FILE *payload = NULL;
+    OrbisNetId pool = -1;
+    OrbisNetId socket_id = -1;
+    ApexSockaddrIn address;
+    uint8_t buffer[64 * 1024];
+    size_t count;
+    int result = -1;
+
+    (void)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
+    if (sceNetInit() < 0) return -1;
+    pool = sceNetPoolCreate("apex-linux", 64 * 1024, 0);
+    if (pool < 0) {
+        sceNetTerm();
+        return -1;
+    }
+    socket_id = sceNetSocket("apex-linux", ORBIS_NET_AF_INET,
+                             ORBIS_NET_SOCK_STREAM, 0);
+    if (socket_id < 0) goto cleanup;
+
+    memset(&address, 0, sizeof(address));
+    address.sin_len = sizeof(address);
+    address.sin_family = ORBIS_NET_AF_INET;
+    address.sin_port = sceNetHtons(port);
+    address.sin_addr = sceNetHtonl(0x7f000001u);
+
+    if (sceNetConnect(socket_id, (const OrbisNetSockaddr *)&address,
+                      sizeof(address)) < 0) goto cleanup;
+
+    payload = fopen("/data/payloads/linux-2048mb.bin", "rb");
+    if (!payload) goto cleanup;
+    while ((count = fread(buffer, 1, sizeof(buffer), payload)) > 0) {
+        size_t offset = 0;
+        while (offset < count) {
+            int sent = sceNetSend(socket_id, buffer + offset,
+                                  count - offset, 0);
+            if (sent <= 0) goto cleanup;
+            offset += (size_t)sent;
+        }
+    }
+    if (ferror(payload)) goto cleanup;
+    result = 0;
+
+cleanup:
+    if (payload) fclose(payload);
+    if (socket_id >= 0) {
+        (void)sceNetShutdown(socket_id, 1);
+        (void)sceNetSocketClose(socket_id);
+    }
+    if (pool >= 0) (void)sceNetPoolDestroy(pool);
+    (void)sceNetTerm();
+    return result;
+}
+
+static int apex_start_linux_payload(void) {
+    if (apex_send_linux_payload_port(9020) == 0) return 0;
+    return apex_send_linux_payload_port(9090);
+}
+
+static void draw_linux_setup(const AppState *app) {
+    uint64_t percent = 0;
+    draw_text("LINUX BOOT", 376, 154, 3, C_WHITE);
+    draw_text("INTEGRATED LINUX ROOTFS + APKLAYER RUNTIME", 378, 200, 2, C_MUTED);
+
+    draw_card(376, 248, 1480, 190, C_PANEL, C_ACCENT);
+    draw_text("ONE APEX PKG CONTAINS THE LINUX BOOT KIT AND APKLAYER", 414, 286, 2, C_ACCENT);
+    draw_text("ANDROID TV IS NOT CHANGED. LINUX RUNS AS A SEPARATE BOOT.", 414, 338, 2, C_WHITE);
+    draw_text("FILES ARE STAGED TO /DATA AND /USER/HOME VIA THE PKG.", 414, 388, 1, C_MUTED);
+
+    draw_card(376, 474, 700, 330, C_PANEL, C_PURPLE);
+    draw_text("STEP 1", 414, 512, 2, C_MUTED);
+    draw_text("COPY LINUX KIT", 414, 556, 3, C_WHITE);
+    draw_text(app->linux_kit_ready ? "FILES STAGED" : "PRESS X TO COPY PACKAGE FILES",
+              414, 616, 1, app->linux_kit_ready ? C_GREEN : C_ACCENT);
+    if (app->linux_copy_total > 0) {
+        percent = (app->linux_copy_done * 100u) / app->linux_copy_total;
+        if (percent > 100u) percent = 100u;
+    }
+    fill_rect(414, 670, 610, 18, C_BORDER);
+    if (app->linux_copy_total > 0)
+        fill_rect(414, 670, (int)(610u * percent / 100u), 18, C_ACCENT);
+    draw_text_limited(app->linux_status, 414, 720, 1, C_WHITE, 82);
+    draw_text("SOURCE: APP0:/ASSETS/LINUX", 414, 766, 1, C_MUTED);
+
+    draw_card(1120, 474, 736, 330, C_PANEL, C_GREEN);
+    draw_text("STEP 2", 1158, 512, 2, C_MUTED);
+    draw_text("START LINUX", 1158, 556, 3, C_WHITE);
+    draw_text(app->linux_kit_ready ? "PRESS X TO SEND BOOT PAYLOAD" : "COPY THE KIT FIRST",
+              1158, 616, 1, app->linux_kit_ready ? C_ACCENT : C_MUTED);
+    if (app->linux_launch_attempted) {
+        draw_text(app->linux_launch_result == 0 ? "PAYLOAD SENT" : "BINLOADER NOT REACHED",
+                  1158, 676, 2,
+                  app->linux_launch_result == 0 ? C_GREEN : C_RED);
+        draw_text(app->linux_launch_result == 0 ?
+                  "WAIT FOR LINUX - BOOT IS NOT VERIFIED" :
+                  "CHECK GOLDHEN BINLOADER AND NETWORK",
+                  1158, 726, 1, C_MUTED);
+    } else {
+        draw_text("REQUIRES GOLDHEN BINLOADER", 1158, 690, 1, C_MUTED);
+        draw_text("PORT 9020 / 9090", 1158, 734, 1, C_MUTED);
+    }
+
+    draw_card(376, 846, 1480, 112, C_PANEL, C_YELLOW);
+    draw_text("FIRST BOOT: SELECT APEX ROOTFS AND CONFIRM INSTALL TO PS4 ON SCREEN.", 414, 884, 1, C_WHITE);
+    draw_text("UPSTREAM BAiKAL SLIM SUPPORT IS EXPERIMENTAL; THIS CUH-2016B IS NOT YET TESTED.",
+              414, 926, 1, C_MUTED);
+}
+
 static void render(const AppState *app, int controller_connected) {
     clear_screen(C_BG);
     draw_header(controller_connected);
@@ -949,7 +1226,8 @@ static void render(const AppState *app, int controller_connected) {
     else if (app->page == 2) draw_analyzer(app);
     else if (app->page == 3) draw_settings(controller_connected);
     else if (app->page == 4) draw_cpu_lab(app);
-    else draw_gpu_lab(app);
+    else if (app->page == 5) draw_gpu_lab(app);
+    else draw_linux_setup(app);
     draw_footer();
 }
 
@@ -1056,6 +1334,18 @@ int main(void) {
             else if (app.page == 2) app.page = 1;
             else if (app.page == 4) run_jit_self_test(&app);
             else if (app.page == 5) run_gnm_gpu_smoke(&app);
+            else if (app.page == 6) {
+                if (!app.linux_kit_ready) {
+                    (void)apex_stage_linux_kit(&app, connected, &frame_id);
+                } else {
+                    app.linux_launch_attempted = 1;
+                    app.linux_launch_result = apex_start_linux_payload();
+                    snprintf(app.linux_status, sizeof(app.linux_status),
+                             app.linux_launch_result == 0 ?
+                             "PAYLOAD SENT - LINUX BOOT NOT VERIFIED" :
+                             "BINLOADER CONNECTION FAILED");
+                }
+            }
         }
 
         render(&app, connected);
