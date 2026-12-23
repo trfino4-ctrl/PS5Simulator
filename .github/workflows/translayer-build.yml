@@ -374,3 +374,12 @@ jobs:
           print("Size: " + str(result.get("size", total)) + " bytes")
           print("Dropbox file ID: " + result.get("id", "not returned"))
           PY
+
+      - name: Save PKG to GitHub Artifact if Dropbox upload fails
+        if: always() && hashFiles('translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: APEX-TransLayer-Fixed-PS4-PKG
+          path: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
+          if-no-files-found: error
+          retention-days: 7
