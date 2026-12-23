@@ -1164,8 +1164,8 @@ cleanup:
 }
 
 static int apex_start_linux_payload(void) {
-    if (apex_send_linux_payload_port(9020) == 0) return 0;
-    return apex_send_linux_payload_port(9090);
+    if (apex_send_linux_payload_port(9090) == 0) return 0;
+    return apex_send_linux_payload_port(9020);
 }
 
 static void draw_linux_setup(const AppState *app) {
@@ -1208,7 +1208,7 @@ static void draw_linux_setup(const AppState *app) {
                   1158, 726, 1, C_MUTED);
     } else {
         draw_text("REQUIRES GOLDHEN BINLOADER", 1158, 690, 1, C_MUTED);
-        draw_text("PORT 9020 / 9090", 1158, 734, 1, C_MUTED);
+        draw_text("PORT 9090 / 9020", 1158, 734, 1, C_MUTED);
     }
 
     draw_card(376, 846, 1480, 112, C_PANEL, C_YELLOW);
