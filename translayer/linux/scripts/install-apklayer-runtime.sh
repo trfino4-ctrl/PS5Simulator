@@ -18,6 +18,6 @@ BIN="$STORE_PATH/bin/apklayer"
 [[ -x "$BIN" ]] || { echo "APKLayer binary is missing from the extracted Nix store closure." >&2; exit 1; }
 install -d /usr/local/bin
 ln -sfn "$BIN" /usr/local/bin/apklayer
-/usr/local/bin/apklayer --help >/dev/null
+/usr/local/bin/apklayer --version >/dev/null
 echo "APKLayer installed: $BIN"
 echo "Next: run 'apklayer setup' as the desktop user, inside a Wayland session."

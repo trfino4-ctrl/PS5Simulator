@@ -7,12 +7,18 @@ on:
       - translayer-foundation
       - acl-art-orbis-port
       - apklayer-ps4-linux
+      - apex/linux-onepkg-integration
     paths:
       - "translayer/**"
       - ".github/workflows/translayer-build.yml"
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: apex-linux-onepkg-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -23,6 +29,38 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Install Nix for integrated APKLayer runtime
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+
+      - name: Build APKLayer runtime closure
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        run: bash translayer/linux/scripts/build-apklayer-runtime.sh
+
+      - name: Verify APKLayer runtime package provenance
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/apklayer-x86_64-runtime.tar.gz
+          (cd dist && sha256sum --check apklayer-x86_64-runtime.tar.gz.sha256)
+          grep -Fx 'upstream_commit=234b97aa5c8ef8498fa8c3340c2d1edf7590ffe2' dist/apklayer-x86_64/BUILD-INFO.txt
+          sha256sum dist/apklayer-x86_64-runtime.tar.gz
+
+      - name: Build integrated PS4 Linux rootfs and boot assets
+        if: github.ref == 'refs/heads/apex/linux-onepkg-integration'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xz-utils curl
+          sudo bash translayer/linux/scripts/build-onepkg-linux-assets.sh
+
 
       - name: Prepare zlib for host tests and PS4 DEFLATE support
         shell: bash
@@ -180,14 +218,41 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm \
-            --user root \
-            -w /workspace \
-            -v "$GITHUB_WORKSPACE/translayer:/workspace" \
-            -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
-            -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
-            openorbisofficial/toolchain:latest make pkg
+          if [[ "$GITHUB_REF" == "refs/heads/apex/linux-onepkg-integration" ]]; then
+            docker run --rm \
+              --user root \
+              -w /workspace \
+              -v "$GITHUB_WORKSPACE/translayer:/workspace" \
+              -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
+              -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
+              openorbisofficial/toolchain:latest bash -euo pipefail -c 'make pkg APEX_LINUX_BUNDLE=1'
+          else
+            docker run --rm \
+              --user root \
+              -w /workspace \
+              -v "$GITHUB_WORKSPACE/translayer:/workspace" \
+              -v /tmp/create-fself:/lib/OpenOrbisSDK/bin/linux/create-fself:ro \
+              -v /tmp/create-gp4:/lib/OpenOrbisSDK/bin/linux/create-gp4:ro \
+              openorbisofficial/toolchain:latest make pkg
+          fi
           test -s translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
+
+      - name: Test PS4 package metadata validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover \
+            -s translayer/tests \
+            -p 'test_validate_ps4_package_metadata.py' \
+            -v
+
+      - name: Validate built PS4 executable and PARAM.SFO
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 translayer/tools/validate-ps4-package-metadata.py \
+            --eboot translayer/eboot.bin \
+            --param-sfo translayer/sce_sys/param.sfo
 
       - name: Validate PKG contents
         shell: bash
@@ -197,6 +262,7 @@ jobs:
             --user root \
             -w /workspace \
             -v "$GITHUB_WORKSPACE/translayer:/workspace" \
+            -e "GITHUB_REF=$GITHUB_REF" \
             openorbisofficial/toolchain:latest \
             bash -euo pipefail -c '
               pkg=IV0000-APTL00001_00-APEXTRANS0000000.pkg
@@ -217,19 +283,102 @@ jobs:
               test -s "$extracted/uroot/eboot.bin"
               test -s "$extracted/uroot/assets/shaders/triangle.vert.sb"
               test -s "$extracted/uroot/assets/shaders/triangle.frag.sb"
-              echo "PKG filesystem verified: eboot.bin and both GNM shader binaries are present."
-              if test -s /workspace/sce_module/libapex_art.prx; then
-                test -s "$extracted/uroot/sce_module/libapex_art.prx"
-                echo "Orbis ART provider PRX verified in PKG."
-              else
-                echo "::warning::No Orbis ART provider PRX was supplied; APK launch remains blocked at ART."
+              eboot_magic="$(od -An -tx1 -N4 "$extracted/uroot/eboot.bin")"
+              eboot_magic="${eboot_magic//[[:space:]]/}"
+              test "$eboot_magic" = "4f153d1d"
+              # PARAM_SFO is a top-level PKG metadata entry, not a uroot file.
+              # pkg_validate has checked its PKG digest; host preflight checked
+              # its source structure and exact APEX TransLayer identity.
+              echo "PKG metadata entries, PS4 fSELF magic, and GNM shaders verified."
+              if [[ "$GITHUB_REF" == "refs/heads/apex/linux-onepkg-integration" ]]; then
+                linux_assets="$extracted/uroot/assets/linux"
+                test -s "$linux_assets/bzImage"
+                test -s "$linux_assets/initramfs.cpio.gz"
+                test -s "$linux_assets/linux-2048mb.bin"
+                test -s "$linux_assets/apex-ps4-rootfs.tar.gz"
+                test -s "$linux_assets/ps4-mesa.tar.xz"
+                test -s "$linux_assets/BUILD-INFO.txt"
+                (cd "$linux_assets" && sha256sum --check SHA256SUMS)
+                tar -tzf "$linux_assets/apex-ps4-rootfs.tar.gz" > /tmp/apex-rootfs-entries.txt
+                grep -q 'nix/store/' /tmp/apex-rootfs-entries.txt
+                grep -q 'usr/local/bin/apklayer' /tmp/apex-rootfs-entries.txt
+                grep -q '/bin/apklayer' /tmp/apex-rootfs-entries.txt
+                grep -q 'usr/local/bin/apex-session' /tmp/apex-rootfs-entries.txt
+                grep -q 'apex-session.desktop' /tmp/apex-rootfs-entries.txt
+                grep -q 'opt/apex/translayer/linux/service/server.py' /tmp/apex-rootfs-entries.txt
+                echo "Integrated Linux kit, APKLayer Android runtime, and APEX session verified inside PKG."
               fi
             '
 
-      - name: Upload PKG artifact
+      - name: Upload PKG directly to Dropbox (chunked)
+        env:
+          DROPBOX_ACCESS_TOKEN: ${{ secrets.DROPBOX_ACCESS_TOKEN }}
+          PKG_PATH: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
+          DROPBOX_PATH: /APEX TransLayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${DROPBOX_ACCESS_TOKEN:-}" || { echo "::error::DROPBOX_ACCESS_TOKEN repository secret is missing."; exit 1; }
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.request, urllib.error
+
+          token = os.environ["DROPBOX_ACCESS_TOKEN"]
+          source = pathlib.Path(os.environ["PKG_PATH"])
+          destination = os.environ["DROPBOX_PATH"]
+          chunk_size = 8 * 1024 * 1024
+          total = source.stat().st_size
+          if total <= 0:
+              raise SystemExit("PKG is empty")
+
+          def request(endpoint, data, arg=None):
+              headers = {"Authorization": "Bearer " + token,
+                         "Content-Type": "application/octet-stream"}
+              if arg is not None:
+                  headers["Dropbox-API-Arg"] = json.dumps(arg, separators=(",", ":"))
+              req = urllib.request.Request(
+                  "https://content.dropboxapi.com/2/files/" + endpoint,
+                  data=data, headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=300) as response:
+                      payload = response.read()
+                      return json.loads(payload) if payload else {}
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", "replace")
+                  raise RuntimeError(f"Dropbox {endpoint} failed (HTTP {exc.code}): {detail}") from None
+
+          with source.open("rb") as stream:
+              first = stream.read(chunk_size)
+              started = request("upload_session/start", first, {"close": False})
+              session_id = started["session_id"]
+              offset = len(first)
+
+              while total - offset > chunk_size:
+                  block = stream.read(chunk_size)
+                  if not block:
+                      raise RuntimeError("Unexpected end of PKG while uploading")
+                  request("upload_session/append_v2", block,
+                          {"cursor": {"session_id": session_id, "offset": offset},
+                           "close": False})
+                  offset += len(block)
+
+              final_block = stream.read()
+              if offset + len(final_block) != total:
+                  raise RuntimeError("PKG size changed during upload")
+              result = request("upload_session/finish", final_block,
+                  {"cursor": {"session_id": session_id, "offset": offset},
+                   "commit": {"path": destination, "mode": "overwrite",
+                              "autorename": True, "mute": True}})
+          print("Dropbox upload completed.")
+          print("File: " + result.get("path_display", destination))
+          print("Size: " + str(result.get("size", total)) + " bytes")
+          print("Dropbox file ID: " + result.get("id", "not returned"))
+          PY
+
+      - name: Save PKG to GitHub Artifact
+        if: always() && hashFiles('translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: APEX-TransLayer-PS4-PKG
+          name: APEX-TransLayer-Fixed-PS4-PKG
           path: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

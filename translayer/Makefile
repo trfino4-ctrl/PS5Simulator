@@ -17,8 +17,21 @@ CFILES      := $(wildcard src/*.c)
 OBJS        := $(patsubst src/%.c,$(INTDIR)/%.o,$(CFILES))
 ART_BACKEND_MODULES := $(wildcard sce_module/*.prx)
 
+# Optional Linux + APKLayer payload. The default keeps the legacy lightweight PKG.
+APEX_LINUX_BUNDLE ?= 0
+ifeq ($(APEX_LINUX_BUNDLE),1)
+LINUX_BUNDLE_ASSETS := $(wildcard assets/linux/*)
+ifeq ($(strip $(LINUX_BUNDLE_ASSETS)),)
+$(error APEX_LINUX_BUNDLE=1 but assets/linux is empty; build the Linux bundle first)
+endif
+# APK execution uses the Android runtime bundled in the Linux APKLayer
+# Nix closure. This native Orbis PRX ABI remains an optional future backend.
+else
+LINUX_BUNDLE_ASSETS :=
+endif
+
 CFLAGS      := -x c++ -std=c++11 -D_BSD_SOURCE=1 -D__BSD_VISIBLE=1 -DAPEX_TARGET_ORBIS=1 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -Iinclude -Igraphics/opengnm/include -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(ZLIB_SOURCE_DIR)/include -O2 -Wall -Wextra -MMD -MP
-LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
+LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -lSceNet -lSceSysmodule -Lgraphics/opengnm -lopengnm -lSceGnmDriver $(TOOLCHAIN)/lib/crt1.o
 
 HOST_CC     ?= cc
 HOST_CFLAGS := -D_DEFAULT_SOURCE=1 -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude
@@ -189,8 +202,8 @@ sce_sys/icon0.png: package-assets/icon0.png
 	mkdir -p sce_sys
 	cp $< $@
 
-pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES)
-	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES)"
+pkg.gp4: eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES) $(LINUX_BUNDLE_ASSETS)
+	$(BINDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/shaders/triangle.vert.sb assets/shaders/triangle.frag.sb $(ART_BACKEND_MODULES) $(LINUX_BUNDLE_ASSETS)"
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BINDIR)/PkgTool.Core pkg_build $< .
