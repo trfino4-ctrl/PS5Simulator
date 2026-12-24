@@ -310,8 +310,69 @@ jobs:
               fi
             '
 
-      - name: Skip Dropbox upload (GitHub artifact only)
-        run: echo "Dropbox upload disabled by request; PKG will be published as a GitHub Actions artifact."
+      - name: Upload PKG directly to Dropbox (chunked)
+        env:
+          DROPBOX_ACCESS_TOKEN: ${{ secrets.DROPBOX_ACCESS_TOKEN }}
+          PKG_PATH: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
+          DROPBOX_PATH: /APEX TransLayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${DROPBOX_ACCESS_TOKEN:-}" || { echo "::error::DROPBOX_ACCESS_TOKEN repository secret is missing."; exit 1; }
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.request, urllib.error
+
+          token = os.environ["DROPBOX_ACCESS_TOKEN"]
+          source = pathlib.Path(os.environ["PKG_PATH"])
+          destination = os.environ["DROPBOX_PATH"]
+          chunk_size = 8 * 1024 * 1024
+          total = source.stat().st_size
+          if total <= 0:
+              raise SystemExit("PKG is empty")
+
+          def request(endpoint, data, arg=None):
+              headers = {"Authorization": "Bearer " + token,
+                         "Content-Type": "application/octet-stream"}
+              if arg is not None:
+                  headers["Dropbox-API-Arg"] = json.dumps(arg, separators=(",", ":"))
+              req = urllib.request.Request(
+                  "https://content.dropboxapi.com/2/files/" + endpoint,
+                  data=data, headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=300) as response:
+                      payload = response.read()
+                      return json.loads(payload) if payload else {}
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", "replace")
+                  raise RuntimeError(f"Dropbox {endpoint} failed (HTTP {exc.code}): {detail}") from None
+
+          with source.open("rb") as stream:
+              first = stream.read(chunk_size)
+              started = request("upload_session/start", first, {"close": False})
+              session_id = started["session_id"]
+              offset = len(first)
+
+              while total - offset > chunk_size:
+                  block = stream.read(chunk_size)
+                  if not block:
+                      raise RuntimeError("Unexpected end of PKG while uploading")
+                  request("upload_session/append_v2", block,
+                          {"cursor": {"session_id": session_id, "offset": offset},
+                           "close": False})
+                  offset += len(block)
+
+              final_block = stream.read()
+              if offset + len(final_block) != total:
+                  raise RuntimeError("PKG size changed during upload")
+              result = request("upload_session/finish", final_block,
+                  {"cursor": {"session_id": session_id, "offset": offset},
+                   "commit": {"path": destination, "mode": "overwrite",
+                              "autorename": True, "mute": True}})
+          print("Dropbox upload completed.")
+          print("File: " + result.get("path_display", destination))
+          print("Size: " + str(result.get("size", total)) + " bytes")
+          print("Dropbox file ID: " + result.get("id", "not returned"))
+          PY
 
       - name: Save PKG to GitHub Artifact
         if: always() && hashFiles('translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg') != ''
