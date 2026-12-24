@@ -124,6 +124,7 @@ static int g_video = -1;
 static void *g_video_mem = NULL;
 static off_t g_direct_offset = 0;
 static size_t g_direct_size = 0;
+static size_t g_frame_stride = 0;
 static int g_direct_allocated = 0;
 static char *g_buffers[BUFFER_COUNT] = {NULL, NULL};
 static int g_active_buffer = 0;
@@ -254,8 +255,14 @@ static int init_graphics(void) {
     g_video = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
     if (g_video < 0) return -1;
 
-    size_t requested = BUFFER_COUNT * FRAME_BYTES;
-    g_direct_size = (requested + 0x1fffff) & ~(size_t)0x1fffff;
+    /*
+     * Each VideoOut buffer must start on a 2 MiB direct-memory boundary.
+     * FRAME_BYTES (1920 * 1080 * 4) is not 2 MiB aligned, so using it as
+     * the second buffer offset can make sceVideoOutRegisterBuffers fail
+     * and the application appear as corrupted data on launch.
+     */
+    g_frame_stride = (FRAME_BYTES + 0x1fffff) & ~(size_t)0x1fffff;
+    g_direct_size = BUFFER_COUNT * g_frame_stride;
     rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(),
                                        g_direct_size, 0x200000, 3, &g_direct_offset);
     if (rc < 0) return -2;
@@ -266,7 +273,7 @@ static int init_graphics(void) {
     if (rc < 0) return -3;
 
     g_buffers[0] = (char *)g_video_mem;
-    g_buffers[1] = (char *)g_video_mem + FRAME_BYTES;
+    g_buffers[1] = (char *)g_video_mem + g_frame_stride;
 
     sceVideoOutSetBufferAttribute(&attr, ORBIS_VIDEO_OUT_PIXEL_FORMAT_A8B8G8R8_SRGB,
                                   ORBIS_VIDEO_OUT_TILING_MODE_LINEAR,
