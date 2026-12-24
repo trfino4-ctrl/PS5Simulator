@@ -225,3 +225,5 @@ jobs:
           path: translayer/IV0000-APTL00001_00-APEXTRANS0000000.pkg
           if-no-files-found: error
           retention-days: 30
+
+# Rebuild requested after PS4 reported corrupted application data.
