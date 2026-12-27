@@ -40,12 +40,12 @@ namespace Hoechst
             const int n = 25; var values = new float[n*n]; bool real = false;
             var lats = new List<string>(); var lons = new List<string>();
             for (int z=0;z<n;z++) for(int x=0;x<n;x++) { double lat=CenterLat+((z/(float)(n-1))-.5)*WorldSize/111320.0; double lon=CenterLon+((x/(float)(n-1))-.5)*WorldSize/(111320.0*Math.Cos(CenterLat*Math.PI/180.0)); lats.Add(lat.ToString("F5",System.Globalization.CultureInfo.InvariantCulture)); lons.Add(lon.ToString("F5",System.Globalization.CultureInfo.InvariantCulture)); }
-            for(int start=0;start<lats.Count;start+=80)
+            bool allElevationChunksOk=true;for(int start=0;start<lats.Count;start+=80)
             {
                 int count=Math.Min(80,lats.Count-start); string url="https://api.open-meteo.com/v1/elevation?latitude="+UnityWebRequest.EscapeURL(string.Join(",",lats.GetRange(start,count)))+"&longitude="+UnityWebRequest.EscapeURL(string.Join(",",lons.GetRange(start,count)));
-                using(var req=UnityWebRequest.Get(url)){req.timeout=25;yield return req.SendWebRequest();if(req.result==UnityWebRequest.Result.Success){try{var d=SimpleJson.Parse(req.downloadHandler.text) as Dictionary<string,object>;var a=d["elevation"] as List<object>;for(int i=0;i<a.Count;i++)values[start+i]=Convert.ToSingle(a[i]);real=true;}catch(Exception e){Debug.LogWarning("Elevation parse: "+e.Message);}}}
+                using(var req=UnityWebRequest.Get(url)){req.timeout=25;yield return req.SendWebRequest();if(req.result==UnityWebRequest.Result.Success){try{var d=SimpleJson.Parse(req.downloadHandler.text) as Dictionary<string,object>;var a=d["elevation"] as List<object>;for(int i=0;i<a.Count;i++)values[start+i]=Convert.ToSingle(a[i]);real=true;}catch(Exception e){allElevationChunksOk=false;Debug.LogWarning("Elevation parse: "+e.Message);}}else{allElevationChunksOk=false;}}
             }
-            if(!real){for(int z=0;z<n;z++)for(int x=0;x<n;x++){float wx=(x/(float)(n-1)-.5f)*WorldSize,wz=(z/(float)(n-1)-.5f)*WorldSize;values[z*n+x]=210+30*Mathf.Sin(wx/950)+23*Mathf.Cos(wz/780)+12*Mathf.Sin((wx+wz)/560);}}
+            real=real&&allElevationChunksOk;if(!real){for(int z=0;z<n;z++)for(int x=0;x<n;x++){float wx=(x/(float)(n-1)-.5f)*WorldSize,wz=(z/(float)(n-1)-.5f)*WorldSize;values[z*n+x]=210+30*Mathf.Sin(wx/950)+23*Mathf.Cos(wz/780)+12*Mathf.Sin((wx+wz)/560);}}
             float min=float.MaxValue;for(int i=0;i<values.Length;i++)min=Mathf.Min(min,values[i]);
             var verts=new Vector3[n*n];var uv=new Vector2[n*n];var tris=new int[(n-1)*(n-1)*6];
             for(int z=0;z<n;z++)for(int x=0;x<n;x++){int i=z*n+x;verts[i]=new Vector3((x/(float)(n-1)-.5f)*WorldSize,values[i]-min,(z/(float)(n-1)-.5f)*WorldSize);uv[i]=new Vector2(x/(float)(n-1),z/(float)(n-1));}
