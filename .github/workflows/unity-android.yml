@@ -23,7 +23,6 @@ jobs:
           unityVersion: 2022.3.62f1
           targetPlatform: Android
           buildMethod: Hoechst.Editor.AndroidBuild.BuildAndroid
-          androidAppBundle: false
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
