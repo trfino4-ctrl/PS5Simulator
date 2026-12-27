@@ -1,19 +1,24 @@
-# HÖCHST — Odenwald Drive (Prototype 0.1)
+# HÖCHST 3D — Odenwald Open World
 
-Browser-playable driving prototype centred on **Höchst im Odenwald, Hessen, Germany**.
+A browser-based third-person driving prototype centred on Höchst im Odenwald, Hessen, Germany.
 
 ## Run
-Open `index.html` in a modern browser with an internet connection. Leaflet 1.9.4 renders standard OpenStreetMap tiles. The town centre is looked up at launch using the OpenStreetMap Nominatim service; an approximate fallback is used if lookup fails.
+Open `index.html` in a modern browser with WebGL 2 and an internet connection. The app builds a 3D terrain mesh from Open-Meteo elevation samples, then fetches real road and building footprints from OpenStreetMap Overpass.
 
 ## Controls
 - **W / Up:** accelerate
-- **S / Down:** brake / reverse
+- **S / Down / Space:** brake and reverse
 - **A / Left:** steer left
 - **D / Right:** steer right
-- Touch controls appear on narrow screens.
-- Gamepad: left stick / D-pad to steer; A or RT to accelerate; B or LT to brake.
+- **Shift:** boost
+- **C:** switch between chase and driver camera
+- **R:** reset to the nearest mapped road spawn
+- **Mouse drag:** look around; mouse wheel adjusts camera field of view
+- Touch steering and pedals appear on narrow screens.
 
-## Prototype limits
-This uses the real OpenStreetMap street map as a 2D layer. It does not include aerial/street-level photos, 3D terrain, building collision, road-snapping or traffic AI yet. Five checkpoints are generated for gameplay and are not real-world points of interest.
-
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Geocoding uses OpenStreetMap Nominatim.
+## Data and limitations
+- Terrain elevations: [Open-Meteo Elevation API](https://open-meteo.com/en/docs/elevation-api).
+- Roads and building outlines: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), queried through public Overpass instances.
+- Buildings are extruded from mapped footprints and available height/level tags. Trees are procedural forest dressing, not individually surveyed tree locations.
+- This is a real-geography 3D reconstruction, not a photogrammetry scan or a 1:1 scanned digital twin. No traffic AI or detailed vehicle physics yet.
+- If elevation data cannot be reached, the app clearly falls back to approximate procedural terrain. OpenStreetMap buildings and roads still need the Overpass services to be reachable.
