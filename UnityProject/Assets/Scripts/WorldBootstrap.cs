@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 namespace Hoechst
 {
@@ -13,7 +15,7 @@ namespace Hoechst
         public DrivingController car;
         readonly List<Vector3> roadPoints = new List<Vector3>();
         Material terrainMat, roadMat, buildingMat, roofMat, treeMat, trunkMat;
-        int roads, buildings;
+        int roads, buildings; MeshCollider terrainCollider; Vector3 spawnPosition; float spawnHeading;
         IEnumerator Start()
         {
             CreateMaterials(); CreateCar(); CreateHUD();
@@ -49,7 +51,7 @@ namespace Hoechst
             for(int z=0;z<n;z++)for(int x=0;x<n;x++){int i=z*n+x;verts[i]=new Vector3((x/(float)(n-1)-.5f)*WorldSize,values[i]-min,(z/(float)(n-1)-.5f)*WorldSize);uv[i]=new Vector2(x/(float)(n-1),z/(float)(n-1));}
             int t=0;for(int z=0;z<n-1;z++)for(int x=0;x<n-1;x++){int a=z*n+x,b=a+1,c=a+n,d=c+1;tris[t++]=a;tris[t++]=c;tris[t++]=b;tris[t++]=b;tris[t++]=c;tris[t++]=d;}
             var mesh=new Mesh();mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;mesh.vertices=verts;mesh.uv=uv;mesh.triangles=tris;mesh.RecalculateNormals();
-            var ground=new GameObject("Höchst · Elevation Terrain");ground.transform.SetParent(transform);ground.AddComponent<MeshFilter>().sharedMesh=mesh;ground.AddComponent<MeshRenderer>().sharedMaterial=terrainMat;ground.AddComponent<MeshCollider>().sharedMesh=mesh;
+            var ground=new GameObject("Höchst · Elevation Terrain");ground.transform.SetParent(transform);ground.AddComponent<MeshFilter>().sharedMesh=mesh;ground.AddComponent<MeshRenderer>().sharedMaterial=terrainMat;terrainCollider=ground.AddComponent<MeshCollider>();terrainCollider.sharedMesh=mesh;
             SetStatus(real?"GERÇEK YÜKSEKLİK VERİSİ YÜKLENDİ":"YAKLAŞIK ARAZİ · YÜKSEKLİK SERVİSİNE ULAŞILAMADI");
         }
         IEnumerator LoadOpenStreetMap()
@@ -67,9 +69,10 @@ namespace Hoechst
             }
             SetStatus("HARİTA SERVİSİNE ULAŞILAMADI · ARAZİ MODU");
         }
+        float GroundY(float x,float z){if(terrainCollider){RaycastHit hit;if(terrainCollider.Raycast(new Ray(new Vector3(x,150,z),Vector3.down),out hit,300))return hit.point.y;}return 0;}
         void BuildRoad(List<Vector3> p,string kind)
         {
-            if(p.Count<2)return;float width=kind=="primary"||kind=="secondary"?8f:kind=="tertiary"?6f:kind=="footway"||kind=="path"?1.5f:4.5f;
+            if(p.Count<2)return;for(int i=0;i<p.Count;i++){p[i]=new Vector3(p[i].x,GroundY(p[i].x,p[i].z)+.14f,p[i].z);roadPoints.Add(p[i]);}float width=kind=="primary"||kind=="secondary"?8f:kind=="tertiary"?6f:kind=="footway"||kind=="path"?1.5f:4.5f;
             var v=new List<Vector3>();var ix=new List<int>();
             for(int i=0;i<p.Count;i++){Vector3 dir=(p[Mathf.Min(i+1,p.Count-1)]-p[Mathf.Max(i-1,0)]).normalized;Vector3 side=Vector3.Cross(Vector3.up,dir).normalized*width*.5f;v.Add(p[i]+side+Vector3.up*.12f);v.Add(p[i]-side+Vector3.up*.12f);if(i<p.Count-1){int k=i*2;ix.Add(k);ix.Add(k+2);ix.Add(k+1);ix.Add(k+1);ix.Add(k+2);ix.Add(k+3);}}
             var mesh=new Mesh();mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;mesh.SetVertices(v);mesh.SetTriangles(ix,0);mesh.RecalculateNormals();var go=new GameObject("OSM Road · "+kind);go.transform.SetParent(transform);go.AddComponent<MeshFilter>().sharedMesh=mesh;go.AddComponent<MeshRenderer>().sharedMaterial=roadMat;
@@ -77,7 +80,7 @@ namespace Hoechst
         void BuildBuilding(List<Vector3> p,Dictionary<string,object> tags)
         {
             if(p.Count<4)return;float h=6.5f;if(tags.ContainsKey("height"))float.TryParse(Convert.ToString(tags["height"]),System.Globalization.NumberStyles.Any,System.Globalization.CultureInfo.InvariantCulture,out h);else if(tags.ContainsKey("building:levels")){float lv;if(float.TryParse(Convert.ToString(tags["building:levels"]),out lv))h=lv*3f;}h=Mathf.Clamp(h,3,35);
-            Vector3 center=Vector3.zero;foreach(var v in p)center+=v;center/=p.Count;var root=new GameObject("OSM Building");root.transform.SetParent(transform);root.transform.position=center;
+            Vector3 center=Vector3.zero;foreach(var v in p)center+=v;center/=p.Count;var root=new GameObject("OSM Building");root.transform.SetParent(transform);center.y=GroundY(center.x,center.z);root.transform.position=center;
             var body=GameObject.CreatePrimitive(PrimitiveType.Cube);body.name="Building volume";body.transform.SetParent(root.transform,false);body.transform.localPosition=new Vector3(0,h*.5f,0);body.transform.localScale=new Vector3(Mathf.Max(4,BoundsWidth(p,true)),h,Mathf.Max(4,BoundsWidth(p,false)));body.GetComponent<Renderer>().sharedMaterial=buildingMat;
             var roof=GameObject.CreatePrimitive(PrimitiveType.Cube);roof.name="Roof";roof.transform.SetParent(root.transform,false);roof.transform.localPosition=new Vector3(0,h+.08f,0);roof.transform.localScale=new Vector3(body.transform.localScale.x,.16f,body.transform.localScale.z);roof.GetComponent<Renderer>().sharedMaterial=roofMat;
         }
@@ -89,12 +92,12 @@ namespace Hoechst
         float TerrainHeight(float x,float z){return 1.5f*Mathf.Sin(x/900)+Mathf.Cos(z/800);}
         void CreateCar()
         {
-            var go=new GameObject("Player · Höchst");go.transform.position=new Vector3(0,3,0);car=go.AddComponent<DrivingController>();var rb=go.GetComponent<Rigidbody>();rb.mass=1250;
+            var go=new GameObject("Player · Höchst");go.transform.position=new Vector3(0,GroundY(0,0)+3,0);car=go.AddComponent<DrivingController>();var rb=go.GetComponent<Rigidbody>();rb.mass=1250;
             var body=GameObject.CreatePrimitive(PrimitiveType.Cube);body.name="Car body";body.transform.SetParent(go.transform,false);body.transform.localPosition=new Vector3(0,.65f,0);body.transform.localScale=new Vector3(1.9f,.65f,4);body.GetComponent<Renderer>().material=Mat(new Color(.72f,.12f,.08f));
             var cabin=GameObject.CreatePrimitive(PrimitiveType.Cube);cabin.name="Car cabin";cabin.transform.SetParent(go.transform,false);cabin.transform.localPosition=new Vector3(0,1.25f,-.2f);cabin.transform.localScale=new Vector3(1.55f,.7f,2);cabin.GetComponent<Renderer>().material=Mat(new Color(.17f,.29f,.34f));
             foreach(var c in go.GetComponentsInChildren<Collider>())if(c.gameObject!=go)Destroy(c);
             var col=go.AddComponent<BoxCollider>();col.center=new Vector3(0,.75f,0);col.size=new Vector3(1.9f,1.5f,4);
-            var cam=Camera.main;if(cam){var follow=cam.gameObject.AddComponent<FollowCamera>();follow.target=go.transform;}
+            if(roadPoints.Count>0){float best=float.MaxValue;int bestIndex=0;for(int i=0;i<roadPoints.Count;i++){float d=roadPoints[i].sqrMagnitude;if(d<best){best=d;bestIndex=i;}}Vector3 start=roadPoints[bestIndex];go.transform.position=start+Vector3.up*1.6f;if(roadPoints.Count>1){Vector3 next=roadPoints[Mathf.Min(bestIndex+1,roadPoints.Count-1)];Vector3 dir=next-start;if(dir.sqrMagnitude>.01f)go.transform.rotation=Quaternion.LookRotation(dir);}}var cam=Camera.main;if(cam){var follow=cam.gameObject.AddComponent<FollowCamera>();follow.target=go.transform;}
         }
         void CreateHUD()
         {
