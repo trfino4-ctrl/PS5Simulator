@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090d12"><title>HÖCHST — Odenwald Drive</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}html,body,#game{height:100%;margin:0;overflow:hidden;background:#090d12;color:#f1f5f8;font-family:system-ui,-apple-system,Segoe UI,sans-serif}#game{position:relative}#map{position:absolute;inset:0;background:#18232c}.leaflet-control-attribution{background:#090d12c9!important;color:#c3ced7!important;font-size:10px!important}.leaflet-control-attribution a{color:#fff!important}.top{position:absolute;z-index:500;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}.brand,.status,.card,.tools,.controls{background:#0b1118e8;border:1px solid #ffffff20;backdrop-filter:blur(14px);border-radius:14px;box-shadow:0 8px 25px #0004;pointer-events:auto}.brand{padding:10px 14px;font-weight:900;letter-spacing:.13em}.brand small{display:block;color:#9aa8b5;font-size:9px;font-weight:600;letter-spacing:.16em}.status{padding:10px 12px;font-size:10px;letter-spacing:.08em}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#83d8aa;margin-right:6px}.card{position:absolute;z-index:450;top:80px;left:12px;padding:10px 13px;font-size:10px;color:#9aa8b5}.card b{display:block;color:#fff;font-size:16px;margin-top:3px}.tools{position:absolute;z-index:450;right:12px;top:80px;display:grid;gap:7px;padding:7px}.tools button{width:37px;height:37px;border:0;border-radius:10px;background:#ffffff12;color:white;font-size:19px}.bottom{position:absolute;z-index:500;bottom:max(12px,env(safe-area-inset-bottom));left:12px;right:12px;display:flex;align-items:end;justify-content:space-between;gap:10px;pointer-events:none}.speed,.mission,.controls{pointer-events:auto;background:#0b1118ed;border:1px solid #ffffff20;backdrop-filter:blur(15px);border-radius:16px;padding:12px;box-shadow:0 12px 30px #0005}.speed{min-width:120px}.eyebrow{font-size:9px;color:#9aa8b5;letter-spacing:.16em}.number{font-size:36px;font-weight:900;line-height:1.15}.unit{font-size:9px;color:#9aa8b5}.gear{font-size:10px;color:#ffc15a}.mission{width:min(230px,38vw)}.mission b{display:block;margin:7px 0 3px;font-size:14px}.mission small{color:#9aa8b5}.bar{height:4px;margin-top:9px;background:#ffffff20;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff633d,#ffc15a)}.controls{display:none;gap:6px}.controls button{width:48px;height:43px;border:1px solid #ffffff22;border-radius:11px;background:#ffffff12;color:white;font-weight:800;touch-action:none}.controls .gas{background:#d94b35}.overlay{position:absolute;z-index:1000;inset:0;display:grid;place-items:center;padding:20px;background:#05090ddf;backdrop-filter:blur(9px);transition:.3s}.overlay.hide{opacity:0;visibility:hidden;pointer-events:none}.intro{width:min(520px,100%);padding:30px;border:1px solid #ffffff24;border-radius:24px;background:linear-gradient(145deg,#15212d,#090e14);box-shadow:0 25px 80px #0009}.kicker{color:#ffc15a;font-size:10px;font-weight:900;letter-spacing:.22em}.intro h1{font-size:clamp(38px,9vw,62px);letter-spacing:-.07em;line-height:.95;margin:14px 0}.intro h1 span{color:#ff633d}.intro p{color:#aab8c5;font-size:13px;line-height:1.6}.tags{display:flex;flex-wrap:wrap;gap:7px;margin:18px 0}.tags span{border:1px solid #ffffff20;border-radius:30px;padding:7px 10px;color:#d0dbe4;font-size:10px}.start{width:100%;height:50px;border:0;border-radius:13px;background:linear-gradient(100deg,#ff714b,#d43d2d);color:white;font-weight:900;letter-spacing:.12em}.fine{margin-top:12px;color:#82909c;font-size:9px;line-height:1.5}.car{width:42px;height:42px;border:2px solid white;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#ff754c,#c32e27);box-shadow:0 4px 16px #0008,0 0 0 5px #ff633d30}.car svg{width:24px}.target{width:27px;height:27px;border:2px solid white;border-radius:50%;display:grid;place-items:center;background:#ffc15a;color:#111;font-size:10px;font-weight:900}.night .leaflet-tile-pane{filter:brightness(.58) saturate(.72)}#toast{position:absolute;z-index:1100;top:70px;left:50%;transform:translateX(-50%);padding:9px 13px;border-radius:10px;background:#090d12ed;border:1px solid #ffffff25;font-size:11px;opacity:0;transition:.2s;pointer-events:none}#toast.show{opacity:1}
+@media(max-width:700px){.brand{font-size:12px;padding:9px 11px}.brand small{font-size:8px}.status{font-size:9px;padding:9px}.card{top:68px;left:10px}.tools{top:68px;right:10px}.bottom{left:10px;right:10px;flex-wrap:wrap}.speed{min-width:100px;padding:9px}.number{font-size:31px}.mission{width:min(190px,calc(100vw - 130px));padding:10px}.controls{display:flex;width:100%;justify-content:space-between}.controls button{width:50px;height:42px}}
+</style>
+</head>
+<body>
+<main id="game">
+<div id="map"></div>
+<header class="top"><div class="brand">HÖCHST<small>ODENWALD · HESSEN</small></div><div class="status"><span class="dot"></span><span id="status">OPENSTREETMAP HAZIR</span></div></header>
+<div class="card">BÖLGE<b>Höchst im Odenwald</b><span>Hessen · Deutschland</span></div>
+<div class="tools"><button id="night" title="Gece/gündüz">☾</button><button id="center" title="Aracı ortala">◎</button></div>
+<section class="bottom">
+<div class="speed"><div class="eyebrow">HIZ</div><span class="number" id="speed">0</span> <span class="unit">KM/H</span><div class="gear">VİTES <b id="gear">N</b></div></div>
+<div class="mission"><div class="eyebrow">SERBEST KEŞİF <span id="count">0 / 5</span></div><b id="targetName">Kontrol noktası 01</b><small id="distance">Hedefe doğru ilerle</small><div class="bar"><i id="progress"></i></div></div>
+<div class="controls">
+<div><button data-key="left">◀</button><button data-key="right">▶</button></div>
+<div><button data-key="brake">FREN</button><button class="gas" data-key="gas">GAZ ▲</button></div>
+</div>
+</section>
+<div id="toast"></div>
+<section id="intro" class="overlay"><div class="intro">
+<div class="kicker">HESSEN · GERMANY · ODENWALD</div><h1>HÖCHST<span>.</span><br>OPEN ROAD</h1>
+<p>Höchst im Odenwald sokaklarında serbest sürüşe çık. Gerçek OpenStreetMap yol haritası, kontrol noktaları ve mobil sürüş desteği.</p>
+<div class="tags"><span>Gerçek sokak haritası</span><span>Serbest sürüş</span><span>Gamepad + dokunmatik</span></div>
+<button id="start" class="start">SÜRÜŞE BAŞLA</button>
+<div class="fine">© OpenStreetMap contributors. Bu prototipte uydu/sokak fotoğrafı ve gerçekçi çarpışma fiziği yoktur. Kontrol noktaları oyun için oluşturulmuştur.</div>
+</div></section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+'use strict';
+var fallback=[49.7997,8.9990], origin=fallback.slice(), pos=fallback.slice(), heading=0, speed=0, running=false, night=false, passed=0, target=null, targetStart=1, last=0, inputs={gas:false,brake:false,left:false,right:false};
+var map=L.map('map',{zoomControl:false,preferCanvas:true}).setView(fallback,16);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',updateWhenIdle:true}).addTo(map);
+var icon=L.divIcon({className:'',html:'<div class="car"><svg viewBox="0 0 32 32"><path d="M9 5h14l4 8 2 2v9H3v-9l2-2 4-8Z" fill="white"/><path d="m10 8-2 5h16l-2-5H10Z" fill="#a9d8e9"/><path d="M6 17h20v5H6z" fill="#26313b"/></svg></div>',iconSize:[42,42],iconAnchor:[21,21]});
+var car=L.marker(pos,{icon:icon,zIndexOffset:1000}).addTo(map), targetMarker=null;
+function el(id){return document.getElementById(id)}
+function toast(t){el('toast').textContent=t;el('toast').classList.add('show');setTimeout(function(){el('toast').classList.remove('show')},1800)}
+function latM(m){return m/111320}
+function lonM(m,lat){return m/(111320*Math.cos(lat*Math.PI/180))}
+function offset(p,n,e){return [p[0]+latM(n),p[1]+lonM(e,p[0])]}
+function dist(a,b){var r=Math.PI/180,dy=(b[0]-a[0])*r,dx=(b[1]-a[1])*r*Math.cos((a[0]+b[0])*r/2);return 6371000*Math.sqrt(dx*dx+dy*dy)}
+var offsets=[[250,230],[-210,390],[-410,-120],[150,-430],[470,40]];
+function setTarget(i){var o=offsets[i%offsets.length];target=offset(origin,o[0],o[1]);if(targetMarker)map.removeLayer(targetMarker);targetMarker=L.marker(target,{icon:L.divIcon({className:'',html:'<div class="target">'+String(i+1).padStart(2,'0')+'</div>',iconSize:[27,27],iconAnchor:[13,13]})}).addTo(map);targetStart=Math.max(1,dist(pos,target));el('targetName').textContent='Kontrol noktası '+String(i+1).padStart(2,'0');el('count').textContent=passed+' / 5';el('progress').style.width='0%'}
+function updateHud(){el('speed').textContent=Math.round(Math.abs(speed));el('gear').textContent=speed>1?'D':speed< -1?'R':'N';if(target){var d=dist(pos,target);el('distance').textContent=d<1000?Math.round(d)+' m kaldı':(d/1000).toFixed(1)+' km kaldı';el('progress').style.width=Math.max(0,Math.min(100,(1-d/targetStart)*100))+'%';if(d<32){passed++;toast('Kontrol noktası tamamlandı!');setTarget(passed%5);el('count').textContent=passed+' / 5'}}}
+function physics(dt){var steer=(inputs.right?1:0)-(inputs.left?1:0);if(inputs.gas)speed=speed<0?Math.min(0,speed+33*dt):Math.min(72,speed+19*dt);else if(inputs.brake)speed=speed>0?Math.max(0,speed-32*dt):Math.max(-18,speed-15*dt);else speed=speed>0?Math.max(0,speed-3.2*dt):Math.min(0,speed+3.2*dt);
+if(Math.abs(speed)>.15&&steer){var sf=Math.max(.32,Math.min(1,Math.abs(speed)/18));heading=(heading+steer*112*sf*(speed<0?-1:1)*dt+360)%360}
+var m=speed/3.6*dt;if(Math.abs(m)>.001){var a=heading*Math.PI/180;pos[0]+=latM(Math.cos(a)*m);pos[1]+=lonM(Math.sin(a)*m,pos[0]);car.setLatLng(pos);map.panTo(pos,{animate:false})}
+var badge=car.getElement()&&car.getElement().querySelector('.car');if(badge)badge.style.transform='rotate('+heading+'deg)';}
+function gamepad(){var ps=navigator.getGamepads?navigator.getGamepads():[],p=Array.from(ps).find(Boolean);if(!p)return;var x=p.axes[0]||0;inputs.left=x<-.25||!!(p.buttons[14]&&p.buttons[14].pressed);inputs.right=x>.25||!!(p.buttons[15]&&p.buttons[15].pressed);inputs.gas=!!((p.buttons[7]&&p.buttons[7].value>.12)||(p.buttons[0]&&p.buttons[0].pressed));inputs.brake=!!((p.buttons[6]&&p.buttons[6].value>.12)||(p.buttons[1]&&p.buttons[1].pressed))}
+function frame(t){if(!running)return;var dt=Math.min(.05,Math.max(0,(t-(last||t))/1000));last=t;gamepad();physics(dt);if(t%100<18)updateHud();requestAnimationFrame(frame)}
+var keys={ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};
+addEventListener('keydown',function(e){if(keys[e.code]){e.preventDefault();inputs[keys[e.code]]=true}},{passive:false});
+addEventListener('keyup',function(e){if(keys[e.code]){e.preventDefault();inputs[keys[e.code]]=false}},{passive:false});
+addEventListener('blur',function(){Object.keys(inputs).forEach(function(k){inputs[k]=false})});
+document.querySelectorAll('[data-key]').forEach(function(b){var k=b.dataset.key;function down(e){e.preventDefault();inputs[k]=true;b.classList.add('active')}function up(e){e.preventDefault();inputs[k]=false;b.classList.remove('active')}b.addEventListener('pointerdown',down);b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('contextmenu',function(e){e.preventDefault()})});
+el('night').onclick=function(){night=!night;el('map').classList.toggle('night',night);el('night').textContent=night?'☀':'☾'};
+el('center').onclick=function(){map.setView(pos,Math.max(16,map.getZoom()))};
+async function resolve(){try{var r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q='+encodeURIComponent('Höchst im Odenwald, Hessen, Germany'),{headers:{'Accept-Language':'tr,de;q=0.8'}});var a=await r.json();if(a&&a[0])return [Number(a[0].lat),Number(a[0].lon)]}catch(e){console.warn(e)}return fallback.slice()}
+el('start').onclick=async function(){el('start').disabled=true;el('start').textContent='HARİTA YÜKLENİYOR…';el('status').textContent='KONUM BULUNUYOR';pos=await resolve();origin=pos.slice();car.setLatLng(pos);map.setView(pos,16);setTarget(0);el('status').textContent='OPENSTREETMAP AKTİF';el('intro').classList.add('hide');map.invalidateSize();running=true;toast('Höchst im Odenwald hazır!');requestAnimationFrame(frame)};
+document.addEventListener('visibilitychange',function(){if(document.hidden)Object.keys(inputs).forEach(function(k){inputs[k]=false})});
+addEventListener('resize',function(){map.invalidateSize()});updateHud();
+})();
+</script>
+</body></html>
