@@ -1,0 +1,33 @@
+name: Unity Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - unity/android-hoechst-world
+    paths:
+      - 'UnityProject/**'
+      - '.github/workflows/unity-android.yml'
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: UnityProject
+          unityVersion: 2022.3.62f1
+          targetPlatform: Android
+          buildMethod: Hoechst.Editor.AndroidBuild.BuildAndroid
+          androidAppBundle: false
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hoechst-3D-Android-APK
+          path: UnityProject/Build/Hoechst3D.apk
+          if-no-files-found: error
+          retention-days: 14
